@@ -119,6 +119,7 @@ struct CaptureChecks {
         print("PASS: 14 capture callback, geometry, no-input recovery, and latch checks")
         print("PASS: 5 AX inspection budget and retry checks")
         checkDiscoveryRetry()
+        checkMuseWindowRecovery()
     }
 
     private static func checkDiscoveryRetry() {
@@ -165,6 +166,59 @@ struct CaptureChecks {
         let cancelledFrame = frame(nil, bounds, mayRetry: false)
         precondition(cancelledFrame == nil && retries == 0, "A cancelled run does not retry the frame")
         print("PASS: 12 AX discovery timeout and retry checks")
+    }
+
+    private static func checkMuseWindowRecovery() {
+        var fallbackReads = 0
+        var verified: [String] = []
+        func resolve(_ primary: [String], _ fallback: [String],
+                     verify: (String) -> String?) -> MuseWindowResolution<String> {
+            fallbackReads = 0
+            verified = []
+            return MuseWindowDiscovery.resolve(primary: primary, fallback: {
+                fallbackReads += 1
+                return fallback
+            }, sameWindow: { $0.lowercased() == $1.lowercased() }, verify: { candidate in
+                verified.append(candidate)
+                return verify(candidate)
+            })
+        }
+
+        guard case .matched("main", recovered: false) = resolve(["stale", "main"], ["cached"], verify: {
+            $0 == "main" ? $0 : nil
+        }), fallbackReads == 0, verified == ["stale", "main"] else {
+            preconditionFailure("A uniquely verified listed window is accepted without reading fallback sources")
+        }
+        guard case .matched("focus", recovered: true) = resolve([], ["stale", "focus"], verify: {
+            $0 == "focus" ? $0 : nil
+        }), fallbackReads == 1, verified == ["stale", "focus"] else {
+            preconditionFailure("An empty AXWindows list may recover a freshly verified alternative window")
+        }
+        guard case .unavailable = resolve(["stale"], ["cached", "focused"], verify: { _ in nil }),
+              fallbackReads == 1, verified == ["stale", "cached", "focused"] else {
+            preconditionFailure("Unverified listed, cached and focused windows do not produce a surface")
+        }
+        var freshReadCount = 0
+        guard case .matched("root", recovered: true) = resolve(["root"], ["root"], verify: { window in
+            freshReadCount += 1
+            return freshReadCount == 2 ? window : nil
+        }), freshReadCount == 2, verified == ["root", "root"] else {
+            preconditionFailure("A listed reference that failed capture is verified again if found by a fallback source")
+        }
+        guard case .matched("root", recovered: true) = resolve([], ["root", "ROOT"], verify: { $0 }),
+              fallbackReads == 1, verified.count == 1 else {
+            preconditionFailure("Duplicate references from fallback sources count as one window")
+        }
+        guard case .ambiguous(2) = resolve(["main", "duplicate-main"], ["cached"], verify: { $0 }),
+              fallbackReads == 0, verified == ["main", "duplicate-main"] else {
+            preconditionFailure("Ambiguous listed windows stop discovery without trying fallback sources")
+        }
+        guard case .ambiguous(2) = resolve([], ["stale", "first", "second"], verify: {
+            $0 == "stale" ? nil : $0
+        }), fallbackReads == 1, verified == ["stale", "first", "second"] else {
+            preconditionFailure("Two distinct verified fallback windows are ambiguous")
+        }
+        print("PASS: 7 Muse AX window rediscovery and ambiguity checks")
     }
 
     private static func expectFailure(containing text: String, _ capture: (@escaping ScreenshotCapture.Completion) -> Void) async throws {

@@ -37,6 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private let stateStore = ClickerStateStore()
     private var scanHealth = ScanHealth()
     private var scanStatus = ScanStatusLog()
+    private var spaceObservationGeneration: UInt64 = 0
+    private var spaceScanPending = false
+    private var museWindowHint: (pid: pid_t, bundleID: String, url: URL, window: AXUIElement)?
+    private var lastMuseDiscovery: String?
     private var activeAttempt: (ticket: ScanHealth.Ticket, candidate: Candidate, permit: RunPermit)?
     private var museActions: [MuseActionEvidence] = []
     private var lastRedlineCount = 0
@@ -70,6 +74,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             },
             center.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.resume(.sessionInactive, event: "会话恢复后已恢复") }
+            },
+            center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.activeSpaceChanged() }
             },
         ]
         let timer = Timer(timeInterval: 0.85, repeats: true) { [weak self] _ in
@@ -367,6 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         guard resolvedURL != targetURL || id != targetBundleID else { return true }
         targetURL = resolvedURL
         targetBundleID = id
+        museWindowHint = nil
         targetName = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
             ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
             ?? url.deletingPathExtension().lastPathComponent
@@ -416,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         gate.interrupted()
         observedKey = nil
         scanStatus.reset()
+        lastMuseDiscovery = nil
         running = true
         startButton.isEnabled = false
         stopButton.isEnabled = true
@@ -439,6 +448,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         permit?.cancel()
         permit = nil
         running = false
+        spaceScanPending = false
         gate.interrupted()
         observedKey = nil
         scanStatus.reset()
@@ -532,6 +542,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         if let line = scanStatus.change(key, message: message) { appendLog(line) }
     }
 
+    private func activeSpaceChanged() {
+        guard running, permit?.isActive() == true else { return }
+        spaceObservationGeneration &+= 1
+        gate.interrupted()
+        observedKey = nil
+        for index in museActions.indices { museActions[index].interrupt() }
+        if !spaceScanPending {
+            let next = scanHealth.busy ? "本轮结束后立即重新探测 Muse AX 窗口" : "立即重新探测 Muse AX 窗口"
+            appendLog("收到桌面 Space 切换通知；\(next)")
+        }
+        spaceScanPending = true
+        if !scanHealth.busy { tick() }
+    }
+
     private func tick() {
         guard running, let permit, permit.isActive(), let targetBundleID, let targetURL else { return }
         let now = ProcessInfo.processInfo.systemUptime
@@ -545,11 +569,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: targetBundleID).first(where: {
             $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == targetURL && !$0.isTerminated
         }) else {
+            museWindowHint = nil
             gate.interrupted()
             scanMessage("waiting-app", "目标应用未运行，继续等待所选路径")
             setState("等待 \(targetName) 启动（请打开所选路径的应用）"); return
         }
         guard let ticket = scanHealth.begin(now: now) else { return }
+        let spaceGeneration = spaceObservationGeneration
+        spaceScanPending = false
+        let pid = app.processIdentifier
+        if let hint = museWindowHint, hint.pid != pid || hint.bundleID != targetBundleID || hint.url != targetURL {
+            museWindowHint = nil
+        }
+        let windowHint = museWindowHint?.window
         let roundPermit = RunPermit(parent: permit, deadline: now + ScanHealth.roundTimeout)
         // A stalled AX/Vision operation must not hold a shared detector actor hostage.
         let detector = Detector()
@@ -558,17 +590,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         Task { @MainActor in
             defer {
                 roundPermit.cancel()
-                if scanHealth.finish(ticket, now: ProcessInfo.processInfo.systemUptime), healthLine != nil {
-                    appendLog("扫描轮次结束：\(ticket.generation)/\(ticket.sequence)")
+                if scanHealth.finish(ticket, now: ProcessInfo.processInfo.systemUptime) {
+                    if healthLine != nil { appendLog("扫描轮次结束：\(ticket.generation)/\(ticket.sequence)") }
+                    if spaceScanPending { tick() }
                 }
             }
             do {
                 let target = TargetIdentity(bundleID: targetBundleID, url: targetURL)
                 let result = try await AsyncDeadline.run(seconds: roundPermit.remaining, onTimeout: { roundPermit.cancel() }) {
-                    await detector.inspectMuse(pid: app.processIdentifier, target: target, permit: roundPermit)
+                    await detector.inspectMuse(pid: pid, target: target, permit: roundPermit, windowHint: windowHint)
                 }
                 guard running, permit.isActive(), scanHealth.accepts(ticket) else { return }
+                // A Space notification invalidates old observations but does not cancel or
+                // misaccount an action that has already passed this point and begun preflight.
+                guard spaceGeneration == spaceObservationGeneration else { return }
                 guard roundPermit.isActive() else { throw ScanTimeout() }
+                if let root = result.museEvidence?.windowRoot {
+                    museWindowHint = (pid, targetBundleID, targetURL, root)
+                }
+                if result.museDiscovery != lastMuseDiscovery {
+                    if let discovery = result.museDiscovery { appendLog(discovery) }
+                    lastMuseDiscovery = result.museDiscovery
+                }
                 auditMuseInspection(result.museEvidence)
                 gate.observeEmptyWindows(result.emptyWindows)
                 switch result.outcome {

@@ -72,6 +72,7 @@ struct InspectionResult {
     let outcome: Inspection
     let emptyWindows: [PromptWindowIdentity]
     var museEvidence: MuseScanEvidence? = nil
+    var museDiscovery: String? = nil
 }
 
 struct AXSnapshotBudget: Equatable {
