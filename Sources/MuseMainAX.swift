@@ -139,6 +139,13 @@ enum MuseMainAX {
                 }
                 return nil
             }
+            // Read-only structure sample of any request that shows a dropdown opener.
+            // It runs after the plan is fixed and cannot change it.
+            if MuseCapture.shouldCapture(hasOpener: copies.contains { $0.card.opener != nil }, alreadyCaptured: false),
+               let line = MuseCaptureStore.capture(surface: (surface.nodes, surface.elements, surface.webArea),
+                                                   copies: copies.map(\.card), chosen: chosen.card, plan: plan, permit: permit) {
+                notes.append(line)
+            }
             // A note explains why Always Allow was not used; none is needed when it is.
             if case .task(let note?) = chosen.decision { notes.append("\(tag(chosen))：\(note)") }
             if copies.count > 1 {
@@ -529,6 +536,100 @@ enum MuseMainAX {
             stack.append(contentsOf: children.reversed().map { ($0, index) })
         }
         return .success(tree)
+    }
+}
+
+/// Writes structure samples of requests that show a dropdown opener. It only
+/// reads accessibility attributes and writes local files.
+enum MuseCaptureStore {
+    private static let lock = NSLock()
+    private static var attempted = Set<String>()
+    static var directory = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/MuseClicker/\(MuseCapture.folderName)")
+
+    private static func row(_ node: MuseCardNode, _ element: AXUIElement, depth: Int) -> MuseCapture.Row {
+        var row = MuseCapture.Row(depth: depth, role: node.role, hasPopup: node.hasPopup, expanded: node.expanded)
+        let names = [kAXSubroleAttribute, kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute, kAXEnabledAttribute]
+        AXUIElementSetMessagingTimeout(element, 0.15)
+        defer { AXUIElementSetMessagingTimeout(element, 0) }
+        var raw: CFArray?
+        if AXUIElementCopyMultipleAttributeValues(element, names as CFArray, [], &raw) == .success,
+           let values = raw as? [Any], values.count == names.count {
+            row.subrole = values[0] as? String ?? ""
+            row.title = values[1] as? String ?? ""
+            row.value = values[2] as? String ?? ""
+            row.description = values[3] as? String ?? ""
+            row.enabled = values[4] as? Bool
+        }
+        var actions: CFArray?
+        if AXUIElementCopyActionNames(element, &actions) == .success {
+            row.actions = (actions as? [String] ?? []).map { $0.hasPrefix("AX") ? String($0.dropFirst(2)) : $0 }
+        }
+        return row
+    }
+
+    /// Returns the main-log line when a new sample was written, otherwise nil.
+    static func capture(surface: (nodes: [MuseCardNode], elements: [AXUIElement], webArea: Int),
+                        copies: [MuseCard], chosen: MuseCard, plan: ApprovalPlan, permit: RunPermit) -> String? {
+        let menus = surface.nodes.indices.filter {
+            surface.nodes[$0].role == "AXMenu" && MuseApprovalPolicy.contains($0, under: surface.webArea, in: surface.nodes)
+        }
+        let name = MuseCapture.fileName(fingerprint: chosen.fingerprint, menuOpen: !menus.isEmpty)
+        lock.lock()
+        let first = attempted.insert(name).inserted
+        lock.unlock()
+        // One attempt per file name per process; a failure is not retried every scan.
+        guard first, permit.isActive() else { return nil }
+        let file = directory.appendingPathComponent(name)
+        guard !FileManager.default.fileExists(atPath: file.path) else { return nil }
+
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.6
+        var budget = MuseCapture.maxNodes
+        func section(_ heading: String, root: Int) -> MuseCapture.Section {
+            var rows: [MuseCapture.Row] = []
+            for (index, depth) in MuseCapture.subtree(of: root, in: surface.nodes, limit: budget) {
+                guard ProcessInfo.processInfo.systemUptime < deadline, permit.isActive() else { break }
+                rows.append(row(surface.nodes[index], surface.elements[index], depth: depth))
+            }
+            budget = max(0, budget - rows.count)
+            return MuseCapture.Section(heading: heading, rows: rows)
+        }
+        var sections: [MuseCapture.Section] = []
+        for (position, card) in copies.enumerated() {
+            let inSidebar = surface.nodes.indices.contains { index in
+                surface.nodes[index].labels.contains { ApprovalRules.equals($0, MuseApprovalPolicy.review) }
+                    && MuseApprovalPolicy.contains(card.container, under: index, in: surface.nodes)
+            }
+            let marks = [inSidebar ? "sidebar" : "main chat", card.opener != nil ? "has opener" : "no opener",
+                         card.always != nil ? "direct Always button" : nil, card.container == chosen.container ? "CHOSEN" : nil]
+            sections.append(section("instance \(position + 1) of \(copies.count): " + marks.compactMap { $0 }.joined(separator: ", "),
+                                    root: card.container))
+        }
+        for menu in menus { sections.append(section("open AXMenu under the web area", root: menu)) }
+
+        let chosenPlace = sections.first { $0.heading.contains("CHOSEN") }?.heading ?? "unknown"
+        let header = MuseCapture.Header(time: Date(), fingerprint: chosen.fingerprint, url: "https://muse.ai/",
+                                        version: AlwaysAllowState.appVersion, chosen: chosenPlace,
+                                        plan: "\(plan.choice.rawValue) (\(plan.primary.label))")
+        let body = MuseCapture.render(header, sections: sections)
+        do {
+            let manager = FileManager.default
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            let existing = (try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey]))?
+                .filter { $0.lastPathComponent.hasPrefix("dropdown-") }
+                .map { (name: $0.lastPathComponent,
+                        modified: (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) } ?? []
+            for old in MuseCapture.prune(existing: existing) { try? manager.removeItem(at: directory.appendingPathComponent(old)) }
+            let fd = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+            guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            defer { try? handle.close() }
+            try handle.write(contentsOf: Data(body.utf8))
+            return MuseCapture.logLine(fingerprint: chosen.fingerprint, file: name,
+                                       nodes: sections.reduce(0) { $0 + $1.rows.count })
+        } catch {
+            return "带下拉开关的卡片结构样本未能保存（\(error.localizedDescription)）；不影响点击"
+        }
     }
 }
 

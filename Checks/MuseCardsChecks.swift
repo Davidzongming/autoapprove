@@ -437,6 +437,70 @@ struct MuseCardsChecks {
         check(chosen(result).count == 2 && chosen(liveResult).count == 1 && chosen(liveResult)[0].1 == .task(note: nil),
               "Distinct requests stay separate candidates; the Computer control card is unchanged")
 
+        // Passive capture of requests that show a dropdown opener.
+        check(MuseCapture.shouldCapture(hasOpener: true, alreadyCaptured: false)
+            && !MuseCapture.shouldCapture(hasOpener: true, alreadyCaptured: true)
+            && !MuseCapture.shouldCapture(hasOpener: false, alreadyCaptured: false),
+              "Captured once, and only for a request that shows a dropdown opener")
+        let fpA = String(repeating: "ab12", count: 16), fpB = String(repeating: "cd34", count: 16)
+        check(MuseCapture.fileName(fingerprint: fpA, menuOpen: false) == "dropdown-ab12ab12ab12ab12.txt"
+            && MuseCapture.fileName(fingerprint: fpA, menuOpen: false) == MuseCapture.fileName(fingerprint: fpA, menuOpen: false)
+            && MuseCapture.fileName(fingerprint: fpA, menuOpen: false) != MuseCapture.fileName(fingerprint: fpB, menuOpen: false),
+              "One capture file per fingerprint")
+        check(MuseCapture.fileName(fingerprint: fpA, menuOpen: true) == "dropdown-ab12ab12ab12ab12-menu.txt"
+            && MuseCapture.fileName(fingerprint: "../../etc/passwd", menuOpen: false) == "dropdown-ecad.txt",
+              "A sighting with an open menu gets its own file; names hold only hex digits")
+        for (url, expected) in [("https://muse.ai/", "https://muse.ai/"),
+                                ("https://muse.ai/thread/00000000-0000-4000-8000-000000000000", "https://muse.ai/thread/<redacted>"),
+                                ("https://muse.ai/thread/123?token=abc#frag", "https://muse.ai/thread/<redacted>"),
+                                ("https://muse.ai/thread/new", "https://muse.ai/thread/new")] {
+            check(MuseCapture.redact(url: url) == expected, "Capture header redacts thread ids, queries and fragments: \(expected)")
+        }
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        let captureFiles = (0..<MuseCapture.maxFiles).map { (name: "dropdown-\($0).txt", modified: now.addingTimeInterval(Double($0))) }
+        check(MuseCapture.prune(existing: captureFiles) == ["dropdown-0.txt"]
+            && MuseCapture.prune(existing: Array(captureFiles.dropLast())).isEmpty
+            && MuseCapture.prune(existing: captureFiles + [(name: "dropdown-x.txt", modified: now.addingTimeInterval(-5))])
+                == ["dropdown-x.txt", "dropdown-0.txt"],
+              "At most 200 capture files are kept; the oldest go first")
+        _ = twoCopies()
+        let sidebarCard = both.cards[0], chatCard = both.cards[1]
+        let sidebarTree = MuseCapture.subtree(of: sidebarCard.container, in: nodes)
+        check(sidebarTree.map(\.index) == Array(sidebarCard.container...(sidebarCard.container + 8))
+            && sidebarTree.map(\.depth) == [0, 1, 1, 1, 2, 3, 2, 2, 3],
+              "Capture walks the whole sidebar copy in display order with depths")
+        check(MuseCapture.subtree(of: chatCard.container, in: nodes).count == 9
+            && MuseCapture.subtree(of: chatCard.container, in: nodes, limit: 4).count == 4
+            && MuseCapture.subtree(of: nodes.count + 5, in: nodes).isEmpty, "Capture is bounded and tolerates a bad root")
+        func rows(_ card: MuseCard) -> [MuseCapture.Row] {
+            MuseCapture.subtree(of: card.container, in: nodes).map { item in
+                MuseCapture.Row(depth: item.depth, role: nodes[item.index].role, title: nodes[item.index].labels.first ?? "",
+                                enabled: true, hasPopup: nodes[item.index].hasPopup, expanded: nodes[item.index].expanded,
+                                actions: nodes[item.index].role == "AXStaticText" ? [] : ["Press", "ShowMenu"])
+            }
+        }
+        let header = MuseCapture.Header(time: now, fingerprint: sidebarCard.fingerprint,
+                                        url: "https://muse.ai/thread/00000000-0000-4000-8000-000000000000?x=1", version: "0.7.2(20)",
+                                        chosen: "instance 2 of 2: main chat, no opener, direct Always button, CHOSEN",
+                                        plan: "始终允许 (始终允许)")
+        let rendered = MuseCapture.render(header, sections: [
+            MuseCapture.Section(heading: "instance 1 of 2: sidebar, has opener", rows: rows(sidebarCard)),
+            MuseCapture.Section(heading: "instance 2 of 2: main chat, no opener, direct Always button, CHOSEN", rows: rows(chatCard)),
+        ], timeZone: TimeZone(identifier: "America/New_York")!)
+        for expected in ["fingerprint: \(sidebarCard.fingerprint)", "page: https://muse.ai/thread/<redacted>\n", "version: 0.7.2(20)",
+                         "plan: 始终允许 (始终允许)", "nodes: 18", "== instance 1 of 2: sidebar, has opener (9 nodes)",
+                         "AXPopUpButton title=\"更多允许选项\" enabled=true hasPopup=true expanded=false actions=[Press,ShowMenu]",
+                         "    AXButton title=\"始终允许\" enabled=true hasPopup=false expanded=false actions=[Press,ShowMenu]",
+                         "time: 2026-12-1"] {
+            check(rendered.contains(expected), "Capture file records \(expected.prefix(48))")
+        }
+        check(!rendered.contains("00000000-0000-4000") && !rendered.contains("x=1"), "No thread id or query reaches a capture file")
+        check(MuseCapture.logLine(fingerprint: sidebarCard.fingerprint, file: "dropdown-ab.txt", nodes: 18)
+            == "已保存带下拉开关的卡片结构样本：指纹 \(sidebarCard.fingerprint.prefix(12)) · dropdown-ab.txt · 18 个节点",
+              "One main-log line per capture: fingerprint, file name, node count")
+        check(chosen(both).count == 1 && chosen(both)[0].1 == .always && chosen(twoCopies(inline: false)).count == 1,
+              "Capturing changes neither the number of candidates nor the plan")
+
         // Plan priority.
         typealias Plan = MuseAlwaysPlanner
         check(Plan.decide(hasAlways: true, alwaysIssue: nil, hasAllow: true, hasOpener: false, downgraded: false) == .always,

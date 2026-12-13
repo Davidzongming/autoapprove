@@ -28,6 +28,13 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACH
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
     Sources/Rules.swift Sources/ScanHealth.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Checks/MuseCardsChecks.swift -o .build/muse-cards-check
 .build/muse-cards-check
+# The passive capture path must stay read-only: no AX action may appear in it.
+if awk '/^enum MuseCaptureStore/,/^}/' Sources/MuseMainAX.swift | grep -nE 'PerformAction|kAXPressAction|AXShowMenu|kAXCancelAction|CGEvent'; then
+    echo 'FAIL: MuseCaptureStore must not perform any action' >&2
+    exit 1
+fi
+[ "$(awk '/^enum MuseCaptureStore/,/^}/' Sources/MuseMainAX.swift | wc -l)" -gt 20 ]
+echo 'PASS: 1 capture path is read-only (no AX action in MuseCaptureStore)'
 plutil -lint Resources/Info.plist
 if [ -d 'dist/Muse Clicker.app' ]; then
     source ./signing/identity.sh

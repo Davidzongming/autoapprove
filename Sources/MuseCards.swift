@@ -490,3 +490,125 @@ enum MuseDropdownWorkflow {
         return done(.always(label: menu[index].label))
     }
 }
+
+// MARK: - Passive capture of cards with a dropdown opener (read-only)
+
+/// Formats and bookkeeping for structure samples of requests that show a
+/// dropdown opener. Capturing only reads attributes; it never presses anything
+/// and never changes what is clicked.
+enum MuseCapture {
+    static let folderName = "captures"
+    static let maxFiles = 200
+    static let maxNodes = 400
+
+    struct Row: Equatable {
+        var depth = 0
+        var role = ""
+        var subrole = ""
+        var title = ""
+        var value = ""
+        var description = ""
+        var enabled: Bool? = nil
+        var hasPopup = false
+        var expanded: Bool? = nil
+        var actions: [String] = []
+    }
+
+    struct Section: Equatable {
+        let heading: String
+        let rows: [Row]
+    }
+
+    struct Header: Equatable {
+        let time: Date
+        let fingerprint: String
+        let url: String
+        let version: String
+        let chosen: String
+        let plan: String
+    }
+
+    /// One file per fingerprint; a second one when a menu is open at that moment.
+    static func fileName(fingerprint: String, menuOpen: Bool) -> String {
+        let safe = fingerprint.filter { $0.isHexDigit }.prefix(16)
+        return "dropdown-\(safe)\(menuOpen ? "-menu" : "").txt"
+    }
+
+    /// Captured only for a request that shows a dropdown opener and has no file yet.
+    static func shouldCapture(hasOpener: Bool, alreadyCaptured: Bool) -> Bool { hasOpener && !alreadyCaptured }
+
+    /// Keeps the page address but never a thread id, query or fragment.
+    static func redact(url: String) -> String {
+        var text = url
+        for mark in ["?", "#"] { if let cut = text.firstIndex(of: Character(mark)) { text = String(text[..<cut]) } }
+        var parts = text.components(separatedBy: "/")
+        for index in parts.indices.dropFirst(3) where parts[index].count >= 8 || parts[index].contains(where: \.isNumber) {
+            parts[index] = "<redacted>"
+        }
+        return parts.joined(separator: "/")
+    }
+
+    /// Names to delete, oldest first, so that at most `keep` files remain after one more is added.
+    static func prune(existing: [(name: String, modified: Date)], keep: Int = maxFiles) -> [String] {
+        let excess = existing.count + 1 - keep
+        guard excess > 0 else { return [] }
+        return existing.sorted { ($0.modified, $0.name) < ($1.modified, $1.name) }.prefix(excess).map(\.name)
+    }
+
+    /// A node and its descendants in display order, with depth relative to the root.
+    static func subtree(of root: Int, in nodes: [MuseCardNode], limit: Int = maxNodes) -> [(index: Int, depth: Int)] {
+        guard nodes.indices.contains(root) else { return [] }
+        var out: [(index: Int, depth: Int)] = [(root, 0)]
+        var depths = [root: 0]
+        var index = root + 1
+        // Children always follow their parent, so a subtree is one contiguous run.
+        while index < nodes.count, out.count < limit, let parent = nodes[index].parent, let depth = depths[parent] {
+            depths[index] = depth + 1
+            out.append((index, depth + 1))
+            index += 1
+        }
+        return out
+    }
+
+    private static func quote(_ text: String) -> String {
+        let flat = text.unicodeScalars.map { scalar -> String in
+            if CharacterSet.controlCharacters.contains(scalar) || CharacterSet.newlines.contains(scalar) { return " " }
+            return scalar == "\"" ? "'" : String(scalar)
+        }.joined()
+        return "\"\(flat.prefix(300))\""
+    }
+
+    static func line(_ row: Row) -> String {
+        var parts = [String(repeating: "  ", count: min(row.depth, 30)) + row.role + (row.subrole.isEmpty ? "" : "/\(row.subrole)")]
+        if !row.title.isEmpty { parts.append("title=\(quote(row.title))") }
+        if !row.value.isEmpty { parts.append("value=\(quote(row.value))") }
+        if !row.description.isEmpty { parts.append("desc=\(quote(row.description))") }
+        parts.append("enabled=\(row.enabled.map { "\($0)" } ?? "?")")
+        parts.append("hasPopup=\(row.hasPopup)")
+        parts.append("expanded=\(row.expanded.map { "\($0)" } ?? "?")")
+        parts.append("actions=[\(row.actions.joined(separator: ","))]")
+        return parts.joined(separator: " ")
+    }
+
+    static func render(_ header: Header, sections: [Section], timeZone: TimeZone = .current) -> String {
+        var lines = ["Muse Clicker dropdown capture (read-only structure sample)",
+                     "time: \(MuseAlwaysAudit.timestamp(header.time, timeZone: timeZone))",
+                     "fingerprint: \(header.fingerprint)",
+                     "page: \(redact(url: header.url))",
+                     "version: \(header.version)",
+                     "chosen: \(header.chosen)",
+                     "plan: \(header.plan)",
+                     "nodes: \(sections.reduce(0) { $0 + $1.rows.count })"]
+        for section in sections {
+            lines.append("")
+            lines.append("== \(section.heading) (\(section.rows.count) nodes)")
+            lines.append(contentsOf: section.rows.map(line))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The one main-log line written for each capture.
+    static func logLine(fingerprint: String, file: String, nodes: Int) -> String {
+        "已保存带下拉开关的卡片结构样本：指纹 \(fingerprint.prefix(12)) · \(file) · \(nodes) 个节点"
+    }
+}

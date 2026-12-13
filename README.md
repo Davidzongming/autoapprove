@@ -40,7 +40,7 @@ Use the same local signing identity and application path across builds to retain
 2. Leave Muse on its main chat and turn on its Approvals panel if needed. Use dry run to verify what Clicker sees.
 3. To arm automatic handling, turn off dry run and start. The menu bar item and pause shortcut stop sending actions.
 
-## 0.7.2 (build 19)
+## 0.7.2 (build 20)
 
 Version 0.7.2 lets Clicker press a direct **Always allow** button. This replaces the earlier rule that Clicker never presses Always Allow. Build 19 went into service on December 13, 2026 at 14:58 New York time. The latest GitHub release is still 0.7.1.
 
@@ -52,6 +52,7 @@ Version 0.7.2 lets Clicker press a direct **Always allow** button. This replaces
 - **Read-only requests only.** Always allow is a standing grant, so Clicker presses it only when the card is positively recognised as a read request (for example searching or viewing mail) or as a computer-control request, and mentions no writing, sending, deleting, managing or sensitive-site wording. Anything else gets the ordinary Allow, with the reason logged once. Unknown wording counts as not eligible.
 - **Red line additions.** The hard block now also covers the wording Muse itself uses, such as 发邮件, 退订, "send mail" and "unsubscribe". A red-lined card is never pressed at all.
 - **One request, one candidate.** Muse can show the same request twice: inline in the main chat with three buttons, and in the approvals sidebar with 此任务内允许, a 更多允许选项 dropdown and 拒绝. Both copies share one identity, so earlier builds alternated between them and never reached two stable observations. Clicker now keeps one copy per request: the one with a usable direct Always allow button if there is one, otherwise the first with an ordinary Allow. A red line on either copy blocks both.
+- **Dropdown samples (build 20).** When a request shows a dropdown opener, Clicker saves one read-only structure sample of that request (every displayed copy, plus any menu that happens to be open) to `~/Library/Application Support/MuseClicker/captures/`, one file per card fingerprint, at most 200 files, readable only by the user. Capturing presses nothing and does not change what is clicked. The files contain the text of the approval card and stay on this Mac.
 - **Main chat only.** Cards on other pages, such as a side chat under `/thread/…`, are still not handled.
 - **No dropdown on real cards.** Live accessibility dumps from December 13, 2026 show the Gmail approval card with three plain buttons: 此任务内允许, 始终允许 and 拒绝. No dropdown was observed. Clicker still detects a dropdown opener (`AXPopUpButton`, `AXMenuButton`, or any element whose `AXHasPopup` is set) and logs it, but never expands one. The expand → verify → press → collapse sequence remains offline-checked logic that is not wired to the live app.
 
