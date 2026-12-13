@@ -1,6 +1,12 @@
 # Muse Clicker
 
-Muse Clicker is a native macOS menu bar utility that handles ordinary pending approvals visible in the Muse main chat or its approvals panel. Version 0.7.0 uses local macOS Accessibility. It leaves the selected conversation and the user's input focus alone. It makes no network or model calls.
+Muse Clicker is a native macOS menu bar utility that handles ordinary pending approvals visible in the Muse main chat or its approvals panel. Version 0.7.1 uses local macOS Accessibility. It leaves the selected conversation and the user's input focus alone. It makes no network or model calls.
+
+> **Disclaimer.** Muse Clicker is an independent personal project and is **not affiliated with, endorsed by, or sponsored by Meta**. "Muse" is a product name of Meta; it is used here only to describe what this utility works with.
+>
+> **The red-line filter is not a safety guarantee.** It is covered by offline checks only and has never been verified against real payment, messaging, or production approval cards; Muse renders generic wording on its cards, so the filter may not see the words it is meant to catch. Do not rely on it to stop a sensitive approval.
+>
+> **Terms risk is yours.** Automatically approving prompts may conflict with the terms of the service you use it with. Read those terms yourself and use this utility at your own risk.
 
 ## What it does
 
@@ -8,6 +14,15 @@ Muse Clicker is a native macOS menu bar utility that handles ordinary pending ap
 - Requires two stable observations and re-reads the target app, main chat, request content and control before sending `AXPress`. The current card can use one initial attempt and five re-clicks. Backoff, cooldown and an incomplete AX read do not replenish that budget.
 - Logs each dispatched action with a sequence number, time, request summary, fingerprint and AX result. A follow-up log records whether the same fingerprint was absent in two complete reads of the same window. AX success alone does not establish that a real card was dismissed.
 - First launch starts paused with dry run selected. In dry run, the app reports candidates and sends no input. Press **Control + Option + Command + P** to pause. The existing saved setting for Launch at Login and arming is restored when the target and permissions still validate.
+
+## Install (unsigned build)
+
+The release build is ad-hoc signed, not notarized, and not signed with an Apple Developer ID.
+
+1. Download `MuseClicker-0.7.1.zip` from the GitHub Releases page and unzip it. Move `Muse Clicker.app` to `/Applications`.
+2. On macOS 15 (Sequoia) and later, right-click → Open no longer bypasses Gatekeeper. If macOS blocks the first launch, open **System Settings → Privacy & Security**, scroll to the message about Muse Clicker, and click **Open Anyway**.
+3. Grant **Accessibility** and **Screen Recording** when prompted (System Settings → Privacy & Security → Accessibility / Screen Recording).
+4. Because the build is ad-hoc signed, **every update resets the Accessibility and Screen Recording grants**. After updating, remove and re-add Muse Clicker in both lists, or toggle it off and back on, before relying on it.
 
 ## Build and run
 
@@ -24,6 +39,10 @@ Use the same local signing identity and application path across builds to retain
 1. Launch the authorized build, select Muse, and confirm Accessibility is enabled.
 2. Leave Muse on its main chat and turn on its Approvals panel if needed. Use dry run to verify what Clicker sees.
 3. To arm automatic handling, turn off dry run and start. The menu bar item and pause shortcut stop sending actions.
+
+## 0.7.1 (build 17)
+
+Version 0.7.1 went into service on December 10, 2026 at 17:14 New York time. It recovers Muse accessibility window discovery across Spaces: when the Muse window lives on another Space, 0.7.0 could fail to discover it and stop scanning; 0.7.1 enumerates the windows reliably regardless of which Space is active. No matching, budget, or red-line behavior changed from 0.7.0. Version 0.7.0 (build 16) remains the rollback build.
 
 ## 0.7.0 (build 16)
 
