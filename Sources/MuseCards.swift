@@ -25,6 +25,9 @@ struct MuseCard: Equatable {
     var opener: Int? = nil
     // Why the Always button of this card must not be pressed; nil when it may be.
     var alwaysBlock: String? = nil
+    // Container label plus question text. Muse can render one request twice
+    // (in the chat and in the approvals sidebar); both copies share this key.
+    var requestKey = ""
     let fingerprint: String
     let summary: String
 }
@@ -93,14 +96,20 @@ enum MuseApprovalPolicy {
         result.pending = !requests.isEmpty || visible.contains { index in
             nodes[index].labels.contains { ApprovalRules.equals($0, review) }
         }
+        var redKeys = Set<String>()
         for request in requests {
             // If a parent wraps multiple real requests, process the inner
             // requests independently and never concatenate their controls.
             if requests.contains(where: { contains($0, under: request, in: nodes) }) { continue }
             let subtree = visible.filter { contains($0, under: request, in: nodes) }
             let allText = nodes[request].labels + subtree.flatMap { nodes[$0].labels }
+            let question = subtree.filter { ["AXStaticText", "AXHeading"].contains(nodes[$0].role) }
+                .flatMap { nodes[$0].labels }.first { !ApprovalRules.normalize($0).isEmpty } ?? ""
+            let requestKey = (nodes[request].labels.first(where: requestLabel).map(ApprovalRules.normalize) ?? "")
+                + "|" + ApprovalRules.normalize(question)
             guard RuntimeApprovalPolicy.permits(allText) else {
                 result.redline += 1
+                redKeys.insert(requestKey)
                 continue
             }
             let buttons = subtree.filter { nodes[$0].role == "AXButton" }
@@ -144,9 +153,13 @@ enum MuseApprovalPolicy {
             result.cards.append(MuseCard(container: request, allow: allow.first, always: always.first,
                                          opener: openers.count == 1 ? openers[0] : nil,
                                          alwaysBlock: always.isEmpty ? nil : MuseAlwaysEligibility.block(allText),
-                                         fingerprint: digest,
+                                         requestKey: requestKey, fingerprint: digest,
                                          summary: String(summary.prefix(240))))
         }
+        // A red line on any rendered copy of a request blocks every copy of it.
+        let blocked = result.cards.filter { redKeys.contains($0.requestKey) }.count
+        result.cards.removeAll { redKeys.contains($0.requestKey) }
+        result.redline += blocked
         return result
     }
 }
@@ -211,6 +224,30 @@ enum MuseAlwaysPlanner {
         }
         guard hasAllow else { return .none(note: "卡片没有可用的允许按钮") }
         return .task(note: hasOpener ? "检测到下拉开关；下拉里的始终允许尚待实机 AX 核验，本版不展开，改点普通允许" : nil)
+    }
+}
+
+/// One request rendered more than once yields exactly one candidate.
+enum MuseRequestDedup {
+    /// Groups card positions by request key, in order of first appearance.
+    static func groups(_ keys: [String]) -> [[Int]] {
+        var order: [String] = []
+        var members: [String: [Int]] = [:]
+        for (index, key) in keys.enumerated() {
+            if members[key] == nil { order.append(key) }
+            members[key, default: []].append(index)
+        }
+        return order.map { members[$0] ?? [] }
+    }
+
+    /// The copy to act on: the first one planned for a direct Always Allow,
+    /// otherwise the first one planned for the ordinary Allow, otherwise none.
+    /// The result depends only on tree order and decisions, never on scan rotation.
+    static func choose(_ decisions: [MuseAlwaysPlanner.Decision]) -> Int? {
+        decisions.firstIndex(of: .always) ?? decisions.firstIndex {
+            if case .task = $0 { return true }
+            return false
+        }
     }
 }
 

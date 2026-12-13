@@ -343,6 +343,100 @@ struct MuseCardsChecks {
             == legacyFingerprint(["Computer control的批准请求", liveQuestion, "此任务内允许", "拒绝"]),
               "Live sidebar Computer control card keeps its 0.7.1 fingerprint")
 
+        // One request rendered twice, as captured live at 14:44:30: inline in the main chat
+        // with three buttons, and in the approvals sidebar with a dropdown opener.
+        let inlineDescription = "Yo想要查看 Gmail 收件箱中最新一封邮件的标题。 查看详情"
+        func twoCopies(question: String = readQuestion, sidebarFirst: Bool = true, inline: Bool = true, sidebar: Bool = true,
+                       inlineExtra: String? = nil) -> MuseApprovalPolicy.Result {
+            nodes = []
+            let w = add(nil, "AXWindow", "Muse")
+            let page = add(w, "AXWebArea", "Hatch", expanded: false)
+            let shell = add(page, "AXGroup", expanded: false)
+            func sidebarCopy() {
+                let review = add(shell, "AXGroup", "需要审核", expanded: false)
+                let c = add(review, "AXGroup", "Gmail的批准请求", expanded: false)
+                add(c, "AXStaticText", question, expanded: false)
+                add(c, "AXButton", inlineDescription, expanded: false)
+                let row = add(c, "AXGroup", expanded: false)
+                let allowGroup = add(row, "AXGroup", expanded: false)
+                add(allowGroup, "AXButton", "此任务内允许", expanded: false)
+                add(row, "AXPopUpButton", "更多允许选项", expanded: false, hasPopup: true)
+                let denyGroup = add(row, "AXGroup", expanded: false)
+                add(denyGroup, "AXButton", "拒绝", expanded: false)
+            }
+            func inlineCopy() {
+                let c = add(shell, "AXGroup", "Gmail的批准请求", expanded: false)
+                add(c, "AXStaticText", question, expanded: false)
+                add(c, "AXButton", inlineDescription, expanded: false)
+                if let inlineExtra { add(c, "AXStaticText", inlineExtra, expanded: false) }
+                for label in ["此任务内允许", "始终允许", "拒绝"] {
+                    let g = add(c, "AXGroup", expanded: false); add(g, "AXButton", label, expanded: false)
+                }
+            }
+            if sidebarFirst { if sidebar { sidebarCopy() }; if inline { inlineCopy() } }
+            else { if inline { inlineCopy() }; if sidebar { sidebarCopy() } }
+            return MuseApprovalPolicy.inspect(nodes, webArea: page)
+        }
+        // Mirrors the live path: one decision per copy, then one choice per request.
+        func chosen(_ result: MuseApprovalPolicy.Result, alwaysIssue: String? = nil) -> [(MuseCard, MuseAlwaysPlanner.Decision)] {
+            let decisions = result.cards.map { card in
+                MuseAlwaysPlanner.decide(hasAlways: card.always != nil, alwaysIssue: card.always == nil ? nil : alwaysIssue,
+                                         hasAllow: card.allow != nil, hasOpener: card.opener != nil, downgraded: false,
+                                         alwaysBlock: card.alwaysBlock)
+            }
+            return MuseRequestDedup.groups(result.cards.map(\.requestKey)).compactMap { members in
+                MuseRequestDedup.choose(members.map { decisions[$0] }).map { (result.cards[members[$0]], decisions[members[$0]]) }
+            }
+        }
+        let both = twoCopies()
+        check(both.cards.count == 2 && both.cards[0].fingerprint == both.cards[1].fingerprint
+            && both.cards[0].requestKey == both.cards[1].requestKey && both.redline == 0 && both.incomplete == 0,
+              "The chat copy and the sidebar copy are two cards with one fingerprint and one request key")
+        check(both.cards[0].always == nil && both.cards[0].opener.map { nodes[$0].labels } == ["更多允许选项"]
+            && both.cards[1].always.map { nodes[$0].labels } == ["始终允许"] && both.cards[1].opener == nil,
+              "Sidebar copy has the 更多允许选项 opener; chat copy has the direct 始终允许 button")
+        var picked = chosen(both)
+        check(picked.count == 1 && picked[0].1 == .always && picked[0].0.always != nil && picked[0].0.container == both.cards[1].container,
+              "Exactly one candidate: Always Allow on the chat copy")
+        let swapped = twoCopies(sidebarFirst: false)
+        picked = chosen(swapped)
+        check(picked.count == 1 && picked[0].1 == .always && picked[0].0.container == swapped.cards[0].container,
+              "The choice does not depend on which copy comes first in the tree")
+        for _ in 0..<3 {
+            let again = chosen(twoCopies())
+            check(again.count == 1 && again[0].1 == .always, "Repeated rounds choose the same copy and plan")
+        }
+        picked = chosen(twoCopies(inline: false))
+        if picked.count == 1, case .task(let note?) = picked[0].1 {
+            check(note.contains("下拉") && picked[0].0.always == nil, "Sidebar copy alone plans ordinary Allow and notes the opener")
+        } else { check(false, "Sidebar copy alone plans ordinary Allow and notes the opener") }
+        picked = chosen(twoCopies(sidebar: false))
+        check(picked.count == 1 && picked[0].1 == .always, "Chat copy alone plans Always Allow")
+        picked = chosen(both, alwaysIssue: "Always Allow AXEnabled=false")
+        check(picked.count == 1 && { if case .task = picked[0].1 { return true }; return false }()
+            && picked[0].0.container == both.cards[0].container,
+              "Always disabled on the chat copy: one ordinary Allow candidate, first copy in tree order")
+        let writeBoth = twoCopies(question: "允许Yo在Gmail中管理标签？")
+        picked = chosen(writeBoth)
+        check(picked.count == 1 && { if case .task = picked[0].1 { return true }; return false }(),
+              "A write-type request shown twice is one ordinary Allow candidate, never Always")
+        let redBoth = twoCopies(question: "允许Yo在Gmail中发邮件？")
+        check(redBoth.cards.isEmpty && redBoth.redline == 2, "A red-lined request shown twice yields no candidate")
+        let redOne = twoCopies(inlineExtra: "users.messages.send: send email to the landlord")
+        check(redOne.cards.isEmpty && redOne.redline == 2 && chosen(redOne).isEmpty,
+              "A red line found only in one copy's details blocks the other copy too")
+        let expandedOne = twoCopies(inlineExtra: "users.messages.list")
+        check(expandedOne.cards.count == 2 && expandedOne.cards[0].fingerprint != expandedOne.cards[1].fingerprint
+            && chosen(expandedOne).count == 1 && chosen(expandedOne)[0].1 == .always,
+              "Details expanded in one copy only: still one candidate for the request")
+        check(MuseRequestDedup.groups(["a", "b", "a", "c", "b"]) == [[0, 2], [1, 4], [3]], "Copies group by request key in first-seen order")
+        check(MuseRequestDedup.choose([.task(note: nil), .always, .always]) == 1
+            && MuseRequestDedup.choose([.none(note: "x"), .task(note: "y"), .task(note: nil)]) == 1
+            && MuseRequestDedup.choose([.none(note: "x")]) == nil && MuseRequestDedup.choose([]) == nil,
+              "Choice order: first Always, else first ordinary Allow, else nothing")
+        check(chosen(result).count == 2 && chosen(liveResult).count == 1 && chosen(liveResult)[0].1 == .task(note: nil),
+              "Distinct requests stay separate candidates; the Computer control card is unchanged")
+
         // Plan priority.
         typealias Plan = MuseAlwaysPlanner
         check(Plan.decide(hasAlways: true, alwaysIssue: nil, hasAllow: true, hasOpener: false, downgraded: false) == .always,

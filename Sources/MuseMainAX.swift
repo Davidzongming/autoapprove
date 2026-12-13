@@ -97,9 +97,14 @@ enum MuseMainAX {
             guard AXReader.supports(element) else { return (nil, "\(name) AXPress 动作未暴露或不可读") }
             return (ApprovalControl(id: "muse-\(index)", label: label, rect: rect), nil)
         }
-        let candidates: [Candidate] = review.cards.compactMap { card in
-            guard permit.isActive() else { return nil }
-            let tag = "卡 \(card.fingerprint.prefix(12))"
+        struct Option {
+            let card: MuseCard
+            let decision: MuseAlwaysPlanner.Decision
+            var plan: ApprovalPlan? = nil
+            var issues: [String] = []
+        }
+        let options: [Option] = review.cards.map { card in
+            guard permit.isActive() else { return Option(card: card, decision: .none(note: "扫描已取消")) }
             let (allow, allowIssue) = card.allow.map {
                 control($0, name: "Allow", labels: MuseApprovalPolicy.ordinaryAllow)
             } ?? (nil, nil)
@@ -110,28 +115,42 @@ enum MuseMainAX {
             } ?? (nil, nil)
             let decision = MuseAlwaysPlanner.decide(hasAlways: card.always != nil, alwaysIssue: alwaysIssue,
                 hasAllow: allow != nil, hasOpener: card.opener != nil, downgraded: downgraded, alwaysBlock: card.alwaysBlock)
-            let plan: ApprovalPlan
+            var option = Option(card: card, decision: decision, issues: [allowIssue, alwaysIssue].compactMap { $0 })
             switch decision {
             case .always:
-                guard let always else { return nil }
-                plan = ApprovalPlan(choice: .always, primary: always, anchor: always, fallback: allow)
-            case .task(let note):
-                guard let allow else { return nil }
-                if let note { notes.append("\(tag)：\(note)") }
-                plan = ApprovalPlan(choice: .task, primary: allow, anchor: allow, fallback: nil)
-            case .none(let note):
-                if let allowIssue { buttonIssues.append(allowIssue) }
-                if let alwaysIssue { buttonIssues.append(alwaysIssue) }
-                notes.append("\(tag)：\(note)")
+                if let always { option.plan = ApprovalPlan(choice: .always, primary: always, anchor: always, fallback: allow) }
+            case .task:
+                if let allow { option.plan = ApprovalPlan(choice: .task, primary: allow, anchor: allow, fallback: nil) }
+            case .none:
+                break
+            }
+            return option
+        }
+        // Muse can show one request in the chat and again in the sidebar.
+        // Exactly one copy becomes a candidate, chosen the same way every round.
+        let candidates: [Candidate] = MuseRequestDedup.groups(options.map(\.card.requestKey)).compactMap { members in
+            let copies = members.map { options[$0] }
+            func tag(_ option: Option) -> String { "卡 \(option.card.fingerprint.prefix(12))" }
+            guard let chosen = MuseRequestDedup.choose(copies.map(\.decision)).map({ copies[$0] }),
+                  let plan = chosen.plan else {
+                for copy in copies {
+                    buttonIssues.append(contentsOf: copy.issues)
+                    if case .none(let note) = copy.decision { notes.append("\(tag(copy))：\(note)") }
+                }
                 return nil
             }
+            // A note explains why Always Allow was not used; none is needed when it is.
+            if case .task(let note?) = chosen.decision { notes.append("\(tag(chosen))：\(note)") }
+            if copies.count > 1 {
+                notes.append("\(tag(chosen))：同一请求显示了 \(copies.count) 处，只处理其中一处（\(plan.choice.rawValue)）")
+            }
             var key = surface.identity
-            key.cardFingerprint = card.fingerprint
+            key.cardFingerprint = chosen.card.fingerprint
             return Candidate(target: target, pid: pid, method: .accessibility, plan: plan, frame: surface.frame,
                 promptID: key, window: surface.window, capturedAt: Date(), baselineWindows: [], baselineAXWindows: [],
                 baselineControls: [], desktopState: DesktopWindowState(
                     targetIsFrontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, isCovered: false),
-                museCard: card)
+                museCard: chosen.card)
         }
         notes = Array(Set(notes)).sorted()
         if !candidates.isEmpty {
