@@ -264,7 +264,7 @@ struct MuseCardsChecks {
               "Live Gmail search card exposes a direct 始终允许 button, no opener, and is Always-eligible")
         check(planned(gmailCollapsed.cards[0]) == .always, "Live Gmail search card on the main chat plans Always Allow")
         check(nodes[gmailPage].role == "AXWebArea" && MuseApprovalPolicy.isMainChat(URL(string: "https://muse.ai/")!)
-            && !MuseApprovalPolicy.isMainChat(URL(string: "https://muse.ai/thread/4287d065-a45f-47f0-b32c-7842fa700c99")!),
+            && !MuseApprovalPolicy.isMainChat(URL(string: "https://muse.ai/thread/00000000-0000-4000-8000-000000000000")!),
               "The same card under a /thread/ page is outside the main-chat scope and is never inspected")
         let (gmailExpanded, _) = gmailCard(question: readQuestion, description: readDescription, expandedDetails: true)
         check(gmailExpanded.cards.count == 1 && gmailExpanded.redline == 0 && planned(gmailExpanded.cards[0]) == .always

@@ -40,9 +40,9 @@ Use the same local signing identity and application path across builds to retain
 2. Leave Muse on its main chat and turn on its Approvals panel if needed. Use dry run to verify what Clicker sees.
 3. To arm automatic handling, turn off dry run and start. The menu bar item and pause shortcut stop sending actions.
 
-## 0.7.2 (build 19, not yet released)
+## 0.7.2 (build 19)
 
-Version 0.7.2 lets Clicker press a direct **Always allow** button. This replaces the earlier rule that Clicker never presses Always Allow. The latest release and the build in service remain 0.7.1.
+Version 0.7.2 lets Clicker press a direct **Always allow** button. This replaces the earlier rule that Clicker never presses Always Allow. Build 19 went into service on December 13, 2026 at 14:58 New York time. The latest GitHub release is still 0.7.1.
 
 - **Priority.** When a pending card in the Muse main chat has its own `Always allow` / `Always Allow` / `始终允许` button that is enabled and exposes `AXPress`, Clicker presses it. Otherwise it presses the ordinary Allow button as before. Labels match exactly after case and whitespace normalization, so a broader label such as "Always allow for all apps" is ignored. Two Always buttons in one card make the card ambiguous and it is skipped.
 - **Unchanged guards.** The red-line filter runs first and still blocks the whole card. An Always press goes through the same checks as an ordinary Allow: two stable observations, a fresh re-read of the window, the same card fingerprint, ownership proof, main-chat URL, and the click budget. Only `AXPress` is used. No key or pointer events are sent.
@@ -55,7 +55,13 @@ Version 0.7.2 lets Clicker press a direct **Always allow** button. This replaces
 - **Main chat only.** Cards on other pages, such as a side chat under `/thread/…`, are still not handled.
 - **No dropdown on real cards.** Live accessibility dumps from December 13, 2026 show the Gmail approval card with three plain buttons: 此任务内允许, 始终允许 and 拒绝. No dropdown was observed. Clicker still detects a dropdown opener (`AXPopUpButton`, `AXMenuButton`, or any element whose `AXHasPopup` is set) and logs it, but never expands one. The expand → verify → press → collapse sequence remains offline-checked logic that is not wired to the live app.
 
-Offline checks cover label variants, broader labels, ambiguity, red-line precedence, read/write eligibility, fixtures copied from the live Gmail and Computer control cards, fingerprint parity with 0.7.1, plan priority, the downgrade store, the audit line format, the audit-failure gate and every branch of the dropdown sequence. No Always allow press has been made on a live Muse card yet.
+Offline checks cover label variants, broader labels, ambiguity, red-line precedence, read/write eligibility, fixtures copied from the live Gmail and Computer control cards, fingerprint parity with 0.7.1, plan priority, the downgrade store, the audit line format, the audit-failure gate and every branch of the dropdown sequence. 
+
+### Live results and verification limits
+
+On December 13, 2026 at 15:14:32 New York time, build 19 pressed Always allow on one live Gmail search card that Muse showed twice, inline in the main chat and in the approvals sidebar. The log recorded one plan line, the duplicate-request note, one `AXPress` that returned success, and the intent and result lines in both log files. Two follow-up reads no longer found the card. Ordinary Computer control cards kept receiving the per-task Allow.
+
+The red line additions and the rule that keeps Always allow off write-type cards are covered by offline checks only. The dropdown path has not been exercised live. A card that appears only in the sidebar receives the ordinary Allow.
 
 ## 0.7.1 (build 17)
 
