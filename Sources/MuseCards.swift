@@ -8,7 +8,10 @@ struct MuseCardNode {
     let role: String
     let labels: [String]
     // AXExpanded as reported by the element; nil when the attribute is absent.
+    // Data only: WebKit reports it on nearly every node, so it identifies nothing.
     var expanded: Bool? = nil
+    // AXHasPopup is truthy (true, 1, or a non-empty string such as "menu").
+    var hasPopup = false
 }
 
 struct MuseCard: Equatable {
@@ -31,6 +34,16 @@ enum MuseApprovalPolicy {
     static let ordinaryAllow = ApprovalRules().buttonLabels + ["允许这项任务", "允许", "Allow"]
     static let openerRoles = ["AXPopUpButton", "AXMenuButton"]
     static let menuRoles = ["AXMenu", "AXMenuItem"]
+
+    /// AXHasPopup arrives as a Bool/number on some toolkits and as a string on others.
+    static func truthyPopup(_ value: Any?) -> Bool {
+        if let flag = value as? Bool { return flag }
+        if let number = value as? NSNumber { return number.intValue != 0 }
+        if let text = value as? String {
+            return !["", "false", "0", "none"].contains(text.trimmingCharacters(in: .whitespaces).lowercased())
+        }
+        return false
+    }
     private static let disclosure = ["See details", "Hide details", "查看详情", "显示详情", "隐藏详情"]
 
     struct Result {
@@ -95,9 +108,7 @@ enum MuseApprovalPolicy {
             let always = buttons.filter { nodes[$0].labels.contains { ApprovalRules.equals($0, ApprovalRules.alwaysLabels) } }
             let deny = buttons.filter { nodes[$0].labels.contains { ApprovalRules.equals($0, ApprovalRules.denyLabels) } }
             let openers = subtree.filter { index in
-                // A "See details" disclosure also reports AXExpanded and is not a menu opener.
-                openerRoles.contains(nodes[index].role) || (nodes[index].role == "AXButton" && nodes[index].expanded != nil
-                    && !nodes[index].labels.contains { ApprovalRules.equals($0, disclosure) })
+                openerRoles.contains(nodes[index].role) || nodes[index].hasPopup
             }
             // Text that belongs to an open menu or to the opener is transient
             // and must not change the identity of the card.

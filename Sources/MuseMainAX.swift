@@ -440,7 +440,7 @@ enum MuseMainAX {
                              permit: RunPermit) -> Result<Tree, WalkFailure> {
         let deadline = ProcessInfo.processInfo.systemUptime + min(permit.remaining, budget.seconds)
         let names = [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute,
-                     kAXURLAttribute, kAXChildrenAttribute, "AXContents", "AXHidden", "AXExpanded"]
+                     kAXURLAttribute, kAXChildrenAttribute, "AXContents", "AXHidden", "AXExpanded", "AXHasPopup"]
         var tree = Tree()
         var stack: [(AXUIElement, Int?)] = [(root, nil)]
         var visited = Set<AXUIElement>()
@@ -499,7 +499,8 @@ enum MuseMainAX {
             }
             let labels = fields[1...4].compactMap { $0 as? String }.filter { !$0.isEmpty }
             let index = tree.nodes.count
-            tree.nodes.append(MuseCardNode(parent: parent, role: role, labels: labels, expanded: fields[9] as? Bool))
+            tree.nodes.append(MuseCardNode(parent: parent, role: role, labels: labels, expanded: fields[9] as? Bool,
+                                           hasPopup: MuseApprovalPolicy.truthyPopup(fields[10])))
             tree.elements.append(node)
             if let document = url(fields[5]) { tree.urls[index] = document }
             let children = (fields[6] as? [AXUIElement] ?? []) + (fields[7] as? [AXUIElement] ?? [])

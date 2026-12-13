@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 @main
@@ -11,8 +12,9 @@ struct MuseCardsChecks {
 
         var nodes: [MuseCardNode] = []
         @discardableResult
-        func add(_ parent: Int?, _ role: String, _ label: String = "", expanded: Bool? = nil) -> Int {
-            nodes.append(MuseCardNode(parent: parent, role: role, labels: label.isEmpty ? [] : [label], expanded: expanded))
+        func add(_ parent: Int?, _ role: String, _ label: String = "", expanded: Bool? = nil, hasPopup: Bool = false) -> Int {
+            nodes.append(MuseCardNode(parent: parent, role: role, labels: label.isEmpty ? [] : [label], expanded: expanded,
+                                      hasPopup: hasPopup))
             return nodes.count - 1
         }
         let window = add(nil, "AXWindow")
@@ -143,14 +145,57 @@ struct MuseCardsChecks {
         }
         let collapsedCard = card { c in
             add(c, "AXButton", "Allow for this task")
-            let o = add(c, "AXButton", "More options", expanded: false); add(o, "AXStaticText", "▾")
+            let o = add(c, "AXButton", "More options", expanded: false, hasPopup: true); add(o, "AXStaticText", "▾")
             add(c, "AXButton", "Deny")
         }
-        check(collapsedCard.cards.first?.opener != nil && nodes[collapsedCard.cards[0].opener!].expanded == false,
-              "An AXButton exposing AXExpanded is an opener")
+        check(collapsedCard.cards.first?.opener != nil && nodes[collapsedCard.cards[0].opener!].labels == ["More options"],
+              "An element whose AXHasPopup is set is an opener")
+        let expandedOnly = card { c in
+            add(c, "AXButton", "Allow for this task", expanded: false)
+            let o = add(c, "AXButton", "More options", expanded: false); add(o, "AXStaticText", "extra wording")
+            add(c, "AXButton", "Deny", expanded: false)
+        }
+        check(expandedOnly.cards.count == 1 && expandedOnly.cards[0].opener == nil,
+              "AXExpanded alone never makes a button an opener")
+        let sameWithoutExpanded = card { c in
+            add(c, "AXButton", "Allow for this task")
+            let o = add(c, "AXButton", "More options"); add(o, "AXStaticText", "extra wording")
+            add(c, "AXButton", "Deny")
+        }
+        check(expandedOnly.cards[0].fingerprint == sameWithoutExpanded.cards[0].fingerprint
+            && expandedOnly.cards[0].fingerprint != plain.cards[0].fingerprint,
+              "Text inside an ordinary button stays in the fingerprint whatever AXExpanded reports")
+
+        // On the real machine every WebKit node reports AXExpanded=false and AXHasPopup=0.
+        func webKitLike(_ source: [MuseCardNode]) -> [MuseCardNode] {
+            source.map { MuseCardNode(parent: $0.parent, role: $0.role, labels: $0.labels, expanded: false, hasPopup: false) }
+        }
+        let live = MuseApprovalPolicy.inspect(webKitLike(original), webArea: web)
+        check(live.cards.map(\.fingerprint) == result.cards.map(\.fingerprint) && live.cards.map(\.allow) == result.cards.map(\.allow)
+            && live.redline == result.redline && live.incomplete == result.incomplete,
+              "A tree where every node reports expanded=false gives the 0.7.1 cards and fingerprints")
+        check(live.cards.allSatisfy { $0.opener == nil && $0.always == nil }, "Such a tree has no opener and no Always button")
+        // The 0.7.1 fingerprint algorithm, restated: SHA-256 of the sorted unique
+        // normalized request label, body text, Allow label and Deny label.
+        func legacyFingerprint(_ semantic: [String]) -> String {
+            let canonical = Array(Set(semantic.map(ApprovalRules.normalize))).sorted()
+            return SHA256.hash(data: try! JSONEncoder().encode(canonical)).map { String(format: "%02x", $0) }.joined()
+        }
+        let legacyPlain = legacyFingerprint(["Approval request for Computer control", explanation, "Allow for this task", "Deny"])
+        check(plain.cards[0].fingerprint == legacyPlain, "Plain Allow + Deny card matches the 0.7.1 fingerprint algorithm")
+        let plainLive = card { c in
+            add(c, "AXButton", "Allow for this task", expanded: false); add(c, "AXButton", "Deny", expanded: false)
+        }
+        check(MuseApprovalPolicy.inspect(webKitLike(nodes), webArea: 1).cards.first?.fingerprint == legacyPlain
+            && plainLive.cards[0].fingerprint == legacyPlain && plainLive.cards[0].opener == nil,
+              "The same card with expanded=false on every node still matches the 0.7.1 algorithm")
+        for (value, expected) in [(true as Any?, true), (false, false), (1, true), (0, false), ("menu", true), ("listbox", true),
+                                  ("", false), ("false", false), (nil, false), (NSNull(), false)] {
+            check(MuseApprovalPolicy.truthyPopup(value) == expected, "AXHasPopup value \(String(describing: value)) truthy=\(expected)")
+        }
         let openCard = card { c in
             add(c, "AXButton", "Allow for this task")
-            let o = add(c, "AXButton", "More options", expanded: true); add(o, "AXStaticText", "▴")
+            let o = add(c, "AXButton", "More options", expanded: true, hasPopup: true); add(o, "AXStaticText", "▴")
             add(c, "AXButton", "Deny")
             let m = add(c, "AXMenu")
             let i1 = add(m, "AXMenuItem", "Always allow"); add(i1, "AXStaticText", "Always allow")
@@ -167,9 +212,14 @@ struct MuseCardsChecks {
         let disclosure = card { c in
             add(c, "AXButton", "See details", expanded: false); add(c, "AXButton", "Allow for this task"); add(c, "AXButton", "Deny")
         }
-        check(disclosure.cards.count == 1 && disclosure.cards[0].opener == nil, "A details disclosure is not a dropdown opener")
+        check(disclosure.cards.count == 1 && disclosure.cards[0].opener == nil
+            && disclosure.cards[0].fingerprint == plain.cards[0].fingerprint, "A details disclosure is not a dropdown opener")
         let plainButton = card { c in add(c, "AXButton", "Allow for this task"); add(c, "AXButton", "Deny"); add(c, "AXButton", "Help") }
-        check(plainButton.cards[0].opener == nil, "A button without AXExpanded is not an opener")
+        check(plainButton.cards[0].opener == nil, "A button without AXHasPopup is not an opener")
+        let popupGroup = card { c in
+            add(c, "AXButton", "Allow for this task"); add(c, "AXGroup", "Options", hasPopup: true); add(c, "AXButton", "Deny")
+        }
+        check(popupGroup.cards[0].opener.map { nodes[$0].role } == "AXGroup", "AXHasPopup marks an opener whatever its role")
 
         // Plan priority.
         typealias Plan = MuseAlwaysPlanner
