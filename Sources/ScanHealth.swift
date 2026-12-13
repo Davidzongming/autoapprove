@@ -127,10 +127,21 @@ struct WindowIdentityDiagnostic {
 // generic Allow to cover purchases, messaging or production approvals across other chats.
 enum RuntimeApprovalPolicy {
     static func permits(_ texts: [String]) -> Bool {
-        let text = ApprovalRules.normalize(texts.joined(separator: " "))
+        let text = searchable(texts)
         let prohibited = ["purchase", "payment", "checkout", "buy now", "send message", "send email",
-                          "production", "付款", "支付", "购买", "发消息", "发送消息", "发送邮件", "生产批准", "生产环境"]
+                          "production", "付款", "支付", "购买", "发消息", "发送消息", "发送邮件", "生产批准", "生产环境",
+                          // Wording Muse itself uses on connector cards and permission pages.
+                          "发邮件", "发信息", "发短信", "退订", "send mail", "send an email", "send a message",
+                          "unsubscribe"]
         return !prohibited.contains { text.contains(ApprovalRules.normalize($0)) }
+    }
+
+    /// Normalized text with invisible format characters removed. Muse wraps
+    /// variable parts of a sentence in bidi isolates, which must not split a term.
+    static func searchable(_ texts: [String]) -> String {
+        let joined = texts.joined(separator: " ").unicodeScalars
+            .filter { $0.properties.generalCategory != .format }
+        return ApprovalRules.normalize(String(String.UnicodeScalarView(joined)))
     }
     static func selectAX(controls: [ApprovalControl], texts: [String], frame: CGRect, rules: ApprovalRules) -> PlanResult {
         guard permits(texts) else { return .unsafe("检测到付款、发消息或生产相关内容，不自动批准") }

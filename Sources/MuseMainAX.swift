@@ -105,11 +105,11 @@ enum MuseMainAX {
             } ?? (nil, nil)
             let downgraded = AlwaysAllowState.isDowngraded(card.fingerprint)
             // A downgraded card never reads or presses its Always button again.
-            let (always, alwaysIssue) = downgraded ? (nil, nil) : card.always.map {
+            let (always, alwaysIssue) = downgraded || card.alwaysBlock != nil ? (nil, nil) : card.always.map {
                 control($0, name: "Always Allow", labels: ApprovalRules.alwaysLabels)
             } ?? (nil, nil)
             let decision = MuseAlwaysPlanner.decide(hasAlways: card.always != nil, alwaysIssue: alwaysIssue,
-                hasAllow: allow != nil, hasOpener: card.opener != nil, downgraded: downgraded)
+                hasAllow: allow != nil, hasOpener: card.opener != nil, downgraded: downgraded, alwaysBlock: card.alwaysBlock)
             let plan: ApprovalPlan
             switch decision {
             case .always:
@@ -176,6 +176,9 @@ enum MuseMainAX {
         }
         if wantsAlways, AlwaysAllowState.isDowngraded(card.fingerprint) {
             return unsent("始终允许已对该卡降级，未发送动作")
+        }
+        if wantsAlways, let block = card.alwaysBlock {
+            return unsent("复核时该卡不允许点始终允许（\(block)），未发送动作")
         }
 
         let reference = current.elements[index]

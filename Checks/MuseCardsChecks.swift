@@ -221,6 +221,128 @@ struct MuseCardsChecks {
         }
         check(popupGroup.cards[0].opener.map { nodes[$0].role } == "AXGroup", "AXHasPopup marks an opener whatever its role")
 
+        // Fixtures copied from live accessibility dumps taken on 2026-12-13 (device name replaced).
+        let isolate = "\u{2068}", pop = "\u{2069}"
+        func gmailCard(question: String, description: String, expandedDetails: Bool = false,
+                       details: [(String, String)] = [("主机", "gmail"), ("方法", "users.messages.list"),
+                                                      ("路径", "/users.messages.list"),
+                                                      ("政策", "connector.gmail.users.messages.list"),
+                                                      ("Action", "Summarize emails"), ("Search", "in:inbox"),
+                                                      ("Maximum emails", "1")]) -> (MuseApprovalPolicy.Result, Int) {
+            nodes = []
+            let w = add(nil, "AXWindow", "Muse", expanded: nil)
+            let scroll = add(w, "AXScrollArea", expanded: false)
+            let page = add(scroll, "AXWebArea", "Hatch", expanded: false)
+            let shell = add(page, "AXGroup", expanded: false)
+            let c = add(shell, "AXGroup", "Gmail的批准请求", expanded: false)
+            add(c, "AXStaticText", question, expanded: false)
+            add(c, "AXButton", description + (expandedDetails ? " 隐藏详情" : " 查看详情"), expanded: expandedDetails)
+            if expandedDetails {
+                let list = add(c, "AXList", expanded: false)
+                for (term, value) in details {
+                    let t = add(list, "AXGroup", expanded: false); add(t, "AXStaticText", term, expanded: false)
+                    let d = add(list, "AXGroup", expanded: false); add(d, "AXStaticText", value, expanded: false)
+                }
+            }
+            for label in ["此任务内允许", "始终允许", "拒绝"] {
+                let g = add(c, "AXGroup", expanded: false); add(g, "AXButton", label, expanded: false)
+            }
+            return (MuseApprovalPolicy.inspect(nodes, webArea: page), page)
+        }
+        func planned(_ card: MuseCard) -> MuseAlwaysPlanner.Decision {
+            MuseAlwaysPlanner.decide(hasAlways: card.always != nil, alwaysIssue: nil, hasAllow: card.allow != nil,
+                                     hasOpener: card.opener != nil, downgraded: false, alwaysBlock: card.alwaysBlock)
+        }
+        let readQuestion = "允许Yo在\(isolate)Gmail\(pop)中\(isolate)搜索邮件\(pop)？"
+        let readDescription = "Yo 想要查看 Gmail 收件箱中最新一封邮件的标题。. 此任务来自旁聊“\(isolate)查看 Gmail 最新邮件标题\(pop)”。"
+        let (gmailCollapsed, gmailPage) = gmailCard(question: readQuestion, description: readDescription)
+        check(gmailCollapsed.cards.count == 1 && gmailCollapsed.redline == 0 && gmailCollapsed.incomplete == 0,
+              "Live Gmail search card (collapsed) is one complete card and not red-lined")
+        check(gmailCollapsed.cards[0].always.map { nodes[$0].labels } == ["始终允许"]
+            && gmailCollapsed.cards[0].allow.map { nodes[$0].labels } == ["此任务内允许"]
+            && gmailCollapsed.cards[0].opener == nil && gmailCollapsed.cards[0].alwaysBlock == nil,
+              "Live Gmail search card exposes a direct 始终允许 button, no opener, and is Always-eligible")
+        check(planned(gmailCollapsed.cards[0]) == .always, "Live Gmail search card on the main chat plans Always Allow")
+        check(nodes[gmailPage].role == "AXWebArea" && MuseApprovalPolicy.isMainChat(URL(string: "https://muse.ai/")!)
+            && !MuseApprovalPolicy.isMainChat(URL(string: "https://muse.ai/thread/4287d065-a45f-47f0-b32c-7842fa700c99")!),
+              "The same card under a /thread/ page is outside the main-chat scope and is never inspected")
+        let (gmailExpanded, _) = gmailCard(question: readQuestion, description: readDescription, expandedDetails: true)
+        check(gmailExpanded.cards.count == 1 && gmailExpanded.redline == 0 && planned(gmailExpanded.cards[0]) == .always
+            && gmailExpanded.cards[0].fingerprint != gmailCollapsed.cards[0].fingerprint,
+              "Live Gmail search card with details expanded still plans Always Allow, as new content")
+        // Write-type variants: red-lined or ordinary Allow, never Always.
+        for (question, redlined) in [("允许Yo在Gmail中发邮件？", true), ("允许Yo在Gmail中退订邮件？", true),
+                                     ("允许Yo在\(isolate)Gmail\(pop)中\(isolate)发邮件\(pop)？", true),
+                                     ("Allow Yo to send email in Gmail?", true), ("Allow Yo to unsubscribe in Gmail?", true),
+                                     ("Allow Yo to send an email with Gmail?", true),
+                                     ("允许Yo在Gmail中邮件草稿？", false), ("允许Yo在Gmail中管理标签？", false),
+                                     ("允许Yo在Gmail中将邮件标记为已读或未读？", false), ("允许Yo在Gmail中删除邮件？", false),
+                                     ("Allow Yo to create drafts in Gmail?", false), ("Allow Yo to delete emails in Gmail?", false),
+                                     ("Allow Yo to modify labels in Gmail?", false), ("允许Yo在Gmail中后台同步？", false)] {
+            let (variant, _) = gmailCard(question: question, description: "Yo 想要处理 Gmail。")
+            if redlined {
+                check(variant.cards.isEmpty && variant.redline == 1, "Red line blocks the whole card: \(question)")
+            } else {
+                check(variant.cards.count == 1 && variant.cards[0].always != nil && variant.cards[0].alwaysBlock != nil,
+                      "Write-type or unclassified card is not Always-eligible: \(question)")
+                if case .task(let note?) = planned(variant.cards[0]) {
+                    check(note.contains("不点始终允许"), "It falls back to ordinary Allow with a logged reason: \(question)")
+                } else { check(false, "It falls back to ordinary Allow with a logged reason: \(question)") }
+            }
+        }
+        let (readQuestionWriteTask, _) = gmailCard(question: readQuestion, description: "Yo 想要查看最新邮件然后回复对方。")
+        check(readQuestionWriteTask.cards[0].alwaysBlock != nil && planned(readQuestionWriteTask.cards[0]) != .always,
+              "A write verb in the task description blocks Always even when the question is read-type")
+        let (writeQuestionReadTask, _) = gmailCard(question: "允许Yo在Gmail中邮件草稿？", description: readDescription)
+        check(writeQuestionReadTask.cards[0].alwaysBlock != nil && planned(writeQuestionReadTask.cards[0]) != .always,
+              "A read-looking task description cannot make 邮件草稿 eligible")
+        let (writeMethod, _) = gmailCard(question: readQuestion, description: readDescription, expandedDetails: true,
+                                         details: [("方法", "users.messages.batchModify")])
+        check(writeMethod.cards[0].alwaysBlock != nil, "A write API method in the details blocks Always")
+        typealias Eligible = MuseAlwaysEligibility
+        check(Eligible.block(["允许Yo在Gmail中访问草稿？"]) == nil, "访问草稿 is read-type")
+        check(Eligible.block(["允许Yo在Gmail中邮件草稿？"]) != nil, "邮件草稿 has no read verb and is not eligible")
+        check(Eligible.block(["允许Yo在Gmail中访问邮件？"]) == nil && Eligible.block(["Allow Yo to search Gmail?"]) == nil
+            && Eligible.block(["Allow Yo to look up and read emails?"]) == nil, "Read wording in both languages is eligible")
+        check(Eligible.block(["Gmail的批准请求", "查看详情", "此任务内允许", "始终允许", "拒绝"]) != nil,
+              "Button wording such as 查看详情 does not count as a read verb")
+        check(Eligible.block(["Look up the billing address"]) == nil && Eligible.block(["Read the postal address list"]) == nil
+            && Eligible.block(["Read the list and add an address"]) != nil && Eligible.block(["Read it, then post a reply"]) != nil,
+              "English matching is by word: address is not add and postal is not post")
+        check(Eligible.block(["Allow access to mail.google.com?", "访问这个敏感网站"]) != nil, "A sensitive-site grant is never Always")
+        check(Eligible.block(["Computer control的批准请求", "Yo wants to control your computer？"]) == nil
+            && Eligible.block(["Computer control的批准请求", "Yo wants to control your computer and send a message"]) != nil,
+              "Computer control wording is eligible unless it also mentions writing")
+        check(Eligible.words(["users.messages.batchModify getProfile"]) == ["users", "messages", "batch", "modify", "get", "profile"],
+              "API method names are split on dots and camelCase")
+        for (text, allowed) in [("允许Yo在Gmail中搜索邮件？", true), ("Yo wants to use Computer control？", true),
+                                ("允许Yo在Gmail中访问标签和筛选条件？", true), ("允许Yo在Gmail中发邮件？", false),
+                                ("退订邮件", false), ("发信息给房东", false), ("Unsubscribe from the newsletter", false),
+                                ("send mail to the landlord", false), ("users.messages.list Summarize emails in:inbox", true)] {
+            check(RuntimeApprovalPolicy.permits([text]) == allowed, "Red line \(allowed ? "permits" : "blocks"): \(text)")
+        }
+        // Sidebar Computer control card, as captured live at 13:42:31.
+        nodes = []
+        let liveWindow = add(nil, "AXWindow", "Muse")
+        let livePage = add(liveWindow, "AXWebArea", "Hatch", expanded: false)
+        let liveReview = add(livePage, "AXGroup", "需要审核", expanded: false)
+        let liveCard = add(liveReview, "AXGroup", "Computer control的批准请求", expanded: false)
+        let liveQuestion = "允许Yo继续\(isolate)DEVICE\(pop) — \(isolate)Yo wants to use Computer control\(pop)？"
+        add(liveCard, "AXStaticText", liveQuestion, expanded: false)
+        add(liveCard, "AXButton", "Your assistant wants to use Computer control. 查看详情", expanded: false)
+        let liveFooter = add(liveCard, "AXGroup", expanded: false)
+        let liveAllowGroup = add(liveFooter, "AXGroup", expanded: false)
+        let liveAllow = add(liveAllowGroup, "AXButton", "此任务内允许", expanded: false)
+        let liveDenyGroup = add(liveFooter, "AXGroup", expanded: false)
+        add(liveDenyGroup, "AXButton", "拒绝", expanded: false)
+        let liveResult = MuseApprovalPolicy.inspect(nodes, webArea: livePage)
+        check(liveResult.cards.count == 1 && liveResult.cards[0].allow == liveAllow && liveResult.cards[0].always == nil
+            && liveResult.cards[0].opener == nil && liveResult.redline == 0 && planned(liveResult.cards[0]) == .task(note: nil),
+              "Live sidebar Computer control card is unchanged: ordinary Allow, silently")
+        check(liveResult.cards[0].fingerprint
+            == legacyFingerprint(["Computer control的批准请求", liveQuestion, "此任务内允许", "拒绝"]),
+              "Live sidebar Computer control card keeps its 0.7.1 fingerprint")
+
         // Plan priority.
         typealias Plan = MuseAlwaysPlanner
         check(Plan.decide(hasAlways: true, alwaysIssue: nil, hasAllow: true, hasOpener: false, downgraded: false) == .always,
@@ -245,6 +367,14 @@ struct MuseCardsChecks {
         if case .task(let note?) = Plan.decide(hasAlways: false, alwaysIssue: nil, hasAllow: true, hasOpener: true, downgraded: false) {
             check(note.contains("下拉") && note.contains("实机"), "An opener without direct Always stays on Allow and is logged as pending")
         } else { check(false, "An opener without direct Always stays on Allow and is logged as pending") }
+        if case .task(let note?) = Plan.decide(hasAlways: true, alwaysIssue: nil, hasAllow: true, hasOpener: false,
+                                                downgraded: false, alwaysBlock: "写入类或敏感请求（发）") {
+            check(note.contains("不点始终允许") && note.contains("写入类"), "An ineligible card plans ordinary Allow and says why")
+        } else { check(false, "An ineligible card plans ordinary Allow and says why") }
+        if case .none = Plan.decide(hasAlways: true, alwaysIssue: nil, hasAllow: false, hasOpener: false, downgraded: false,
+                                    alwaysBlock: "无法确认是只读或电脑控制请求") {
+            check(true, "An ineligible card without ordinary Allow is left alone")
+        } else { check(false, "An ineligible card without ordinary Allow is left alone") }
         if case .none = Plan.decide(hasAlways: false, alwaysIssue: nil, hasAllow: false, hasOpener: true, downgraded: false) {
             check(true, "An opener alone is never a candidate")
         } else { check(false, "An opener alone is never a candidate") }

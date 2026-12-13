@@ -23,6 +23,8 @@ struct MuseCard: Equatable {
     // The single dropdown opener inside the card. Recorded for diagnostics;
     // the live path does not press it yet.
     var opener: Int? = nil
+    // Why the Always button of this card must not be pressed; nil when it may be.
+    var alwaysBlock: String? = nil
     let fingerprint: String
     let summary: String
 }
@@ -140,7 +142,9 @@ enum MuseApprovalPolicy {
                 .map { $0.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : String($0) }.joined() }
                 .joined(separator: " ")
             result.cards.append(MuseCard(container: request, allow: allow.first, always: always.first,
-                                         opener: openers.count == 1 ? openers[0] : nil, fingerprint: digest,
+                                         opener: openers.count == 1 ? openers[0] : nil,
+                                         alwaysBlock: always.isEmpty ? nil : MuseAlwaysEligibility.block(allText),
+                                         fingerprint: digest,
                                          summary: String(summary.prefix(240))))
         }
         return result
@@ -189,8 +193,12 @@ enum MuseAlwaysPlanner {
     /// Chooses what to press for one card. `alwaysIssue` is nil when the direct
     /// Always button is enabled, in the window and exposes AXPress.
     static func decide(hasAlways: Bool, alwaysIssue: String?, hasAllow: Bool, hasOpener: Bool,
-                       downgraded: Bool) -> Decision {
+                       downgraded: Bool, alwaysBlock: String? = nil) -> Decision {
         if hasAlways {
+            if let alwaysBlock {
+                let note = "不点始终允许：\(alwaysBlock)"
+                return hasAllow ? .task(note: note + "，改点普通允许") : .none(note: note + "，且没有普通允许按钮")
+            }
             if downgraded {
                 let note = "始终允许已对该卡降级（此前 AXPress 失败或审计写入失败）"
                 return hasAllow ? .task(note: note + "，改点普通允许") : .none(note: note + "，且没有普通允许按钮")
@@ -203,6 +211,71 @@ enum MuseAlwaysPlanner {
         }
         guard hasAllow else { return .none(note: "卡片没有可用的允许按钮") }
         return .task(note: hasOpener ? "检测到下拉开关；下拉里的始终允许尚待实机 AX 核验，本版不展开，改点普通允许" : nil)
+    }
+}
+
+/// Always Allow is a standing grant, so it is pressed only for a request that is
+/// positively recognised as read-only or as computer control, and never for one
+/// that mentions writing, sending or changing anything. Unknown means no.
+enum MuseAlwaysEligibility {
+    static let writeTerms = ["发", "写", "邮件草稿", "回复", "撰写", "创建", "新建", "删除", "移除", "修改", "编辑", "更新",
+                             "更改", "上传", "移动", "归档", "退订", "订阅", "标记", "管理", "重命名", "分享", "共享", "提交",
+                             "付款", "支付", "购买", "下单", "预订", "预约", "取消", "邀请", "保存", "添加", "敏感"]
+    // Whole English words, with their regular inflections.
+    static let writeWords = ["send", "write", "edit", "mark", "move", "reply", "share", "post", "pay", "buy", "add", "save",
+                             "order", "trash", "sent", "wrote", "written", "paid", "bought", "replies", "replied"]
+    // Long stems, matched at the start of a word.
+    static let writeStems = ["creat", "delet", "remov", "modif", "updat", "unsubscrib", "subscrib", "manag", "archiv",
+                             "forward", "upload", "publish", "submit", "purchas", "schedul", "cancel", "invit", "insert",
+                             "renam", "compos", "sensitiv"]
+    static let readTerms = ["搜索", "查看", "读取", "查找", "查询", "列出", "获取", "浏览", "访问"]
+    static let readWords = ["search", "read", "view", "list", "look", "access", "get", "fetch", "find", "browse"]
+    static let readStems = ["summar"]
+    // Button wording that contains a read verb but says nothing about the request.
+    static let neutral = ["查看详情", "显示详情", "隐藏详情", "显示批准详情", "See details", "Hide details"]
+
+    /// Lowercased ASCII words; camelCase and dotted API names are split.
+    static func words(_ texts: [String]) -> [String] {
+        var out: [String] = []
+        var current = ""
+        var previousLower = false
+        for scalar in texts.joined(separator: " ").unicodeScalars {
+            let letter = scalar.isASCII && CharacterSet.letters.contains(scalar)
+            let upper = letter && CharacterSet.uppercaseLetters.contains(scalar)
+            if !letter || (upper && previousLower) {
+                if !current.isEmpty { out.append(current.lowercased()) }
+                current = ""
+            }
+            if letter { current.unicodeScalars.append(scalar) }
+            previousLower = letter && !upper
+        }
+        if !current.isEmpty { out.append(current.lowercased()) }
+        return out
+    }
+
+    static func inflections(_ word: String) -> Set<String> {
+        var forms: Set<String> = [word, word + "s", word + "ed", word + "ing"]
+        if word.hasSuffix("e") { forms.formUnion([word + "d", String(word.dropLast()) + "ing"]) }
+        return forms
+    }
+
+    private static func matches(_ tokens: [String], words: [String], stems: [String]) -> String? {
+        let forms = Set(words.flatMap(inflections))
+        return tokens.first { token in forms.contains(token) || stems.contains { token.hasPrefix($0) } }
+    }
+
+    /// Returns the reason Always Allow must not be pressed, or nil when it may be.
+    static func block(_ texts: [String], rules: ApprovalRules = ApprovalRules()) -> String? {
+        var text = RuntimeApprovalPolicy.searchable(texts)
+        for phrase in neutral { text = text.replacingOccurrences(of: ApprovalRules.normalize(phrase), with: " ") }
+        let tokens = words(texts)
+        if let term = writeTerms.first(where: { text.contains(ApprovalRules.normalize($0)) })
+            ?? matches(tokens, words: writeWords, stems: writeStems) {
+            return "写入类或敏感请求（\(term)）"
+        }
+        let readOnly = readTerms.contains { text.contains(ApprovalRules.normalize($0)) }
+            || matches(tokens, words: readWords, stems: readStems) != nil
+        return readOnly || rules.hasContext(texts) ? nil : "无法确认是只读或电脑控制请求"
     }
 }
 
