@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private var spaceScanPending = false
     private var museWindowHint: (pid: pid_t, bundleID: String, url: URL, window: AXUIElement)?
     private var lastMuseDiscovery: String?
+    private var lastMuseNotes: [String] = []
     private var activeAttempt: (ticket: ScanHealth.Ticket, candidate: Candidate, permit: RunPermit)?
     private var museActions: [MuseActionEvidence] = []
     private var lastRedlineCount = 0
@@ -425,6 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         observedKey = nil
         scanStatus.reset()
         lastMuseDiscovery = nil
+        lastMuseNotes = []
         running = true
         startButton.isEnabled = false
         stopButton.isEnabled = true
@@ -612,6 +614,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                     if let discovery = result.museDiscovery { appendLog(discovery) }
                     lastMuseDiscovery = result.museDiscovery
                 }
+                if result.museNotes != lastMuseNotes {
+                    for note in result.museNotes where !lastMuseNotes.contains(note) { appendLog("主聊批准：\(note)") }
+                    lastMuseNotes = result.museNotes
+                }
                 auditMuseInspection(result.museEvidence)
                 gate.observeEmptyWindows(result.emptyWindows)
                 switch result.outcome {
@@ -660,12 +666,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                         guard roundPermit.isActive() else { throw ScanTimeout() }
                         let attempt = (ticket, candidate, roundPermit)
                         activeAttempt = nil
+                        // Audit lines are logged on every path, including an unsent Always Allow.
+                        for line in report.logs { appendLog(line) }
                         if let skipped = report.skippedFrame {
                             recoverAttempt(attempt, reason: skipped.message)
                             setState(skipped.message)
                             return
                         }
-                        for line in report.logs { appendLog(line) }
                         if case .pauseRun(let reason) = report.abort {
                             recoverAttempt(attempt, reason: reason)
                             stop(reason: "已暂停：\(reason)")

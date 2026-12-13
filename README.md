@@ -1,6 +1,6 @@
 # Muse Clicker
 
-Muse Clicker is a native macOS menu bar utility that handles ordinary pending approvals visible in the Muse main chat or its approvals panel. Version 0.7.1 uses local macOS Accessibility. It leaves the selected conversation and the user's input focus alone. It makes no network or model calls.
+Muse Clicker is a native macOS menu bar utility that handles ordinary pending approvals visible in the Muse main chat or its approvals panel. The released version, 0.7.1, uses local macOS Accessibility. It leaves the selected conversation and the user's input focus alone. It makes no network or model calls.
 
 > **Disclaimer.** Muse Clicker is an independent personal project and is **not affiliated with, endorsed by, or sponsored by Meta**. "Muse" is a product name of Meta; it is used here only to describe what this utility works with.
 >
@@ -39,6 +39,19 @@ Use the same local signing identity and application path across builds to retain
 1. Launch the authorized build, select Muse, and confirm Accessibility is enabled.
 2. Leave Muse on its main chat and turn on its Approvals panel if needed. Use dry run to verify what Clicker sees.
 3. To arm automatic handling, turn off dry run and start. The menu bar item and pause shortcut stop sending actions.
+
+## 0.7.2 (build 18, not yet released or in service)
+
+Version 0.7.2 lets Clicker press a direct **Always allow** button. This replaces the earlier rule that Clicker never presses Always Allow. The latest release and the build in service remain 0.7.1.
+
+- **Priority.** When a pending card in the Muse main chat has its own `Always allow` / `Always Allow` / `始终允许` button that is enabled and exposes `AXPress`, Clicker presses it. Otherwise it presses the ordinary Allow button as before. Labels match exactly after case and whitespace normalization, so a broader label such as "Always allow for all apps" is ignored. Two Always buttons in one card make the card ambiguous and it is skipped.
+- **Unchanged guards.** The red-line filter runs first and still blocks the whole card. An Always press goes through the same checks as an ordinary Allow: two stable observations, a fresh re-read of the window, the same card fingerprint, ownership proof, main-chat URL, and the click budget. Only `AXPress` is used. No key or pointer events are sent.
+- **Audit record.** Every Always press writes an intent line before the press and a result line after it, to both `~/Library/Logs/MuseClicker.log` and the append-only `~/Library/Logs/MuseClicker-always-allow.log`. Each line starts with `[ALWAYS-ALLOW]` and records an ISO-8601 timestamp with time zone, the route, the exact button label, the `AXPress` result code, the PID, the fingerprint prefix, the app version and the card summary. If the intent line cannot be written to the dedicated file, Clicker does not press Always allow.
+- **Fallback.** If the Always `AXPress` does not return success, or the audit write fails, that card is downgraded for the rest of the process and later rounds plan the ordinary Allow. After a press with an unconfirmed result the existing 600-second quarantine still applies before the card is touched again. Clicker never presses twice within one attempt.
+- **Dry run.** Dry run presses nothing, writes no audit lines and logs `会点：始终允许`.
+- **Dropdown path is not live.** Clicker detects a dropdown opener in a card (`AXPopUpButton`, `AXMenuButton`, or a button exposing `AXExpanded`) and logs that it saw one, then presses the ordinary Allow. It does not expand the menu. The expand → wait for a stable menu → press Always allow → collapse and fall back sequence exists as offline-checked logic only. Wiring it to the live app needs an accessibility dump of a real dropdown card.
+
+Offline checks cover label variants, broader labels, ambiguity, red-line precedence, fingerprint stability while a menu is open, plan priority, the downgrade store, the audit line format, the audit-failure gate and every branch of the dropdown sequence. None of this has been exercised against a live Muse card yet.
 
 ## 0.7.1 (build 17)
 

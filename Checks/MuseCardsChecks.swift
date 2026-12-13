@@ -11,8 +11,8 @@ struct MuseCardsChecks {
 
         var nodes: [MuseCardNode] = []
         @discardableResult
-        func add(_ parent: Int?, _ role: String, _ label: String = "") -> Int {
-            nodes.append(MuseCardNode(parent: parent, role: role, labels: label.isEmpty ? [] : [label]))
+        func add(_ parent: Int?, _ role: String, _ label: String = "", expanded: Bool? = nil) -> Int {
+            nodes.append(MuseCardNode(parent: parent, role: role, labels: label.isEmpty ? [] : [label], expanded: expanded))
             return nodes.count - 1
         }
         let window = add(nil, "AXWindow")
@@ -73,9 +73,265 @@ struct MuseCardsChecks {
         add(b, "AXButton", "Allow for this task")
         add(b, "AXButton", "Deny")
         check(MuseApprovalPolicy.inspect(nodes, webArea: page).cards.isEmpty, "A's description never pairs with B's buttons")
-        add(a, "AXButton", "Always Allow")
+        let directAlways = add(a, "AXButton", "Always Allow")
         add(a, "AXButton", "Deny")
-        check(MuseApprovalPolicy.inspect(nodes, webArea: page).cards.isEmpty, "Never presses Always Allow")
+        let alwaysOnly = MuseApprovalPolicy.inspect(nodes, webArea: page)
+        check(alwaysOnly.cards.count == 1 && alwaysOnly.cards[0].always == directAlways && alwaysOnly.cards[0].allow == nil
+            && alwaysOnly.cards[0].container == a, "A card with Always Allow + Deny is valid and records its Always button")
+
+        // Always Allow recognition, ambiguity and red-line precedence.
+        check(result.cards.allSatisfy { $0.always == nil && $0.opener == nil }, "Ordinary cards carry no Always button or opener")
+        check(result.cards[0].fingerprint == "d3cae13b20b4086cce5adcf3bca0dc8017b1988ab24d4ac5f064f3ea2d9223cd" && result.cards[1].fingerprint == "75c472ce7ff3ca95398f5db7fbf422735a85ed28e988c2d544ecae240e5fc1be",
+              "Cards without Always/opener keep their 0.7.1 fingerprints")
+        func card(_ build: (Int) -> Void) -> MuseApprovalPolicy.Result {
+            nodes = []
+            let w = add(nil, "AXWindow")
+            let p = add(w, "AXWebArea", "Hatch")
+            let c = add(p, "AXGroup", "Approval request for Computer control")
+            add(c, "AXStaticText", explanation)
+            build(c)
+            return MuseApprovalPolicy.inspect(nodes, webArea: p)
+        }
+        let plain = card { c in add(c, "AXButton", "Allow for this task"); add(c, "AXButton", "Deny") }
+        for label in ["Always allow", "Always Allow", "始终允许", " always  ALLOW "] {
+            let both = card { c in
+                add(c, "AXButton", "Allow for this task"); add(c, "AXButton", label); add(c, "AXButton", "Deny")
+            }
+            check(both.cards.count == 1 && both.cards[0].always != nil && both.cards[0].allow != nil
+                && nodes[both.cards[0].always!].labels == [label], "Always + Allow + Deny records both buttons: \(label)")
+            check(both.cards[0].fingerprint == plain.cards[0].fingerprint,
+                  "An extra Always button does not change the card fingerprint: \(label)")
+        }
+        for label in ["Always allow for all apps", "Always", "Allow always and everywhere", "始终允许所有应用", "Not always allow"] {
+            let broader = card { c in
+                add(c, "AXButton", "Allow for this task"); add(c, "AXButton", label); add(c, "AXButton", "Deny")
+            }
+            check(broader.cards.count == 1 && broader.cards[0].always == nil, "Broader label is not Always Allow: \(label)")
+            let alone = card { c in add(c, "AXButton", label); add(c, "AXButton", "Deny") }
+            check(alone.cards.isEmpty && alone.incomplete == 1, "Broader label alone never makes a card: \(label)")
+        }
+        let twoAlways = card { c in
+            add(c, "AXButton", "Allow for this task"); add(c, "AXButton", "Always allow")
+            add(c, "AXButton", "始终允许"); add(c, "AXButton", "Deny")
+        }
+        check(twoAlways.cards.isEmpty && twoAlways.incomplete == 1, "Two Always buttons in one card are ambiguous")
+        let noDeny = card { c in add(c, "AXButton", "Always allow") }
+        check(noDeny.cards.isEmpty && noDeny.incomplete == 1, "Always Allow without Deny is not a card")
+        let linkOnly = card { c in add(c, "AXLink", "Always allow"); add(c, "AXButton", "Deny") }
+        check(linkOnly.cards.isEmpty, "Only an AXButton can be the direct Always button")
+        for text in ["payment", "send message", "production approval", "付款", "发消息", "生产批准"] {
+            let red = card { c in
+                add(c, "AXStaticText", text); add(c, "AXButton", "Always allow"); add(c, "AXButton", "Deny")
+            }
+            check(red.cards.isEmpty && red.redline == 1 && red.incomplete == 0,
+                  "Red line blocks a card that has an Always button: \(text)")
+        }
+        let redMenu = card { c in
+            add(c, "AXButton", "Allow for this task"); add(c, "AXButton", "Deny")
+            let m = add(c, "AXMenu"); let item = add(m, "AXMenuItem", "Always allow"); add(item, "AXStaticText", "send message")
+        }
+        check(redMenu.cards.isEmpty && redMenu.redline == 1, "Red line still reads text inside an open menu")
+
+        // Dropdown opener detection and fingerprint stability while a menu is open.
+        for role in ["AXPopUpButton", "AXMenuButton"] {
+            let withOpener = card { c in
+                add(c, "AXButton", "Allow for this task"); add(c, role, "More options"); add(c, "AXButton", "Deny")
+            }
+            check(withOpener.cards.count == 1 && withOpener.cards[0].opener.map { nodes[$0].role } == role
+                && withOpener.cards[0].always == nil, "Opener by role: \(role)")
+            check(withOpener.cards[0].fingerprint == plain.cards[0].fingerprint, "An opener does not change the fingerprint: \(role)")
+        }
+        let collapsedCard = card { c in
+            add(c, "AXButton", "Allow for this task")
+            let o = add(c, "AXButton", "More options", expanded: false); add(o, "AXStaticText", "▾")
+            add(c, "AXButton", "Deny")
+        }
+        check(collapsedCard.cards.first?.opener != nil && nodes[collapsedCard.cards[0].opener!].expanded == false,
+              "An AXButton exposing AXExpanded is an opener")
+        let openCard = card { c in
+            add(c, "AXButton", "Allow for this task")
+            let o = add(c, "AXButton", "More options", expanded: true); add(o, "AXStaticText", "▴")
+            add(c, "AXButton", "Deny")
+            let m = add(c, "AXMenu")
+            let i1 = add(m, "AXMenuItem", "Always allow"); add(i1, "AXStaticText", "Always allow")
+            let i2 = add(m, "AXMenuItem", "Allow once"); add(i2, "AXStaticText", "Allow once")
+        }
+        check(openCard.cards.count == 1 && openCard.cards[0].fingerprint == collapsedCard.cards[0].fingerprint
+            && openCard.cards[0].fingerprint == plain.cards[0].fingerprint, "Opening the menu keeps the fingerprint stable")
+        check(openCard.cards[0].always == nil, "A menu item is not a direct Always button")
+        let twoOpeners = card { c in
+            add(c, "AXButton", "Allow for this task"); add(c, "AXPopUpButton", "A"); add(c, "AXMenuButton", "B")
+            add(c, "AXButton", "Deny")
+        }
+        check(twoOpeners.cards.count == 1 && twoOpeners.cards[0].opener == nil, "More than one opener records none")
+        let disclosure = card { c in
+            add(c, "AXButton", "See details", expanded: false); add(c, "AXButton", "Allow for this task"); add(c, "AXButton", "Deny")
+        }
+        check(disclosure.cards.count == 1 && disclosure.cards[0].opener == nil, "A details disclosure is not a dropdown opener")
+        let plainButton = card { c in add(c, "AXButton", "Allow for this task"); add(c, "AXButton", "Deny"); add(c, "AXButton", "Help") }
+        check(plainButton.cards[0].opener == nil, "A button without AXExpanded is not an opener")
+
+        // Plan priority.
+        typealias Plan = MuseAlwaysPlanner
+        check(Plan.decide(hasAlways: true, alwaysIssue: nil, hasAllow: true, hasOpener: false, downgraded: false) == .always,
+              "A usable direct Always button wins over ordinary Allow")
+        check(Plan.decide(hasAlways: true, alwaysIssue: nil, hasAllow: false, hasOpener: true, downgraded: false) == .always,
+              "Always + Deny plans Always")
+        check(Plan.decide(hasAlways: false, alwaysIssue: nil, hasAllow: true, hasOpener: false, downgraded: false) == .task(note: nil),
+              "No Always button plans ordinary Allow silently, as in 0.7.1")
+        if case .task(let note?) = Plan.decide(hasAlways: true, alwaysIssue: "Always Allow AXEnabled=false", hasAllow: true,
+                                                hasOpener: false, downgraded: false) {
+            check(note.contains("AXEnabled=false"), "A disabled Always button falls back to Allow and says why")
+        } else { check(false, "A disabled Always button falls back to Allow and says why") }
+        if case .none(let note) = Plan.decide(hasAlways: true, alwaysIssue: "x", hasAllow: false, hasOpener: false, downgraded: false) {
+            check(note.contains("没有普通允许"), "Unusable Always without Allow yields no candidate")
+        } else { check(false, "Unusable Always without Allow yields no candidate") }
+        if case .task(let note?) = Plan.decide(hasAlways: true, alwaysIssue: nil, hasAllow: true, hasOpener: false, downgraded: true) {
+            check(note.contains("降级"), "A downgraded card plans ordinary Allow")
+        } else { check(false, "A downgraded card plans ordinary Allow") }
+        if case .none = Plan.decide(hasAlways: true, alwaysIssue: nil, hasAllow: false, hasOpener: false, downgraded: true) {
+            check(true, "A downgraded Always-only card is never pressed again")
+        } else { check(false, "A downgraded Always-only card is never pressed again") }
+        if case .task(let note?) = Plan.decide(hasAlways: false, alwaysIssue: nil, hasAllow: true, hasOpener: true, downgraded: false) {
+            check(note.contains("下拉") && note.contains("实机"), "An opener without direct Always stays on Allow and is logged as pending")
+        } else { check(false, "An opener without direct Always stays on Allow and is logged as pending") }
+        if case .none = Plan.decide(hasAlways: false, alwaysIssue: nil, hasAllow: false, hasOpener: true, downgraded: false) {
+            check(true, "An opener alone is never a candidate")
+        } else { check(false, "An opener alone is never a candidate") }
+        let control = ApprovalControl(id: "muse-1", label: "Always allow", rect: CGRect(x: 10, y: 10, width: 80, height: 24))
+        check(ApprovalPlan(choice: .always, primary: control, anchor: control, fallback: nil).description == "会点：始终允许",
+              "Dry run logs that it would press Always Allow")
+
+        // Downgrade store.
+        var downgrade = MuseAlwaysDowngrade()
+        check(!downgrade.contains("fp-a"), "A new card is not downgraded")
+        check(downgrade.record("fp-a", reason: "AXPress 返回 -25204") && downgrade.contains("fp-a")
+            && downgrade.reason("fp-a") == "AXPress 返回 -25204", "A failed Always press downgrades that card")
+        check(!downgrade.contains("fp-b"), "Other cards are unaffected")
+        check(!downgrade.record("fp-a", reason: "again") && downgrade.entries.count == 1 && downgrade.reason("fp-a") != "again",
+              "Recording the same card twice keeps one entry")
+        for index in 0..<(MuseAlwaysDowngrade.capacity + 5) { downgrade.record("bulk-\(index)", reason: "r") }
+        check(downgrade.entries.count == MuseAlwaysDowngrade.capacity && !downgrade.contains("fp-a")
+            && downgrade.contains("bulk-\(MuseAlwaysDowngrade.capacity + 4)"), "The store is bounded and drops the oldest")
+
+        // Audit line format and write gate.
+        let when = Date(timeIntervalSince1970: 1_797_154_200.123)
+        let zone = TimeZone(identifier: "America/New_York")!
+        func entry(_ phase: MuseAlwaysAudit.Phase, _ outcome: String) -> MuseAlwaysAudit.Entry {
+            MuseAlwaysAudit.Entry(phase: phase, time: when, route: .direct, label: "Always allow",
+                summary: "Approval request for Computer control \"quoted\"\nsecond line", fingerprint: String(repeating: "ab12", count: 16),
+                pid: 4321, result: outcome, version: "0.7.2(18)")
+        }
+        let intentLine = MuseAlwaysAudit.line(entry(.intent, "pending"), timeZone: zone)
+        let resultLine = MuseAlwaysAudit.line(entry(.result, MuseAlwaysAudit.pressResult(code: 0)), timeZone: zone)
+        print("audit example: \(intentLine)")
+        print("audit example: \(resultLine)")
+        check(intentLine.hasPrefix("[ALWAYS-ALLOW] ") && resultLine.hasPrefix("[ALWAYS-ALLOW] "), "Fixed greppable prefix")
+        check(intentLine.contains(" \(MuseAlwaysAudit.timestamp(when, timeZone: zone)) ")
+            && MuseAlwaysAudit.timestamp(when, timeZone: zone).hasSuffix("-05:00")
+            && MuseAlwaysAudit.timestamp(when, timeZone: zone).contains("T"), "ISO-8601 timestamp with time zone offset")
+        check(MuseAlwaysAudit.timestamp(when, timeZone: TimeZone(identifier: "Asia/Shanghai")!).hasSuffix("+08:00"),
+              "Timestamp follows the supplied time zone")
+        check(intentLine.contains("phase=intent") && intentLine.contains("axpress=pending"), "Intent line is marked pending")
+        check(resultLine.contains("phase=result") && resultLine.contains("axpress=0(success)"), "Result line carries the AXPress code")
+        check(MuseAlwaysAudit.pressResult(code: -25204) == "-25204(failed)", "A failed press code is recorded as failed")
+        for field in ["route=direct-button", "label=\"Always allow\"", "pid=4321", "fp=ab12ab12ab12 ", "version=0.7.2(18)",
+                      "card=\"Approval request for Computer control 'quoted' second line\""] {
+            check(intentLine.contains(field) && resultLine.contains(field), "Audit line records \(field)")
+        }
+        check(!intentLine.contains("\n") && intentLine.filter({ $0 == "\"" }).count == 4, "Audit line is one line with safe quoting")
+        let dropdownEntry = MuseAlwaysAudit.Entry(phase: .intent, time: when, route: .dropdown, label: "始终允许", summary: "s",
+            fingerprint: "ff", pid: 1, result: "pending", version: "v")
+        check(MuseAlwaysAudit.line(dropdownEntry, timeZone: zone).contains("route=dropdown label=\"始终允许\""),
+              "Dropdown route and Chinese label are recorded")
+        check(MuseAlwaysAudit.mayPress(intentWritten: true) && !MuseAlwaysAudit.mayPress(intentWritten: false),
+              "No audit record, no Always press")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("muse-always-audit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let auditFile = RuntimeLog(url: folder.appendingPathComponent(MuseAlwaysAudit.fileName))
+        func write(_ log: RuntimeLog, _ line: String) -> Bool { (try? log.append(line)) != nil }
+        check(write(auditFile, intentLine) && write(auditFile, resultLine), "Audit lines can be appended to a dedicated file")
+        let stored = (try? String(contentsOf: auditFile.url, encoding: .utf8)) ?? ""
+        check(stored == intentLine + "\n" + resultLine + "\n", "The audit file is append-only, one line per record")
+        check(MuseAlwaysAudit.fileName == "MuseClicker-always-allow.log", "Dedicated audit file name")
+        let blockedFile = RuntimeLog(url: auditFile.url.appendingPathComponent("nested/audit.log"))
+        check(!write(blockedFile, intentLine) && !MuseAlwaysAudit.mayPress(intentWritten: write(blockedFile, intentLine)),
+              "An unwritable audit file reports failure and blocks the press")
+
+        // Offline dropdown sequence with fake closures.
+        final class Fake {
+            var calls: [String] = []
+            var reads: [MuseMenuRead] = []
+            var precheckFailsAt: Int?
+            var prechecks = 0
+            var opener = true, always = true, collapse = true, allow = true, audit = true, hasAllow = true
+            func operations() -> MuseDropdownOperations {
+                MuseDropdownOperations(
+                    precheck: { self.prechecks += 1; return self.precheckFailsAt != self.prechecks },
+                    pressOpener: { self.calls.append("opener"); return self.opener },
+                    readMenu: { self.reads.isEmpty ? .closed : self.reads.removeFirst() },
+                    auditIntent: { self.calls.append("audit:\($0)"); return self.audit },
+                    pressAlways: { self.calls.append("always:\($0)"); return self.always },
+                    collapse: { self.calls.append("collapse"); return self.collapse },
+                    pressAllow: hasAllow ? { self.calls.append("allow"); return self.allow } : nil)
+            }
+        }
+        let menu = MuseMenuRead.open([.init(label: "Allow once", pressable: true), .init(label: "Always allow", pressable: true)])
+        let noAlways = MuseMenuRead.open([.init(label: "Allow once", pressable: true), .init(label: "Ask every time", pressable: true)])
+        func fake(_ reads: [MuseMenuRead], _ tune: (Fake) -> Void = { _ in }) -> (Fake, MuseDropdownWorkflow.Report) {
+            let f = Fake(); f.reads = reads; tune(f)
+            return (f, MuseDropdownWorkflow.run(f.operations()))
+        }
+        var (f, r) = fake([menu, menu])
+        check(r.outcome == .always(label: "Always allow") && f.calls == ["opener", "audit:Always allow", "always:1"],
+              "Stable menu with one Always item: audit, then one press")
+        (f, r) = fake([.closed, menu, noAlways, menu, menu])
+        check(r.outcome == .always(label: "Always allow") && f.calls.last == "always:1",
+              "The menu must be read identically twice in a row")
+        (f, r) = fake([], { $0.precheckFailsAt = 1 })
+        check(r.outcome == .unsent("展开前复核未通过，未发送动作") && f.calls.isEmpty, "Failed pre-check presses nothing")
+        (f, r) = fake([menu, menu], { $0.opener = false })
+        check({ if case .skip = r.outcome { return true }; return false }() && f.calls == ["opener"],
+              "Unconfirmed opener press skips the card without further presses")
+        (f, r) = fake([menu, menu], { $0.precheckFailsAt = 2 })
+        check({ if case .skip = r.outcome { return true }; return false }() && f.calls == ["opener"],
+              "A failed re-check after opening presses nothing more")
+        (f, r) = fake([noAlways, noAlways, .closed, .closed])
+        check(r.outcome == .task && f.calls == ["opener", "collapse", "allow"], "No Always item: collapse, confirm closed, press Allow")
+        (f, r) = fake([noAlways, noAlways, .closed, noAlways, .closed, noAlways, .closed, noAlways, .closed, noAlways])
+        check({ if case .skip = r.outcome { return true }; return false }() && f.calls == ["opener", "collapse"],
+              "Unconfirmed collapse skips the card and never presses Allow")
+        (f, r) = fake([noAlways, noAlways, .closed, .closed], { $0.collapse = false })
+        check({ if case .skip = r.outcome { return true }; return false }() && !f.calls.contains("allow"),
+              "A failed collapse press never presses Allow")
+        (f, r) = fake([noAlways, noAlways, .closed, .closed], { $0.hasAllow = false })
+        check({ if case .skip = r.outcome { return true }; return false }() && f.calls == ["opener", "collapse"],
+              "No independent Allow button: collapse and skip")
+        let twoItems = MuseMenuRead.open([.init(label: "Always allow", pressable: true), .init(label: "始终允许", pressable: true)])
+        (f, r) = fake([twoItems, twoItems, .closed, .closed])
+        check(r.outcome == .task && !f.calls.contains { $0.hasPrefix("always") }, "Two Always items are ambiguous: fall back to Allow")
+        let broadItem = MuseMenuRead.open([.init(label: "Always allow for all apps", pressable: true)])
+        (f, r) = fake([broadItem, broadItem, .closed, .closed])
+        check(r.outcome == .task && !f.calls.contains { $0.hasPrefix("always") }, "A broader menu label is not Always Allow")
+        let disabledItem = MuseMenuRead.open([.init(label: "Always allow", pressable: false)])
+        (f, r) = fake([disabledItem, disabledItem, .closed, .closed])
+        check(r.outcome == .task && !f.calls.contains { $0.hasPrefix("always") }, "A disabled Always item falls back to Allow")
+        (f, r) = fake([menu, menu, .closed, .closed], { $0.audit = false })
+        check(r.outcome == .task && f.calls == ["opener", "audit:Always allow", "collapse", "allow"],
+              "Audit failure in the dropdown: no Always press, fall back to Allow")
+        (f, r) = fake([menu, menu], { $0.always = false })
+        check({ if case .skip = r.outcome { return true }; return false }() && f.calls.filter { $0.hasPrefix("always") }.count == 1
+            && !f.calls.contains("allow"), "A failed Always item press is not repeated and not followed by Allow")
+        (f, r) = fake([])
+        check(r.outcome == .skip("菜单未出现，已跳过") && f.calls == ["opener"], "A menu that never appears is not collapsed blindly")
+        (f, r) = fake([.unreadable, .unreadable, .unreadable, .unreadable, .unreadable, .unreadable, .unreadable, .unreadable,
+                       .closed, .closed])
+        check(r.outcome == .skip("菜单未稳定，已收起并跳过") && f.calls == ["opener", "collapse"],
+              "An unreadable menu is collapsed and the card skipped")
+        (f, r) = fake([menu, noAlways, menu, noAlways, menu, noAlways, menu, noAlways, .closed, .closed])
+        check({ if case .skip = r.outcome { return true }; return false }() && !f.calls.contains { $0.hasPrefix("always") }
+            && !f.calls.contains("allow"), "A menu that keeps changing is never acted on")
+        nodes = original
 
         for text in ["payment", "send message", "production approval", "付款", "发消息", "生产批准"] {
             nodes = original
@@ -141,6 +397,6 @@ struct MuseCardsChecks {
         check(!evidence.observe(window: root, present: [unchanged]), "Present card cannot be recorded as dismissed")
         check(!evidence.observe(window: root, present: []) && evidence.observe(window: root, present: []),
               "Two complete same-window absence frames can be audited")
-        print("PASS: \(count) Muse main-view card, redline, recovery and action-evidence checks")
+        print("PASS: \(count) Muse main-view card, redline, Always Allow, audit, dropdown, recovery and action-evidence checks")
     }
 }

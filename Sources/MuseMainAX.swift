@@ -80,28 +80,51 @@ enum MuseMainAX {
             windowRoot: surface.window)
         let recovery = capture.recovered ? "主聊 AX 窗口已由备用来源重新核验：\(capture.detail)" : nil
         var buttonIssues: [String] = []
-        let candidates: [Candidate] = review.cards.compactMap { card in
-            let element = surface.elements[card.allow]
-            guard permit.isActive(),
-                  let label = surface.nodes[card.allow].labels.first(where: {
-                      ApprovalRules.equals($0, MuseApprovalPolicy.ordinaryAllow)
-                  }) else { return nil }
+        var notes: [String] = []
+        // Reads one button and reports why it cannot be pressed, if it cannot.
+        func control(_ index: Int, name: String, labels: [String]) -> (ApprovalControl?, String?) {
+            let element = surface.elements[index]
+            guard let label = surface.nodes[index].labels.first(where: { ApprovalRules.equals($0, labels) }) else {
+                return (nil, "\(name) 标签不匹配")
+            }
             var frameIssue = ""
-            guard let rect = readFrame(element, timeout: 0.25, issue: &frameIssue),
-                  surface.frame.contains(rect) else {
-                buttonIssues.append(frameIssue.isEmpty ? "Allow 几何超出窗口" : "Allow \(frameIssue)")
-                return nil
+            guard let rect = readFrame(element, timeout: 0.25, issue: &frameIssue), surface.frame.contains(rect) else {
+                return (nil, frameIssue.isEmpty ? "\(name) 几何超出窗口" : "\(name) \(frameIssue)")
             }
             guard (AXReader.value(element, kAXEnabledAttribute) as? Bool) != false else {
-                buttonIssues.append("Allow AXEnabled=false")
+                return (nil, "\(name) AXEnabled=false")
+            }
+            guard AXReader.supports(element) else { return (nil, "\(name) AXPress 动作未暴露或不可读") }
+            return (ApprovalControl(id: "muse-\(index)", label: label, rect: rect), nil)
+        }
+        let candidates: [Candidate] = review.cards.compactMap { card in
+            guard permit.isActive() else { return nil }
+            let tag = "卡 \(card.fingerprint.prefix(12))"
+            let (allow, allowIssue) = card.allow.map {
+                control($0, name: "Allow", labels: MuseApprovalPolicy.ordinaryAllow)
+            } ?? (nil, nil)
+            let downgraded = AlwaysAllowState.isDowngraded(card.fingerprint)
+            // A downgraded card never reads or presses its Always button again.
+            let (always, alwaysIssue) = downgraded ? (nil, nil) : card.always.map {
+                control($0, name: "Always Allow", labels: ApprovalRules.alwaysLabels)
+            } ?? (nil, nil)
+            let decision = MuseAlwaysPlanner.decide(hasAlways: card.always != nil, alwaysIssue: alwaysIssue,
+                hasAllow: allow != nil, hasOpener: card.opener != nil, downgraded: downgraded)
+            let plan: ApprovalPlan
+            switch decision {
+            case .always:
+                guard let always else { return nil }
+                plan = ApprovalPlan(choice: .always, primary: always, anchor: always, fallback: allow)
+            case .task(let note):
+                guard let allow else { return nil }
+                if let note { notes.append("\(tag)：\(note)") }
+                plan = ApprovalPlan(choice: .task, primary: allow, anchor: allow, fallback: nil)
+            case .none(let note):
+                if let allowIssue { buttonIssues.append(allowIssue) }
+                if let alwaysIssue { buttonIssues.append(alwaysIssue) }
+                notes.append("\(tag)：\(note)")
                 return nil
             }
-            guard AXReader.supports(element) else {
-                buttonIssues.append("Allow AXPress 动作未暴露或不可读")
-                return nil
-            }
-            let control = ApprovalControl(id: "muse-\(card.allow)", label: label, rect: rect)
-            let plan = ApprovalPlan(choice: .task, primary: control, anchor: control, fallback: nil)
             var key = surface.identity
             key.cardFingerprint = card.fingerprint
             return Candidate(target: target, pid: pid, method: .accessibility, plan: plan, frame: surface.frame,
@@ -110,20 +133,21 @@ enum MuseMainAX {
                     targetIsFrontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, isCovered: false),
                 museCard: card)
         }
+        notes = Array(Set(notes)).sorted()
         if !candidates.isEmpty {
-            return InspectionResult(outcome: .found(candidates), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery)
+            return InspectionResult(outcome: .found(candidates), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
         }
         if review.redline > 0 {
-            return InspectionResult(outcome: .blocked("主聊批准：命中红线，不发送点击"), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery)
+            return InspectionResult(outcome: .blocked("主聊批准：命中红线，不发送点击"), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
         }
         if review.pending {
             let steps = Array(Set(buttonIssues)).sorted()
             let detail = steps.isEmpty ? "" : "（\(steps.joined(separator: "，"))）"
             return InspectionResult(outcome: .blocked("主聊批准：待批卡未能完整核验\(detail)，继续读取"),
-                                    emptyWindows: [], museEvidence: evidence, museDiscovery: recovery)
+                                    emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
         }
         return InspectionResult(outcome: .absent("等待 Muse 主聊天及批准侧栏的待批卡", axConfirmed: true),
-                                emptyWindows: [surface.identity], museEvidence: evidence, museDiscovery: recovery)
+                                emptyWindows: [surface.identity], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
     }
 
     static func perform(_ candidate: Candidate, permit: RunPermit) -> ApprovalReport {
@@ -135,20 +159,29 @@ enum MuseMainAX {
             return unsent("主聊天窗口已改变或复核读取不完整：\(capture.detail)")
         }
         guard CFEqual(current.window, expectedWindow) else { return unsent("主聊天窗口已改变，未发送动作") }
-        let possible = current.review.cards.compactMap { card -> (MuseCard, CGRect)? in
-            guard card.fingerprint == old.fingerprint,
-                  let rect = AXReader.frame(current.elements[card.allow]),
-                  current.frame.contains(rect), PromptPlanner.close(rect, candidate.plan.primary.rect) else { return nil }
-            return (card, rect)
+        let wantsAlways = candidate.plan.choice == .always
+        guard candidate.plan.choice == .always || candidate.plan.choice == .task else {
+            return unsent("主聊路径不支持该动作计划，未发送动作")
         }
-        guard possible.count == 1, let (card, _) = possible.first else {
+        // The pressed element always matches the plan: Always for .always, Allow for .task.
+        func target(_ card: MuseCard) -> Int? { wantsAlways ? card.always : card.allow }
+        let possible = current.review.cards.compactMap { card -> (MuseCard, Int)? in
+            guard card.fingerprint == old.fingerprint, let index = target(card),
+                  let rect = AXReader.frame(current.elements[index]),
+                  current.frame.contains(rect), PromptPlanner.close(rect, candidate.plan.primary.rect) else { return nil }
+            return (card, index)
+        }
+        guard possible.count == 1, let (card, index) = possible.first else {
             return unsent("待批卡内容、按钮位置已变化，或位置有歧义")
         }
+        if wantsAlways, AlwaysAllowState.isDowngraded(card.fingerprint) {
+            return unsent("始终允许已对该卡降级，未发送动作")
+        }
 
-        let reference = current.elements[card.allow]
+        let reference = current.elements[index]
         let ancestorProof = MuseApprovalPolicy.contains(current.webArea, under: 0, in: current.nodes)
             && MuseApprovalPolicy.contains(card.container, under: current.webArea, in: current.nodes)
-            && MuseApprovalPolicy.contains(card.allow, under: card.container, in: current.nodes)
+            && MuseApprovalPolicy.contains(index, under: card.container, in: current.nodes)
         var buttonPID: pid_t = 0
         let sameProcess = AXUIElementGetPid(reference, &buttonPID) == .success && buttonPID == candidate.pid
         let owner = reportedOwner(reference, window: current.window, expectedPID: candidate.pid)
@@ -157,7 +190,12 @@ enum MuseMainAX {
 
         let currentNames = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
             .compactMap { AXReader.string(reference, $0) }
-        guard currentNames.contains(where: { ApprovalRules.equals($0, [candidate.plan.primary.label]) }),
+        // An Always press additionally requires the fresh label to be an Always label.
+        let pressedLabel = currentNames.first { name in
+            ApprovalRules.equals(name, [candidate.plan.primary.label])
+                && ApprovalRules.equals(name, wantsAlways ? ApprovalRules.alwaysLabels : MuseApprovalPolicy.ordinaryAllow)
+        }
+        guard let pressedLabel,
               (AXReader.value(reference, kAXEnabledAttribute) as? Bool) != false,
               AXReader.supports(reference),
               url(AXReader.value(current.elements[current.webArea], kAXURLAttribute)).map(MuseApprovalPolicy.isMainChat) == true,
@@ -166,13 +204,49 @@ enum MuseMainAX {
         }
         AXUIElementSetMessagingTimeout(reference, 0.5)
         defer { AXUIElementSetMessagingTimeout(reference, 0) }
-        guard permit.authorizeInput() else { return unsent("运行已取消") }
-        let result = AXUIElementPerformAction(reference, kAXPressAction as CFString)
-        if result == .success {
-            let discovery = capture.recovered ? "；窗口由备用 AX 来源重新核验（\(capture.detail)）" : ""
-            return ApprovalReport(choice: .task, logs: ["主聊归属复核通过：新读窗口 → 主聊天 → 同一待批容器 → Allow；AXWindow=\(owner)\(discovery)"])
+        let discovery = capture.recovered ? "；窗口由备用 AX 来源重新核验（\(capture.detail)）" : ""
+
+        guard wantsAlways else {
+            guard permit.authorizeInput() else { return unsent("运行已取消") }
+            let result = AXUIElementPerformAction(reference, kAXPressAction as CFString)
+            if result == .success {
+                return ApprovalReport(choice: .task, logs: ["主聊归属复核通过：新读窗口 → 主聊天 → 同一待批容器 → Allow；AXWindow=\(owner)\(discovery)"])
+            }
+            return ApprovalReport(abort: .skipCard("主聊 AXPress 已调用，结果未确认（\(result.rawValue)）"))
         }
-        return ApprovalReport(abort: .skipCard("主聊 AXPress 已调用，结果未确认（\(result.rawValue)）"))
+
+        // Always Allow: the intent line must reach the dedicated audit file
+        // before the press. No record, no press.
+        func entry(_ phase: MuseAlwaysAudit.Phase, _ result: String) -> MuseAlwaysAudit.Entry {
+            MuseAlwaysAudit.Entry(phase: phase, time: Date(), route: .direct, label: pressedLabel, summary: card.summary,
+                                  fingerprint: card.fingerprint, pid: candidate.pid, result: result,
+                                  version: AlwaysAllowState.appVersion)
+        }
+        let intent = MuseAlwaysAudit.line(entry(.intent, "pending"))
+        guard MuseAlwaysAudit.mayPress(intentWritten: AlwaysAllowState.write(intent)) else {
+            AlwaysAllowState.downgrade(card.fingerprint, reason: "审计写入失败")
+            return ApprovalReport(logs: ["始终允许审计记录写入失败（\(AlwaysAllowState.auditPath)）：未点击始终允许，该卡降级为普通允许"],
+                                  skippedFrame: .init(message: "始终允许审计记录写入失败，未发送动作", primaryWasSent: false))
+        }
+        guard permit.authorizeInput() else {
+            let cancelled = MuseAlwaysAudit.line(entry(.result, "not-sent(run-cancelled)"))
+            _ = AlwaysAllowState.write(cancelled)
+            return ApprovalReport(logs: [intent, cancelled],
+                                  skippedFrame: .init(message: "运行已取消", primaryWasSent: false))
+        }
+        let result = AXUIElementPerformAction(reference, kAXPressAction as CFString)
+        let outcome = MuseAlwaysAudit.line(entry(.result, MuseAlwaysAudit.pressResult(code: result.rawValue)))
+        let recorded = AlwaysAllowState.write(outcome)
+        var logs = [intent, outcome]
+        if !recorded { logs.append("始终允许结果行未能写入专用审计文件（\(AlwaysAllowState.auditPath)）；意向行已写入") }
+        if result == .success {
+            logs.append("主聊归属复核通过：新读窗口 → 主聊天 → 同一待批容器 → Always Allow；AXWindow=\(owner)\(discovery)")
+            return ApprovalReport(choice: .always, logs: logs)
+        }
+        // One press per attempt. Later rounds plan the ordinary Allow for this card.
+        AlwaysAllowState.downgrade(card.fingerprint, reason: "AXPress 返回 \(result.rawValue)")
+        logs.append("始终允许 AXPress 未成功（\(result.rawValue)）：该卡降级，后续轮次改点普通允许")
+        return ApprovalReport(logs: logs, abort: .skipCard("主聊 Always Allow AXPress 已调用，结果未确认（\(result.rawValue)）"))
     }
 
     private static func unsent(_ message: String) -> ApprovalReport {
@@ -366,7 +440,7 @@ enum MuseMainAX {
                              permit: RunPermit) -> Result<Tree, WalkFailure> {
         let deadline = ProcessInfo.processInfo.systemUptime + min(permit.remaining, budget.seconds)
         let names = [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute,
-                     kAXURLAttribute, kAXChildrenAttribute, "AXContents", "AXHidden"]
+                     kAXURLAttribute, kAXChildrenAttribute, "AXContents", "AXHidden", "AXExpanded"]
         var tree = Tree()
         var stack: [(AXUIElement, Int?)] = [(root, nil)]
         var visited = Set<AXUIElement>()
@@ -425,13 +499,46 @@ enum MuseMainAX {
             }
             let labels = fields[1...4].compactMap { $0 as? String }.filter { !$0.isEmpty }
             let index = tree.nodes.count
-            tree.nodes.append(MuseCardNode(parent: parent, role: role, labels: labels))
+            tree.nodes.append(MuseCardNode(parent: parent, role: role, labels: labels, expanded: fields[9] as? Bool))
             tree.elements.append(node)
             if let document = url(fields[5]) { tree.urls[index] = document }
             let children = (fields[6] as? [AXUIElement] ?? []) + (fields[7] as? [AXUIElement] ?? [])
             stack.append(contentsOf: children.reversed().map { ($0, index) })
         }
         return .success(tree)
+    }
+}
+
+/// Process-wide Always Allow state: the downgrade store and the audit file.
+enum AlwaysAllowState {
+    private static let lock = NSLock()
+    private static var store = MuseAlwaysDowngrade()
+    private static let audit = RuntimeLog(url: FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/\(MuseAlwaysAudit.fileName)"))
+
+    static var auditPath: String { audit.url.path }
+
+    static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "unknown"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(version)(\(build))"
+    }
+
+    static func isDowngraded(_ fingerprint: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return store.contains(fingerprint)
+    }
+
+    static func downgrade(_ fingerprint: String, reason: String) {
+        lock.lock(); defer { lock.unlock() }
+        store.record(fingerprint, reason: reason)
+    }
+
+    /// Appends one line to the dedicated append-only audit file.
+    static func write(_ line: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        do { try audit.append(line); return true } catch { return false }
     }
 }
 

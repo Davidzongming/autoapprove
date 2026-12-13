@@ -73,6 +73,8 @@ struct InspectionResult {
     let emptyWindows: [PromptWindowIdentity]
     var museEvidence: MuseScanEvidence? = nil
     var museDiscovery: String? = nil
+    // Per-card planning notes (Always Allow downgrade, dropdown opener seen).
+    var museNotes: [String] = []
 }
 
 struct AXSnapshotBudget: Equatable {
