@@ -237,7 +237,8 @@ enum MuseMainAX {
         }
         AXUIElementSetMessagingTimeout(reference, 0.5)
         defer { AXUIElementSetMessagingTimeout(reference, 0) }
-        let discovery = capture.recovered ? "；窗口由备用 AX 来源重新核验（\(capture.detail)）" : ""
+        let discovery = (owner == .invalid ? "；\(MuseOwnership.invalidNote)" : "")
+            + (capture.recovered ? "；窗口由备用 AX 来源重新核验（\(capture.detail)）" : "")
 
         guard wantsAlways else {
             guard permit.authorizeInput() else { return unsent("运行已取消") }
@@ -308,9 +309,12 @@ enum MuseMainAX {
         var pid: pid_t = 0
         // The same PID only identifies the AXApplication fallback and never
         // replaces the child proof from the freshly enumerated AX window.
-        if AXReader.string(owner, kAXRoleAttribute) == kAXApplicationRole,
-           AXUIElementGetPid(owner, &pid) == .success && pid == expectedPID { return .application }
-        return .other
+        let sameProcess = AXUIElementGetPid(owner, &pid) == .success && pid == expectedPID
+        let (roleStatus, role) = read(owner, kAXRoleAttribute)
+        // Muse can leave its web content pointing at a window object that has been
+        // destroyed. Such a dead reference names no other window.
+        return MuseOwnership.classify(equalsExpected: false, isApplication: role as? String == kAXApplicationRole,
+                                      roleReadInvalidElement: roleStatus == .invalidUIElement, ownerInSameProcess: sameProcess)
     }
 
     private static func capture(target: TargetIdentity, pid: pid_t, permit: RunPermit,

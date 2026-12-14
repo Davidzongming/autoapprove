@@ -165,10 +165,25 @@ enum MuseApprovalPolicy {
 }
 
 enum MuseOwnerReport: Equatable {
-    case expectedWindow, application, unavailable, other
+    // `invalid`: the control names an owner object that no longer exists
+    // (reads on it fail with kAXErrorInvalidUIElement). It names no other window.
+    case expectedWindow, application, unavailable, invalid, other
 }
 
 enum MuseOwnership {
+    /// Classifies what a control's AXWindow attribute returned. Only the
+    /// specific invalid-element error on an object of the same process counts
+    /// as `invalid`; timeouts and any other error stay `other`.
+    static func classify(equalsExpected: Bool, isApplication: Bool, roleReadInvalidElement: Bool,
+                         ownerInSameProcess: Bool) -> MuseOwnerReport {
+        if equalsExpected { return .expectedWindow }
+        if isApplication && ownerInSameProcess { return .application }
+        if roleReadInvalidElement && ownerInSameProcess { return .invalid }
+        return .other
+    }
+
+    static let invalidNote = "所属窗口引用已失效，按读不到处理"
+
     /// What an ownership attribute actually returned, for the log. No titles or text.
     static func diagnostic(attribute: String, role: String?, subrole: String?, pid: Int32?, equalsExpected: Bool?) -> String {
         guard let equalsExpected else { return "\(attribute)=不可读" }

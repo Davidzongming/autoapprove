@@ -731,6 +731,27 @@ struct MuseCardsChecks {
             && MuseOwnership.accepts(descendsFromWindow: true, sameProcess: true, reportedOwner: .expectedWindow)
             && MuseOwnership.accepts(descendsFromWindow: true, sameProcess: true, reportedOwner: .unavailable),
               "Adding diagnostics does not change the ownership decision")
+        // Dead owner reference, as read live on 2026-12-14: the control's AXWindow was an object of the
+        // Muse process whose role read failed with kAXErrorInvalidUIElement, while the control itself
+        // sat inside the freshly verified window subtree.
+        typealias Own = MuseOwnership
+        check(Own.classify(equalsExpected: false, isApplication: false, roleReadInvalidElement: true, ownerInSameProcess: true) == .invalid,
+              "A destroyed owner object of the same process is classified as invalid")
+        check(Own.accepts(descendsFromWindow: true, sameProcess: true, reportedOwner: .invalid),
+              "An invalid owner is accepted when the control is in the verified subtree and in the Muse process")
+        check(!Own.accepts(descendsFromWindow: false, sameProcess: true, reportedOwner: .invalid)
+            && !Own.accepts(descendsFromWindow: true, sameProcess: false, reportedOwner: .invalid),
+              "An invalid owner never replaces the subtree proof or the process check")
+        check(Own.classify(equalsExpected: false, isApplication: false, roleReadInvalidElement: false, ownerInSameProcess: true) == .other
+            && !Own.accepts(descendsFromWindow: true, sameProcess: true, reportedOwner: .other),
+              "A readable different window, a timeout or any other error is still refused")
+        check(Own.classify(equalsExpected: false, isApplication: false, roleReadInvalidElement: true, ownerInSameProcess: false) == .other,
+              "An invalid owner from another process is refused")
+        check(Own.classify(equalsExpected: true, isApplication: false, roleReadInvalidElement: true, ownerInSameProcess: false) == .expectedWindow
+            && Own.classify(equalsExpected: false, isApplication: true, roleReadInvalidElement: false, ownerInSameProcess: true) == .application
+            && Own.classify(equalsExpected: false, isApplication: true, roleReadInvalidElement: false, ownerInSameProcess: false) == .other,
+              "Existing classifications are unchanged")
+        check(Own.invalidNote == "所属窗口引用已失效，按读不到处理", "Taking this path leaves a distinct log note")
         let root = PromptWindowIdentity(pid: 20, accessibilityID: 62)
         var firstKey = root
         firstKey.cardFingerprint = result.cards[0].fingerprint
