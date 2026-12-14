@@ -435,6 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         setState("\(mode.label)已开启，等待 \(targetName) 的授权提示")
         appendLog("\(event)\(mode.label)。按 ⌃⌥⌘P 可随时暂停。")
         statusItem.button?.image = NSImage(systemSymbolName: "hand.tap.fill", accessibilityDescription: "正在检测")
+        statusItem.button?.title = ""
         statusItem.button?.toolTip = "AutoApprove · \(mode.label)中"
     }
 
@@ -444,6 +445,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         let wasArmed = lifecycle.requestedMode != .paused
         lifecycle.requestedMode = .paused
         endScanning(reason: reason)
+        if PauseNotice.isUnattended(reason: reason, wasArmed: wasArmed) {
+            // The app stopped itself: make that visible in the menu bar until it is started again.
+            statusItem?.button?.image = NSImage(systemSymbolName: PauseNotice.symbol, accessibilityDescription: PauseNotice.title)
+            statusItem?.button?.title = " " + PauseNotice.title
+            statusItem?.button?.toolTip = "AutoApprove · \(reason)"
+        }
         if persistState(), logReason && (wasArmed || logWhenPaused) { appendLog(reason) }
     }
 
@@ -459,6 +466,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         startButton.isEnabled = !lifecycle.suspended
         stopButton.isEnabled = lifecycle.requestedMode != .paused
         statusItem?.button?.image = NSImage(systemSymbolName: "hand.tap", accessibilityDescription: "已暂停")
+        statusItem?.button?.title = ""
         statusItem?.button?.toolTip = "AutoApprove · 已暂停"
         setState(reason)
     }

@@ -130,6 +130,13 @@ struct RunStateChecks {
         precondition(ClickerStateStore().url.path.hasSuffix("Library/Application Support/AutoApprove/state.json"),
                      "Saved state lives under the new name")
 
-        print("PASS: 27 durable state, launch/wake recovery, legacy data copy, and per-card abort checks")
+        precondition(PauseNotice.isUnattended(reason: "已暂停：Muse 或辅助功能权限已改变", wasArmed: true),
+                     "A pause the app decided on by itself is marked in the menu bar")
+        precondition(!PauseNotice.isUnattended(reason: PauseNotice.userReason, wasArmed: true),
+                     "A pause the user asked for is not marked")
+        precondition(!PauseNotice.isUnattended(reason: "未自动恢复：辅助功能未授权", wasArmed: false),
+                     "Nothing is marked when the app was not armed")
+
+        print("PASS: 30 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
     }
 }

@@ -92,3 +92,13 @@ enum LegacyDataMigration {
         return copied
     }
 }
+
+/// Marks a pause the app decided on by itself, such as a lost Accessibility
+/// grant, so the menu bar can show it. A pause the user asked for is silent.
+enum PauseNotice {
+    static let userReason = "已暂停"
+    static let title = "已自行暂停"
+    static let symbol = "exclamationmark.triangle.fill"
+
+    static func isUnattended(reason: String, wasArmed: Bool) -> Bool { wasArmed && reason != userReason }
+}
