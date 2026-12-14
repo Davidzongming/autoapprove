@@ -347,7 +347,8 @@ struct MuseCardsChecks {
         // with three buttons, and in the approvals sidebar with a dropdown opener.
         let inlineDescription = "Yo想要查看 Gmail 收件箱中最新一封邮件的标题。 查看详情"
         func twoCopies(question: String = readQuestion, sidebarFirst: Bool = true, inline: Bool = true, sidebar: Bool = true,
-                       inlineExtra: String? = nil) -> MuseApprovalPolicy.Result {
+                       inlineExtra: String? = nil, description: String? = nil) -> MuseApprovalPolicy.Result {
+            let inlineDescription = description ?? inlineDescription
             nodes = []
             let w = add(nil, "AXWindow", "Muse")
             let page = add(w, "AXWebArea", "Hatch", expanded: false)
@@ -436,6 +437,33 @@ struct MuseCardsChecks {
               "Choice order: first Always, else first ordinary Allow, else nothing")
         check(chosen(result).count == 2 && chosen(liveResult).count == 1 && chosen(liveResult)[0].1 == .task(note: nil),
               "Distinct requests stay separate candidates; the Computer control card is unchanged")
+
+        // Sample captured live on 2026-12-14 (mail id replaced): a read-mail request whose
+        // description names the sender field. 发件人 is a noun, not a send action.
+        let senderDescription = "Yo 想要查看 ID 为 MAILID 的邮件，获取发件人、主题和日期信息。 查看详情"
+        let accessQuestion = "允许Yo在 Gmail 中 访问邮件 ？"
+        let senderBoth = twoCopies(question: accessQuestion, description: senderDescription)
+        check(senderBoth.cards.count == 2 && senderBoth.redline == 0 && senderBoth.cards[1].always != nil
+            && senderBoth.cards[1].alwaysBlock == nil, "A read-mail card that mentions 发件人 is Always-eligible")
+        picked = chosen(senderBoth)
+        check(picked.count == 1 && picked[0].1 == .always && picked[0].0.container == senderBoth.cards[1].container
+            && MuseAlwaysAudit.Route.direct.rawValue == "direct-button",
+              "It plans the direct 始终允许 button on the main-chat copy")
+        check(Eligible.block([accessQuestion, senderDescription]) == nil && Eligible.block(["发件人", "查看邮件"]) == nil,
+              "发件人 alone is not a write term")
+        for phrase in ["发送邮件给房东", "发邮件", "发信给客户", "发消息", "发布到频道", "转发这封邮件", "把结果发出", "发给团队", "群发通知",
+                       "回复对方", "写一封邮件"] {
+            check(Eligible.block([accessQuestion, "Yo 想要查看邮件然后\(phrase)。"]) != nil,
+                  "A specific send or write word still blocks Always: \(phrase)")
+        }
+        for (text, allowed) in [("允许Yo在Gmail中发邮件？", false), ("发消息给发件人", false), ("发信息", false),
+                                ("获取发件人、主题和日期信息", true)] {
+            check(RuntimeApprovalPolicy.permits([text]) == allowed, "Red line unchanged: \(text)")
+        }
+        let senderWrite = twoCopies(question: accessQuestion, description: "Yo 想要查看邮件并转发给发件人。 查看详情")
+        check(chosen(senderWrite).count == 1 && chosen(senderWrite)[0].1 != .always, "发件人 next to a real send word is still not eligible")
+        check(!Eligible.writeTerms.contains("发") && Eligible.writeTerms.contains("发送") && Eligible.writeTerms.contains("回复")
+            && Eligible.writeTerms.filter { $0 == "回复" }.count == 1, "The bare 发 is gone; specific send words are listed once")
 
         // Passive capture of requests that show a dropdown opener.
         check(MuseCapture.shouldCapture(hasOpener: true, alreadyCaptured: false)

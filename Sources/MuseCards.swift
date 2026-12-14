@@ -255,7 +255,10 @@ enum MuseRequestDedup {
 /// positively recognised as read-only or as computer control, and never for one
 /// that mentions writing, sending or changing anything. Unknown means no.
 enum MuseAlwaysEligibility {
-    static let writeTerms = ["发", "写", "邮件草稿", "回复", "撰写", "创建", "新建", "删除", "移除", "修改", "编辑", "更新",
+    // Sending is listed as specific words. A bare 发 would also match the noun
+    // 发件人 (sender), which appears on plain read-mail requests.
+    static let writeTerms = ["发送", "发邮件", "发信", "发消息", "发布", "转发", "发出", "发给", "群发",
+                             "写", "邮件草稿", "回复", "撰写", "创建", "新建", "删除", "移除", "修改", "编辑", "更新",
                              "更改", "上传", "移动", "归档", "退订", "订阅", "标记", "管理", "重命名", "分享", "共享", "提交",
                              "付款", "支付", "购买", "下单", "预订", "预约", "取消", "邀请", "保存", "添加", "敏感"]
     // Whole English words, with their regular inflections.
