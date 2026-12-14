@@ -42,7 +42,7 @@ struct CrossSpaceChecks {
 
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let logURL = root.appendingPathComponent("Logs/MuseClicker.log")
+        let logURL = root.appendingPathComponent("Logs/AutoApprove.log")
         let previous = "[10:28:00] 旧日志"
         let next = "[10:28:01] 辅助功能 · 窗口不在当前桌面"
         try RuntimeLog(url: logURL).append(previous)

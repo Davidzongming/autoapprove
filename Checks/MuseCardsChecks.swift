@@ -591,7 +591,7 @@ struct MuseCardsChecks {
         check(write(auditFile, intentLine) && write(auditFile, resultLine), "Audit lines can be appended to a dedicated file")
         let stored = (try? String(contentsOf: auditFile.url, encoding: .utf8)) ?? ""
         check(stored == intentLine + "\n" + resultLine + "\n", "The audit file is append-only, one line per record")
-        check(MuseAlwaysAudit.fileName == "MuseClicker-always-allow.log", "Dedicated audit file name")
+        check(MuseAlwaysAudit.fileName == "AutoApprove-always-allow.log", "Dedicated audit file name")
         let blockedFile = RuntimeLog(url: auditFile.url.appendingPathComponent("nested/audit.log"))
         check(!write(blockedFile, intentLine) && !MuseAlwaysAudit.mayPress(intentWritten: write(blockedFile, intentLine)),
               "An unwritable audit file reports failure and blocks the press")

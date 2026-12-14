@@ -1,5 +1,5 @@
 SIGNING_IDENTITY='Muse Clicker Local Signing'
-SIGNING_BUNDLE_ID='local.david.museclicker'
+SIGNING_BUNDLE_ID='local.david.autoapprove'
 
 login_keychain() {
     local keychain

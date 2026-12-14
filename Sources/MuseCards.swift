@@ -336,7 +336,7 @@ struct MuseAlwaysDowngrade {
 
 enum MuseAlwaysAudit {
     static let prefix = "[ALWAYS-ALLOW]"
-    static let fileName = "MuseClicker-always-allow.log"
+    static let fileName = "AutoApprove-always-allow.log"
 
     enum Phase: String { case intent, result }
     enum Route: String { case direct = "direct-button", dropdown }
@@ -591,7 +591,7 @@ enum MuseCapture {
     }
 
     static func render(_ header: Header, sections: [Section], timeZone: TimeZone = .current) -> String {
-        var lines = ["Muse Clicker dropdown capture (read-only structure sample)",
+        var lines = ["AutoApprove dropdown capture (read-only structure sample)",
                      "time: \(MuseAlwaysAudit.timestamp(header.time, timeZone: timeZone))",
                      "fingerprint: \(header.fingerprint)",
                      "page: \(redact(url: header.url))",

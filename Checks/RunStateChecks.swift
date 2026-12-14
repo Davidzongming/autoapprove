@@ -91,6 +91,45 @@ struct RunStateChecks {
         gate.observeEmptyWindows([skipped])
         precondition(!gate.isSkipping(skipped), "Two verified absences clear only the skipped window")
 
-        print("PASS: 21 durable state, launch/wake recovery, and per-card abort checks")
+        // One-time copy of data saved under the former product name.
+        let manager = FileManager.default
+        func supportDir() -> URL {
+            let dir = manager.temporaryDirectory.appendingPathComponent("autoapprove-migration-\(UUID().uuidString)")
+            try! manager.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir
+        }
+        func text(_ url: URL) -> String? { try? String(contentsOf: url, encoding: .utf8) }
+        let support = supportDir()
+        defer { try? manager.removeItem(at: support) }
+        let oldDir = support.appendingPathComponent(LegacyDataMigration.legacyFolder)
+        let newDir = support.appendingPathComponent(LegacyDataMigration.folder)
+        precondition(LegacyDataMigration.run(support: support).isEmpty && !manager.fileExists(atPath: newDir.path),
+                     "Nothing to migrate creates nothing")
+        try! manager.createDirectory(at: oldDir.appendingPathComponent("captures"), withIntermediateDirectories: true)
+        try! "{\"arming\":\"paused\"}".write(to: oldDir.appendingPathComponent("state.json"), atomically: true, encoding: .utf8)
+        try! "sample".write(to: oldDir.appendingPathComponent("captures/dropdown-ab12.txt"), atomically: true, encoding: .utf8)
+        try! "unrelated".write(to: oldDir.appendingPathComponent("other.txt"), atomically: true, encoding: .utf8)
+        precondition(LegacyDataMigration.run(support: support) == ["state.json", "captures"], "First launch copies state and captures")
+        precondition(text(newDir.appendingPathComponent("state.json")) == "{\"arming\":\"paused\"}"
+            && text(newDir.appendingPathComponent("captures/dropdown-ab12.txt")) == "sample"
+            && !manager.fileExists(atPath: newDir.appendingPathComponent("other.txt").path),
+                     "Only state.json and captures are copied, with their contents")
+        precondition(text(oldDir.appendingPathComponent("state.json")) == "{\"arming\":\"paused\"}"
+            && text(oldDir.appendingPathComponent("captures/dropdown-ab12.txt")) == "sample",
+                     "The old data is copied, not moved")
+        try! "{\"arming\":\"automatic\"}".write(to: newDir.appendingPathComponent("state.json"), atomically: true, encoding: .utf8)
+        try! "{\"arming\":\"dryRun\"}".write(to: oldDir.appendingPathComponent("state.json"), atomically: true, encoding: .utf8)
+        precondition(LegacyDataMigration.run(support: support).isEmpty
+            && text(newDir.appendingPathComponent("state.json")) == "{\"arming\":\"automatic\"}",
+                     "Existing data under the new name is never overwritten")
+        let stateOnly = supportDir()
+        defer { try? manager.removeItem(at: stateOnly) }
+        try! manager.createDirectory(at: stateOnly.appendingPathComponent(LegacyDataMigration.legacyFolder), withIntermediateDirectories: true)
+        try! "{}".write(to: stateOnly.appendingPathComponent("MuseClicker/state.json"), atomically: true, encoding: .utf8)
+        precondition(LegacyDataMigration.run(support: stateOnly) == ["state.json"], "Missing captures are simply skipped")
+        precondition(ClickerStateStore().url.path.hasSuffix("Library/Application Support/AutoApprove/state.json"),
+                     "Saved state lives under the new name")
+
+        print("PASS: 27 durable state, launch/wake recovery, legacy data copy, and per-card abort checks")
     }
 }

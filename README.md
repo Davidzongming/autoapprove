@@ -1,8 +1,10 @@
-# Muse Clicker
+# AutoApprove
 
-Muse Clicker is a native macOS menu bar utility that handles ordinary pending approvals visible in the Muse main chat or its approvals panel. The released version, 0.7.1, uses local macOS Accessibility. It leaves the selected conversation and the user's input focus alone. It makes no network or model calls.
+AutoApprove is a native macOS menu bar utility that handles ordinary pending approvals visible in the Muse main chat or its approvals panel. The released version, 0.7.1, uses local macOS Accessibility. It leaves the selected conversation and the user's input focus alone. It makes no network or model calls.
 
-> **Disclaimer.** Muse Clicker is an independent personal project and is **not affiliated with, endorsed by, or sponsored by Meta**. "Muse" is a product name of Meta; it is used here only to describe what this utility works with.
+AutoApprove was called Muse Clicker up to release 0.7.1. On first launch under the new name it copies the saved settings and dropdown samples from `~/Library/Application Support/MuseClicker/` and leaves the old files in place. Logs start fresh as `~/Library/Logs/AutoApprove.log`.
+
+> **Disclaimer.** AutoApprove is an independent personal project and is **not affiliated with, endorsed by, or sponsored by Meta**. "Muse" is a product name of Meta; it is used here only to describe what this utility works with.
 >
 > **The red-line filter is not a safety guarantee.** It is covered by offline checks only and has never been verified against real payment, messaging, or production approval cards; Muse renders generic wording on its cards, so the filter may not see the words it is meant to catch. Do not rely on it to stop a sensitive approval.
 >
@@ -19,10 +21,10 @@ Muse Clicker is a native macOS menu bar utility that handles ordinary pending ap
 
 The release build is ad-hoc signed, not notarized, and not signed with an Apple Developer ID.
 
-1. Download `MuseClicker-0.7.1.zip` from the GitHub Releases page and unzip it. Move `Muse Clicker.app` to `/Applications`.
-2. On macOS 15 (Sequoia) and later, right-click → Open no longer bypasses Gatekeeper. If macOS blocks the first launch, open **System Settings → Privacy & Security**, scroll to the message about Muse Clicker, and click **Open Anyway**.
+1. Download `MuseClicker-0.7.1.zip` from the GitHub Releases page and unzip it. Move `Muse Clicker.app` to `/Applications`. Release 0.7.1 was published under the former name, so the file and the app in it are still called Muse Clicker.
+2. On macOS 15 (Sequoia) and later, right-click → Open no longer bypasses Gatekeeper. If macOS blocks the first launch, open **System Settings → Privacy & Security**, scroll to the message about the app, and click **Open Anyway**.
 3. Grant **Accessibility** and **Screen Recording** when prompted (System Settings → Privacy & Security → Accessibility / Screen Recording).
-4. Because the build is ad-hoc signed, **every update resets the Accessibility and Screen Recording grants**. After updating, remove and re-add Muse Clicker in both lists, or toggle it off and back on, before relying on it.
+4. Because the build is ad-hoc signed, **every update resets the Accessibility and Screen Recording grants**. After updating, remove and re-add the app in both lists, or toggle it off and back on, before relying on it.
 
 ## Build and run
 
@@ -37,24 +39,24 @@ bash check.sh
 Use the same local signing identity and application path across builds to retain the macOS Accessibility grant. The build and checks leave the running app alone.
 
 1. Launch the authorized build, select Muse, and confirm Accessibility is enabled.
-2. Leave Muse on its main chat and turn on its Approvals panel if needed. Use dry run to verify what Clicker sees.
+2. Leave Muse on its main chat and turn on its Approvals panel if needed. Use dry run to verify what AutoApprove sees.
 3. To arm automatic handling, turn off dry run and start. The menu bar item and pause shortcut stop sending actions.
 
 ## 0.7.2 (build 20)
 
-Version 0.7.2 lets Clicker press a direct **Always allow** button. This replaces the earlier rule that Clicker never presses Always Allow. Build 19 went into service on December 13, 2026 at 14:58 New York time. The latest GitHub release is still 0.7.1.
+Version 0.7.2 lets AutoApprove press a direct **Always allow** button. This replaces the earlier rule that AutoApprove never presses Always Allow. Build 19 went into service on December 13, 2026 at 14:58 New York time. The latest GitHub release is still 0.7.1.
 
-- **Priority.** When a pending card in the Muse main chat has its own `Always allow` / `Always Allow` / `始终允许` button that is enabled and exposes `AXPress`, Clicker presses it. Otherwise it presses the ordinary Allow button as before. Labels match exactly after case and whitespace normalization, so a broader label such as "Always allow for all apps" is ignored. Two Always buttons in one card make the card ambiguous and it is skipped.
+- **Priority.** When a pending card in the Muse main chat has its own `Always allow` / `Always Allow` / `始终允许` button that is enabled and exposes `AXPress`, AutoApprove presses it. Otherwise it presses the ordinary Allow button as before. Labels match exactly after case and whitespace normalization, so a broader label such as "Always allow for all apps" is ignored. Two Always buttons in one card make the card ambiguous and it is skipped.
 - **Unchanged guards.** The red-line filter runs first and still blocks the whole card. An Always press goes through the same checks as an ordinary Allow: two stable observations, a fresh re-read of the window, the same card fingerprint, ownership proof, main-chat URL, and the click budget. Only `AXPress` is used. No key or pointer events are sent.
-- **Audit record.** Every Always press writes an intent line before the press and a result line after it, to both `~/Library/Logs/MuseClicker.log` and the append-only `~/Library/Logs/MuseClicker-always-allow.log`. Each line starts with `[ALWAYS-ALLOW]` and records an ISO-8601 timestamp with time zone, the route, the exact button label, the `AXPress` result code, the PID, the fingerprint prefix, the app version and the card summary. If the intent line cannot be written to the dedicated file, Clicker does not press Always allow.
-- **Fallback.** If the Always `AXPress` does not return success, or the audit write fails, that card is downgraded for the rest of the process and later rounds plan the ordinary Allow. After a press with an unconfirmed result the existing 600-second quarantine still applies before the card is touched again. Clicker never presses twice within one attempt.
+- **Audit record.** Every Always press writes an intent line before the press and a result line after it, to both `~/Library/Logs/AutoApprove.log` and the append-only `~/Library/Logs/AutoApprove-always-allow.log`. Each line starts with `[ALWAYS-ALLOW]` and records an ISO-8601 timestamp with time zone, the route, the exact button label, the `AXPress` result code, the PID, the fingerprint prefix, the app version and the card summary. If the intent line cannot be written to the dedicated file, AutoApprove does not press Always allow.
+- **Fallback.** If the Always `AXPress` does not return success, or the audit write fails, that card is downgraded for the rest of the process and later rounds plan the ordinary Allow. After a press with an unconfirmed result the existing 600-second quarantine still applies before the card is touched again. AutoApprove never presses twice within one attempt.
 - **Dry run.** Dry run presses nothing, writes no audit lines and logs `会点：始终允许`.
-- **Read-only requests only.** Always allow is a standing grant, so Clicker presses it only when the card is positively recognised as a read request (for example searching or viewing mail) or as a computer-control request, and mentions no writing, sending, deleting, managing or sensitive-site wording. Anything else gets the ordinary Allow, with the reason logged once. Unknown wording counts as not eligible.
+- **Read-only requests only.** Always allow is a standing grant, so AutoApprove presses it only when the card is positively recognised as a read request (for example searching or viewing mail) or as a computer-control request, and mentions no writing, sending, deleting, managing or sensitive-site wording. Anything else gets the ordinary Allow, with the reason logged once. Unknown wording counts as not eligible.
 - **Red line additions.** The hard block now also covers the wording Muse itself uses, such as 发邮件, 退订, "send mail" and "unsubscribe". A red-lined card is never pressed at all.
-- **One request, one candidate.** Muse can show the same request twice: inline in the main chat with three buttons, and in the approvals sidebar with 此任务内允许, a 更多允许选项 dropdown and 拒绝. Both copies share one identity, so earlier builds alternated between them and never reached two stable observations. Clicker now keeps one copy per request: the one with a usable direct Always allow button if there is one, otherwise the first with an ordinary Allow. A red line on either copy blocks both.
-- **Dropdown samples (build 20).** When a request shows a dropdown opener, Clicker saves one read-only structure sample of that request (every displayed copy, plus any menu that happens to be open) to `~/Library/Application Support/MuseClicker/captures/`, one file per card fingerprint, at most 200 files, readable only by the user. Capturing presses nothing and does not change what is clicked. The files contain the text of the approval card and stay on this Mac.
+- **One request, one candidate.** Muse can show the same request twice: inline in the main chat with three buttons, and in the approvals sidebar with 此任务内允许, a 更多允许选项 dropdown and 拒绝. Both copies share one identity, so earlier builds alternated between them and never reached two stable observations. AutoApprove now keeps one copy per request: the one with a usable direct Always allow button if there is one, otherwise the first with an ordinary Allow. A red line on either copy blocks both.
+- **Dropdown samples (build 20).** When a request shows a dropdown opener, AutoApprove saves one read-only structure sample of that request (every displayed copy, plus any menu that happens to be open) to `~/Library/Application Support/AutoApprove/captures/`, one file per card fingerprint, at most 200 files, readable only by the user. Capturing presses nothing and does not change what is clicked. The files contain the text of the approval card and stay on this Mac.
 - **Main chat only.** Cards on other pages, such as a side chat under `/thread/…`, are still not handled.
-- **No dropdown on real cards.** Live accessibility dumps from December 13, 2026 show the Gmail approval card with three plain buttons: 此任务内允许, 始终允许 and 拒绝. No dropdown was observed. Clicker still detects a dropdown opener (`AXPopUpButton`, `AXMenuButton`, or any element whose `AXHasPopup` is set) and logs it, but never expands one. The expand → verify → press → collapse sequence remains offline-checked logic that is not wired to the live app.
+- **No dropdown on real cards.** Live accessibility dumps from December 13, 2026 show the Gmail approval card with three plain buttons: 此任务内允许, 始终允许 and 拒绝. No dropdown was observed. AutoApprove still detects a dropdown opener (`AXPopUpButton`, `AXMenuButton`, or any element whose `AXHasPopup` is set) and logs it, but never expands one. The expand → verify → press → collapse sequence remains offline-checked logic that is not wired to the live app.
 
 Offline checks cover label variants, broader labels, ambiguity, red-line precedence, read/write eligibility, fixtures copied from the live Gmail and Computer control cards, fingerprint parity with 0.7.1, plan priority, the downgrade store, the audit line format, the audit-failure gate and every branch of the dropdown sequence. 
 
@@ -80,7 +82,7 @@ Version 0.7.0 scans the native main chat and visible approvals sidebar using onl
 
 ### Live results and verification limits
 
-On December 6, 2026, Clicker sent `AXPress` for two ordinary live approval cards from separate disposable chats, one opened in native Muse and one in Chrome. The logs recorded action `#285` at 20:56:46 and `#446` at 20:59:02 (New York time). Both cards disappeared. Two follow-up reads of the same main-chat window found neither card's respective fingerprint (`dbb44aca1c59` and `62887fc643ed`).
+On December 6, 2026, AutoApprove sent `AXPress` for two ordinary live approval cards from separate disposable chats, one opened in native Muse and one in Chrome. The logs recorded action `#285` at 20:56:46 and `#446` at 20:59:02 (New York time). Both cards disappeared. Two follow-up reads of the same main-chat window found neither card's respective fingerprint (`dbb44aca1c59` and `62887fc643ed`).
 
 The unchanged payment, messaging and production redline filter is covered by offline checks. Live red-line verification is still outstanding. Muse rendered generic Computer control wording on the live test card and did not expose the supplied red-line label on the card itself.
 

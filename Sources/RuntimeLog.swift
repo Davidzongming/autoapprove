@@ -3,7 +3,7 @@ import Foundation
 
 struct RuntimeLog {
     var url = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/MuseClicker.log")
+        .appendingPathComponent("Library/Logs/AutoApprove.log")
 
     func append(_ line: String) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

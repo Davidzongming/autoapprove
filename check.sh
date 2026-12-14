@@ -36,18 +36,18 @@ fi
 [ "$(awk '/^enum MuseCaptureStore/,/^}/' Sources/MuseMainAX.swift | wc -l)" -gt 20 ]
 echo 'PASS: 1 capture path is read-only (no AX action in MuseCaptureStore)'
 plutil -lint Resources/Info.plist
-if [ -d 'dist/Muse Clicker.app' ]; then
+if [ -d 'dist/AutoApprove.app' ]; then
     source ./signing/identity.sh
     load_signing_identity
-    verify_app_signature 'dist/Muse Clicker.app'
-    xcrun lipo 'dist/Muse Clicker.app/Contents/MacOS/MuseClicker' -verify_arch arm64 x86_64
-    plutil -lint 'dist/Muse Clicker.app/Contents/Info.plist'
-    unzip -tq dist/Muse-Clicker.zip
+    verify_app_signature 'dist/AutoApprove.app'
+    xcrun lipo 'dist/AutoApprove.app/Contents/MacOS/AutoApprove' -verify_arch arm64 x86_64
+    plutil -lint 'dist/AutoApprove.app/Contents/Info.plist'
+    unzip -tq dist/AutoApprove.zip
     stage="$(mktemp -d "${TMPDIR:-/tmp}/muse-package-check.XXXXXX")"
     trap 'rm -rf "$stage"' EXIT
-    ditto -x -k dist/Muse-Clicker.zip "$stage"
-    verify_app_signature "$stage/Muse Clicker.app"
-    diff -qr 'dist/Muse Clicker.app' "$stage/Muse Clicker.app"
+    ditto -x -k dist/AutoApprove.zip "$stage"
+    verify_app_signature "$stage/AutoApprove.app"
+    diff -qr 'dist/AutoApprove.app' "$stage/AutoApprove.app"
 fi
 if [ "$#" -gt 0 ]; then
     xcrun swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos15.2" \

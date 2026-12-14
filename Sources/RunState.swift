@@ -28,7 +28,7 @@ struct SavedClickerState: Codable, Equatable {
 
 struct ClickerStateStore {
     var url = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/MuseClicker/state.json")
+        .appendingPathComponent("Library/Application Support/\(LegacyDataMigration.folder)/state.json")
 
     func load() throws -> SavedClickerState? {
         do { return try JSONDecoder().decode(SavedClickerState.self, from: Data(contentsOf: url)) }
@@ -60,5 +60,35 @@ struct RunLifecycle {
     mutating func resume(_ reason: Suspension) -> ArmingMode? {
         guard suspensions.remove(reason) != nil else { return nil }
         return activeMode
+    }
+}
+
+/// One-time copy of saved data written under the former product name
+/// (Muse Clicker). It copies and never moves, deletes or overwrites.
+enum LegacyDataMigration {
+    static let legacyFolder = "MuseClicker"
+    static let folder = "AutoApprove"
+    static let items = ["state.json", "captures"]
+
+    /// Returns what was copied; empty when there was nothing to do.
+    @discardableResult
+    static func run(support: URL = FileManager.default.homeDirectoryForCurrentUser
+                        .appendingPathComponent("Library/Application Support"),
+                    manager: FileManager = .default) -> [String] {
+        let old = support.appendingPathComponent(legacyFolder)
+        let new = support.appendingPathComponent(folder)
+        // Only on first launch: existing data under the new name is never touched.
+        guard !manager.fileExists(atPath: new.path), manager.fileExists(atPath: old.path) else { return [] }
+        var copied: [String] = []
+        do {
+            try manager.createDirectory(at: new, withIntermediateDirectories: true)
+            for name in items where manager.fileExists(atPath: old.appendingPathComponent(name).path) {
+                try manager.copyItem(at: old.appendingPathComponent(name), to: new.appendingPathComponent(name))
+                copied.append(name)
+            }
+        } catch {
+            copied.append("未完成（\(error.localizedDescription)）")
+        }
+        return copied
     }
 }

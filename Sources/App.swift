@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildWindow()
         buildMenu()
+        let migrated = LegacyDataMigration.run()
+        if !migrated.isEmpty { appendLog("已从旧名称 Muse Clicker 的数据目录复制：\(migrated.joined(separator: "、"))") }
         loadState()
         refreshApps()
         updatePermissions()
@@ -97,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private func buildWindow() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 840),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Muse Clicker · 授权点击助手"
+        window.title = "AutoApprove · 授权点击助手"
         window.contentMinSize = NSSize(width: 760, height: 820)
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -125,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             appIcon.widthAnchor.constraint(equalToConstant: 48),
             appIcon.heightAnchor.constraint(equalToConstant: 48)
         ])
-        let title = label("Muse Clicker")
+        let title = label("AutoApprove")
         title.font = .systemFont(ofSize: 27, weight: .bold)
         let heading = row([appIcon, title, NSView(), statusBadge])
         let subtitle = note("辅助功能读取 Muse 主聊天及批准侧栏。", size: 12)
@@ -305,10 +307,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
 
     private func buildMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "hand.tap", accessibilityDescription: "Muse Clicker")
-        statusItem.button?.toolTip = "Muse Clicker · 已暂停"
+        statusItem.button?.image = NSImage(systemSymbolName: "hand.tap", accessibilityDescription: "AutoApprove")
+        statusItem.button?.toolTip = "AutoApprove · 已暂停"
         let menu = NSMenu()
-        let show = NSMenuItem(title: "打开 Muse Clicker…", action: #selector(showWindow), keyEquivalent: "")
+        let show = NSMenuItem(title: "打开 AutoApprove…", action: #selector(showWindow), keyEquivalent: "")
         show.target = self
         menu.addItem(show)
         pauseMenuItem = NSMenuItem(title: "暂停自动操作", action: #selector(pause), keyEquivalent: "")
@@ -323,9 +325,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         let root = NSMenuItem()
         appMenu.addItem(root)
         let submenu = NSMenu()
-        submenu.addItem(withTitle: "关于 Muse Clicker", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        submenu.addItem(withTitle: "关于 AutoApprove", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         submenu.addItem(.separator())
-        submenu.addItem(withTitle: "退出 Muse Clicker", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        submenu.addItem(withTitle: "退出 AutoApprove", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         root.submenu = submenu
         NSApp.mainMenu = appMenu
     }
@@ -433,7 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         setState("\(mode.label)已开启，等待 \(targetName) 的授权提示")
         appendLog("\(event)\(mode.label)。按 ⌃⌥⌘P 可随时暂停。")
         statusItem.button?.image = NSImage(systemSymbolName: "hand.tap.fill", accessibilityDescription: "正在检测")
-        statusItem.button?.toolTip = "Muse Clicker · \(mode.label)中"
+        statusItem.button?.toolTip = "AutoApprove · \(mode.label)中"
     }
 
     @objc private func pause() { stop(reason: "已暂停") }
@@ -457,7 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         startButton.isEnabled = !lifecycle.suspended
         stopButton.isEnabled = lifecycle.requestedMode != .paused
         statusItem?.button?.image = NSImage(systemSymbolName: "hand.tap", accessibilityDescription: "已暂停")
-        statusItem?.button?.toolTip = "Muse Clicker · 已暂停"
+        statusItem?.button?.toolTip = "AutoApprove · 已暂停"
         setState(reason)
     }
 
@@ -766,7 +768,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             reportedLogWriteError = false
         } catch {
             if !reportedLogWriteError {
-                NSLog("Muse Clicker 写入运行日志失败：%@", error.localizedDescription)
+                NSLog("AutoApprove 写入运行日志失败：%@", error.localizedDescription)
                 reportedLogWriteError = true
             }
         }
@@ -1045,7 +1047,7 @@ private final class PermissionIndicator: NSView {
 }
 
 @main
-struct MuseClickerMain {
+struct AutoApproveMain {
     static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()

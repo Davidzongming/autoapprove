@@ -545,7 +545,7 @@ enum MuseCaptureStore {
     private static let lock = NSLock()
     private static var attempted = Set<String>()
     static var directory = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/MuseClicker/\(MuseCapture.folderName)")
+        .appendingPathComponent("Library/Application Support/AutoApprove/\(MuseCapture.folderName)")
 
     private static func row(_ node: MuseCardNode, _ element: AXUIElement, depth: Int) -> MuseCapture.Row {
         var row = MuseCapture.Row(depth: depth, role: node.role, hasPopup: node.hasPopup, expanded: node.expanded)
