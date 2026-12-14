@@ -169,6 +169,12 @@ enum MuseOwnerReport: Equatable {
 }
 
 enum MuseOwnership {
+    /// What an ownership attribute actually returned, for the log. No titles or text.
+    static func diagnostic(attribute: String, role: String?, subrole: String?, pid: Int32?, equalsExpected: Bool?) -> String {
+        guard let equalsExpected else { return "\(attribute)=不可读" }
+        return "\(attribute)=\(role ?? "角色不可读")\(subrole.map { "/" + $0 } ?? "") pid=\(pid.map { "\($0)" } ?? "?") 等于预期窗口=\(equalsExpected)"
+    }
+
     static func accepts(descendsFromWindow: Bool, sameProcess: Bool, reportedOwner: MuseOwnerReport) -> Bool {
         // The observed AXApplication fallback proves no specific window. The
         // separately verified child path from the fresh window is mandatory.

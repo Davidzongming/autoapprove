@@ -720,6 +720,17 @@ struct MuseCardsChecks {
         check(!MuseOwnership.accepts(descendsFromWindow: true, sameProcess: false, reportedOwner: .unavailable),
             "Child from a different process cannot be pressed")
 
+        check(MuseOwnership.diagnostic(attribute: "AXWindow", role: "AXWindow", subrole: "AXStandardWindow", pid: 20, equalsExpected: false)
+            == "AXWindow=AXWindow/AXStandardWindow pid=20 等于预期窗口=false"
+            && MuseOwnership.diagnostic(attribute: "AXTopLevelUIElement", role: nil, subrole: nil, pid: nil, equalsExpected: nil)
+            == "AXTopLevelUIElement=不可读"
+            && MuseOwnership.diagnostic(attribute: "AXWindow", role: nil, subrole: nil, pid: 20, equalsExpected: false)
+            == "AXWindow=角色不可读 pid=20 等于预期窗口=false",
+              "Ownership diagnostics name role, subrole, pid and equality, and carry no titles")
+        check(!MuseOwnership.accepts(descendsFromWindow: true, sameProcess: true, reportedOwner: .other)
+            && MuseOwnership.accepts(descendsFromWindow: true, sameProcess: true, reportedOwner: .expectedWindow)
+            && MuseOwnership.accepts(descendsFromWindow: true, sameProcess: true, reportedOwner: .unavailable),
+              "Adding diagnostics does not change the ownership decision")
         let root = PromptWindowIdentity(pid: 20, accessibilityID: 62)
         var firstKey = root
         firstKey.cardFingerprint = result.cards[0].fingerprint

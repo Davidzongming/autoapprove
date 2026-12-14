@@ -215,7 +215,11 @@ enum MuseMainAX {
         let sameProcess = AXUIElementGetPid(reference, &buttonPID) == .success && buttonPID == candidate.pid
         let owner = reportedOwner(reference, window: current.window, expectedPID: candidate.pid)
         guard MuseOwnership.accepts(descendsFromWindow: ancestorProof, sameProcess: sameProcess, reportedOwner: owner)
-        else { return unsent("控件未通过新主聊窗口子树归属复核（\(owner)）") }
+        else {
+            // Diagnostics only: record what the control reported. The decision above is unchanged.
+            let detail = owner == .other ? "：" + ownerDiagnostics(reference, window: current.window) : ""
+            return unsent("控件未通过新主聊窗口子树归属复核（\(owner)）\(detail)")
+        }
 
         let currentNames = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
             .compactMap { AXReader.string(reference, $0) }
@@ -280,6 +284,22 @@ enum MuseMainAX {
 
     private static func unsent(_ message: String) -> ApprovalReport {
         ApprovalReport(skippedFrame: .init(message: message, primaryWasSent: false))
+    }
+
+    private static func ownerDiagnostics(_ reference: AXUIElement, window: AXUIElement) -> String {
+        func describe(_ name: String, _ element: AXUIElement?) -> String {
+            guard let element else {
+                return MuseOwnership.diagnostic(attribute: name, role: nil, subrole: nil, pid: nil, equalsExpected: nil)
+            }
+            var pid: pid_t = 0
+            let known = AXUIElementGetPid(element, &pid) == .success
+            return MuseOwnership.diagnostic(attribute: name, role: AXReader.string(element, kAXRoleAttribute),
+                                            subrole: AXReader.string(element, kAXSubroleAttribute), pid: known ? pid : nil,
+                                            equalsExpected: CFEqual(element, window))
+        }
+        return [describe("AXWindow", AXReader.element(reference, kAXWindowAttribute)),
+                describe("AXTopLevelUIElement", AXReader.element(reference, kAXTopLevelUIElementAttribute)),
+                describe("预期窗口", window)].joined(separator: "；")
     }
 
     private static func reportedOwner(_ reference: AXUIElement, window: AXUIElement, expectedPID: pid_t) -> MuseOwnerReport {
