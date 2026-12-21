@@ -9,3 +9,5 @@ dist/
 .env.*
 /REQUIREMENT-*.md
 /RESUME-SUMMARY.md
+/MuseClicker-*.zip
+/spike/*/out/
