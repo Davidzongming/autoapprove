@@ -291,8 +291,40 @@ struct MuseCardsChecks {
             }
         }
         let (readQuestionWriteTask, _) = gmailCard(question: readQuestion, description: "Yo 想要查看最新邮件然后回复对方。")
-        check(readQuestionWriteTask.cards[0].alwaysBlock != nil && planned(readQuestionWriteTask.cards[0]) != .always,
+        check(readQuestionWriteTask.cards.isEmpty && readQuestionWriteTask.redline == 1,
+              "A reply in the task description red-lines the card even when the question is read-type")
+        let (readQuestionEditTask, _) = gmailCard(question: readQuestion, description: "Yo 想要查看最新邮件然后修改标签。")
+        check(readQuestionEditTask.cards[0].alwaysBlock != nil && planned(readQuestionEditTask.cards[0]) != .always,
               "A write verb in the task description blocks Always even when the question is read-type")
+        // Sending is a hard red line however the card words it (incident of 2026-12-21:
+        // a drafted mail was sent after an ordinary Allow press).
+        for question in ["允许Yo在Gmail中发送草稿？", "允许Yo在Gmail中发送电子邮件？", "允许Yo在\(isolate)Gmail\(pop)中\(isolate)发送\(pop)？",
+                         "允许Yo在Gmail中回复邮件？", "允许Yo在Gmail中转发邮件？", "允许Yo把草稿发给房东？", "允许Yo在Gmail中寄出这封信？",
+                         "Allow Yo to send the draft in Gmail?", "Allow Yo to send this email?", "Allow Yo to send drafts with Gmail?",
+                         "Allow Yo to reply to the thread in Gmail?", "Allow Yo to forward the message?", "Sending 3 emails",
+                         "Allow Yo to respond to the landlord?"] {
+            let (variant, _) = gmailCard(question: question, description: "Yo 想要处理 Gmail。")
+            check(variant.cards.isEmpty && variant.redline == 1 && !RuntimeApprovalPolicy.permits([question]),
+                  "Any send wording red-lines the whole card: \(question)")
+        }
+        for (description, details) in [("Yo 想要把写好的草稿发送给房东。", [(String, String)]()),
+                                       ("Yo 想要处理 Gmail。", [("方法", "users.drafts.send")]),
+                                       ("Yo 想要处理 Gmail。", [("方法", "users.messages.send")]),
+                                       ("Yo wants to finish the draft and send it.", [])] {
+            let (variant, _) = gmailCard(question: "允许Yo在Gmail中邮件草稿？", description: description,
+                                         expandedDetails: !details.isEmpty, details: details)
+            check(variant.cards.isEmpty && variant.redline == 1,
+                  "A draft card that mentions sending in its description or API method is red-lined: \(description) \(details)")
+        }
+        let (plainDraft, _) = gmailCard(question: "允许Yo在Gmail中邮件草稿？", description: "Yo 想要为房东起草一封邮件。",
+                                        expandedDetails: true, details: [("方法", "users.drafts.create")])
+        check(plainDraft.cards.count == 1 && plainDraft.redline == 0 && planned(plainDraft.cards[0]) != .always,
+              "A draft card with no send wording still gets the ordinary Allow, never Always")
+        for text in ["获取发件人、主题和日期信息", "Read the sender and the subject", "Look up the billing address",
+                     "users.messages.list Summarize emails in:inbox", "Yo wants to control your computer"] {
+            check(RuntimeApprovalPolicy.permits([text]) && RuntimeApprovalPolicy.sendTerm([text]) == nil,
+                  "Not send wording: \(text)")
+        }
         let (writeQuestionReadTask, _) = gmailCard(question: "允许Yo在Gmail中邮件草稿？", description: readDescription)
         check(writeQuestionReadTask.cards[0].alwaysBlock != nil && planned(writeQuestionReadTask.cards[0]) != .always,
               "A read-looking task description cannot make 邮件草稿 eligible")
@@ -461,7 +493,8 @@ struct MuseCardsChecks {
             check(RuntimeApprovalPolicy.permits([text]) == allowed, "Red line unchanged: \(text)")
         }
         let senderWrite = twoCopies(question: accessQuestion, description: "Yo 想要查看邮件并转发给发件人。 查看详情")
-        check(chosen(senderWrite).count == 1 && chosen(senderWrite)[0].1 != .always, "发件人 next to a real send word is still not eligible")
+        check(senderWrite.cards.isEmpty && senderWrite.redline == 2 && chosen(senderWrite).isEmpty,
+              "发件人 next to a real send word red-lines both copies of the request")
         check(!Eligible.writeTerms.contains("发") && Eligible.writeTerms.contains("发送") && Eligible.writeTerms.contains("回复")
             && Eligible.writeTerms.filter { $0 == "回复" }.count == 1, "The bare 发 is gone; specific send words are listed once")
 

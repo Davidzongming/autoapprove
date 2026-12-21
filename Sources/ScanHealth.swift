@@ -133,7 +133,49 @@ enum RuntimeApprovalPolicy {
                           // Wording Muse itself uses on connector cards and permission pages.
                           "发邮件", "发信息", "发短信", "退订", "send mail", "send an email", "send a message",
                           "unsubscribe"]
-        return !prohibited.contains { text.contains(ApprovalRules.normalize($0)) }
+        return !prohibited.contains { text.contains(ApprovalRules.normalize($0)) } && sendTerm(texts) == nil
+    }
+
+    // Sending is a red line whatever is being sent and however the card words it
+    // ("发送草稿", "Send the draft", "Reply to …"). The phrase list above only knows
+    // fixed pairs such as 发送邮件, so a send verb on its own is matched here.
+    // Specific words only: a bare 发 would also match the noun 发件人 (sender).
+    static let sendTerms = ["发送", "发出", "发给", "发信", "发消息", "发邮件", "发短信", "寄出", "寄给", "群发", "转发",
+                            "回复", "回信", "答复"]
+    // Whole English words, with their regular inflections.
+    static let sendWords = ["send", "sent", "resend", "resent", "reply", "replies", "replied", "forward", "respond"]
+
+    /// The send wording found on the card, or nil when there is none.
+    static func sendTerm(_ texts: [String]) -> String? {
+        let text = searchable(texts)
+        if let term = sendTerms.first(where: { text.contains(ApprovalRules.normalize($0)) }) { return term }
+        let forms = Set(sendWords.flatMap(inflections))
+        return words(texts).first { forms.contains($0) }
+    }
+
+    /// Lowercased ASCII words; camelCase and dotted API names are split.
+    static func words(_ texts: [String]) -> [String] {
+        var out: [String] = []
+        var current = ""
+        var previousLower = false
+        for scalar in texts.joined(separator: " ").unicodeScalars {
+            let letter = scalar.isASCII && CharacterSet.letters.contains(scalar)
+            let upper = letter && CharacterSet.uppercaseLetters.contains(scalar)
+            if !letter || (upper && previousLower) {
+                if !current.isEmpty { out.append(current.lowercased()) }
+                current = ""
+            }
+            if letter { current.unicodeScalars.append(scalar) }
+            previousLower = letter && !upper
+        }
+        if !current.isEmpty { out.append(current.lowercased()) }
+        return out
+    }
+
+    static func inflections(_ word: String) -> Set<String> {
+        var forms: Set<String> = [word, word + "s", word + "ed", word + "ing"]
+        if word.hasSuffix("e") { forms.formUnion([word + "d", String(word.dropLast()) + "ing"]) }
+        return forms
     }
 
     /// Normalized text with invisible format characters removed. Muse wraps

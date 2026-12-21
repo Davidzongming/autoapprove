@@ -295,30 +295,8 @@ enum MuseAlwaysEligibility {
     // Button wording that contains a read verb but says nothing about the request.
     static let neutral = ["查看详情", "显示详情", "隐藏详情", "显示批准详情", "See details", "Hide details"]
 
-    /// Lowercased ASCII words; camelCase and dotted API names are split.
-    static func words(_ texts: [String]) -> [String] {
-        var out: [String] = []
-        var current = ""
-        var previousLower = false
-        for scalar in texts.joined(separator: " ").unicodeScalars {
-            let letter = scalar.isASCII && CharacterSet.letters.contains(scalar)
-            let upper = letter && CharacterSet.uppercaseLetters.contains(scalar)
-            if !letter || (upper && previousLower) {
-                if !current.isEmpty { out.append(current.lowercased()) }
-                current = ""
-            }
-            if letter { current.unicodeScalars.append(scalar) }
-            previousLower = letter && !upper
-        }
-        if !current.isEmpty { out.append(current.lowercased()) }
-        return out
-    }
-
-    static func inflections(_ word: String) -> Set<String> {
-        var forms: Set<String> = [word, word + "s", word + "ed", word + "ing"]
-        if word.hasSuffix("e") { forms.formUnion([word + "d", String(word.dropLast()) + "ing"]) }
-        return forms
-    }
+    static func words(_ texts: [String]) -> [String] { RuntimeApprovalPolicy.words(texts) }
+    static func inflections(_ word: String) -> Set<String> { RuntimeApprovalPolicy.inflections(word) }
 
     private static func matches(_ tokens: [String], words: [String], stems: [String]) -> String? {
         let forms = Set(words.flatMap(inflections))
