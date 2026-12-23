@@ -65,8 +65,10 @@ enum MuseMainAX {
     }
 
     static func inspect(target: TargetIdentity, pid: pid_t, permit: RunPermit, windowHint: AXUIElement? = nil) -> InspectionResult {
-        guard permit.isActive(), AXIsProcessTrusted(), target.matches(pid) else {
-            return InspectionResult(outcome: .pauseRun("Muse 或辅助功能权限已改变"), emptyWindows: [])
+        // A cancelled or expired round is not a reason to pause the run.
+        guard permit.isActive() else { return InspectionResult(outcome: .blocked("扫描已取消"), emptyWindows: []) }
+        if let cause = target.pauseCause(pid) {
+            return InspectionResult(outcome: .pauseRun("\(cause.message)（pid \(pid)）"), emptyWindows: [])
         }
         let capture = capture(target: target, pid: pid, permit: permit, windowHint: windowHint)
         guard let surface = capture.surface else {

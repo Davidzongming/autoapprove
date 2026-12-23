@@ -8,6 +8,14 @@ import Vision
 struct TargetIdentity {
     let bundleID: String
     let url: URL
+    /// Reads the permission and the process once and names the first mismatch.
+    func pauseCause(_ pid: pid_t) -> PauseCause? {
+        let app = NSRunningApplication(processIdentifier: pid)
+        let reading = PauseCause.Reading(trusted: AXIsProcessTrusted(), found: app != nil, terminated: app?.isTerminated ?? false,
+            bundleID: app?.bundleIdentifier, path: app?.bundleURL?.standardizedFileURL.resolvingSymlinksInPath().path)
+        return PauseCause.classify(reading, expectedBundleID: bundleID,
+                                   expectedPath: url.standardizedFileURL.resolvingSymlinksInPath().path)
+    }
     func matches(_ pid: pid_t) -> Bool {
         guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return false }
         return app.bundleIdentifier == bundleID && app.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == url.standardizedFileURL.resolvingSymlinksInPath()

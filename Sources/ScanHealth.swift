@@ -96,6 +96,44 @@ struct ScanHealth {
     }
 }
 
+/// Why a scan had to pause the run. Each cause has its own log text, so a later
+/// look at the log can tell a lost permission from a changed or closed Muse.
+enum PauseCause: Equatable {
+    case accessibilityLost
+    case processMissing
+    case processTerminated
+    case bundleChanged(String?)
+    case pathChanged(String?)
+
+    /// What was read about the target process; `nil` fields could not be read.
+    struct Reading {
+        var trusted: Bool
+        var found: Bool
+        var terminated = false
+        var bundleID: String?
+        var path: String?
+    }
+
+    static func classify(_ reading: Reading, expectedBundleID: String, expectedPath: String) -> PauseCause? {
+        guard reading.trusted else { return .accessibilityLost }
+        guard reading.found else { return .processMissing }
+        guard !reading.terminated else { return .processTerminated }
+        guard reading.bundleID == expectedBundleID else { return .bundleChanged(reading.bundleID) }
+        guard reading.path == expectedPath else { return .pathChanged(reading.path) }
+        return nil
+    }
+
+    var message: String {
+        switch self {
+        case .accessibilityLost: "辅助功能权限读取为未授权"
+        case .processMissing: "找不到原来的 Muse 进程"
+        case .processTerminated: "Muse 进程已退出"
+        case .bundleChanged(let id): "Muse 进程的 bundle ID 不符（读到 \(id ?? "无")）"
+        case .pathChanged(let path): "Muse 进程的应用路径不符（读到 \(path ?? "无")）"
+        }
+    }
+}
+
 struct ScanStatusLog {
     private(set) var key: String?
     mutating func change(_ newKey: String, message: String) -> String? {
