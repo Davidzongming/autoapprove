@@ -6,13 +6,13 @@ AutoApprove was called Muse Clicker up to release 0.7.1. On first launch under t
 
 > **Disclaimer.** AutoApprove is an independent personal project and is **not affiliated with, endorsed by, or sponsored by Meta**. "Muse" is a product name of Meta; it is used here only to describe what this utility works with.
 >
-> **The red-line filter is not a safety guarantee.** It is covered by offline checks only and has never been verified against real payment, messaging, or production approval cards; Muse renders generic wording on its cards, so the filter may not see the words it is meant to catch. Do not rely on it to stop a sensitive approval.
+> **The red-line filter is not a safety guarantee.** It reads only the text shown on the approval card. A generic Computer control card does not say that the next step sends an email or makes a payment, so the filter cannot catch it, and AutoApprove presses the ordinary Allow on it. The filter is covered by offline checks only and has never been verified against real payment, messaging, or production approval cards. Do not rely on it to stop a sensitive approval: pause AutoApprove (**Control + Option + Command + P**) before a task that could send, pay or publish.
 >
 > **Terms risk is yours.** Automatically approving prompts may conflict with the terms of the service you use it with. Read those terms yourself and use this utility at your own risk.
 
 ## What it does
 
-- Recognizes the text and ordinary Allow and Deny controls inside each named pending request. The existing redline filter applies to the request itself. A payment, messaging or production request identified by that filter stays pending.
+- Recognizes the text and ordinary Allow and Deny controls inside each named pending request. The red-line filter applies to the text of the request itself. A payment, messaging or production request that the filter recognises from that text stays pending.
 - Requires two stable observations and re-reads the target app, main chat, request content and control before sending `AXPress`. The current card can use one initial attempt and five re-clicks. Backoff, cooldown and an incomplete AX read do not replenish that budget.
 - Logs each dispatched action with a sequence number, time, request summary, fingerprint and AX result. A follow-up log records whether the same fingerprint was absent in two complete reads of the same window. AX success alone does not establish that a real card was dismissed.
 - First launch starts paused with dry run selected. In dry run, the app reports candidates and sends no input. Press **Control + Option + Command + P** to pause. The existing saved setting for Launch at Login and arming is restored when the target and permissions still validate.
@@ -22,9 +22,10 @@ AutoApprove was called Muse Clicker up to release 0.7.1. On first launch under t
 The release build is ad-hoc signed, not notarized, and not signed with an Apple Developer ID.
 
 1. Download `MuseClicker-0.7.1.zip` from the GitHub Releases page and unzip it. Move `Muse Clicker.app` to `/Applications`. Release 0.7.1 was published under the former name, so the file and the app in it are still called Muse Clicker.
-2. On macOS 15 (Sequoia) and later, right-click → Open no longer bypasses Gatekeeper. If macOS blocks the first launch, open **System Settings → Privacy & Security**, scroll to the message about the app, and click **Open Anyway**.
-3. Grant **Accessibility** and **Screen Recording** when prompted (System Settings → Privacy & Security → Accessibility / Screen Recording).
-4. Because the build is ad-hoc signed, **every update resets the Accessibility and Screen Recording grants**. After updating, remove and re-add the app in both lists, or toggle it off and back on, before relying on it.
+2. On macOS 15 (Sequoia) and later, right-click → Open no longer bypasses Gatekeeper. Try to open the app once so that macOS blocks it. Then open **System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway**, and confirm with your login password. The button is available for about an hour after the blocked launch ([Apple's instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac), checked December 22, 2026).
+3. Grant **Accessibility** (System Settings → Privacy & Security → Accessibility). This is the only permission AutoApprove needs. It takes no screenshots, so it does not need Screen Recording.
+4. Because the build is ad-hoc signed, **every update resets the Accessibility grant**. After updating, remove the app from the Accessibility list and add it again, or toggle it off and back on, before relying on it.
+5. Version 0.7.2 has a new name and a new bundle identifier, so macOS treats it as a different app from Muse Clicker 0.7.1. Quit Muse Clicker and turn off its Launch at Login first, because the two apps do not detect each other. Then grant Accessibility to AutoApprove.
 
 ## Build and run
 
@@ -42,16 +43,17 @@ Use the same local signing identity and application path across builds to retain
 2. Leave Muse on its main chat and turn on its Approvals panel if needed. Use dry run to verify what AutoApprove sees.
 3. To arm automatic handling, turn off dry run and start. The menu bar item and pause shortcut stop sending actions.
 
-## 0.7.2 (build 21)
+## 0.7.2 (build 22)
 
-Version 0.7.2 lets AutoApprove press a direct **Always allow** button. This replaces the earlier rule that AutoApprove never presses Always Allow. Build 19 went into service on December 13, 2026 at 14:58 New York time. The latest GitHub release is still 0.7.1.
+Version 0.7.2 lets AutoApprove press a direct **Always allow** button on read-only requests. This replaces the earlier rule that AutoApprove never presses Always Allow. Build 19 went into service on December 13, 2026 at 14:58 New York time. The latest GitHub release is still 0.7.1.
 
-- **Priority.** When a pending card in the Muse main chat has its own `Always allow` / `Always Allow` / `始终允许` button that is enabled and exposes `AXPress`, AutoApprove presses it. Otherwise it presses the ordinary Allow button as before. Labels match exactly after case and whitespace normalization, so a broader label such as "Always allow for all apps" is ignored. Two Always buttons in one card make the card ambiguous and it is skipped.
+- **Priority.** When a pending card in the Muse main chat has its own `Always allow` / `Always Allow` / `始终允许` button that is enabled and exposes `AXPress`, and the request is read-only (see below), AutoApprove presses it. Otherwise it presses the ordinary Allow button as before. Labels match exactly after case and whitespace normalization, so a broader label such as "Always allow for all apps" is ignored. Two Always buttons in one card make the card ambiguous and it is skipped.
 - **Unchanged guards.** The red-line filter runs first and still blocks the whole card. An Always press goes through the same checks as an ordinary Allow: two stable observations, a fresh re-read of the window, the same card fingerprint, ownership proof, main-chat URL, and the click budget. Only `AXPress` is used. No key or pointer events are sent.
 - **Audit record.** Every Always press writes an intent line before the press and a result line after it, to both `~/Library/Logs/AutoApprove.log` and the append-only `~/Library/Logs/AutoApprove-always-allow.log`. Each line starts with `[ALWAYS-ALLOW]` and records an ISO-8601 timestamp with time zone, the route, the exact button label, the `AXPress` result code, the PID, the fingerprint prefix, the app version and the card summary. If the intent line cannot be written to the dedicated file, AutoApprove does not press Always allow.
 - **Fallback.** If the Always `AXPress` does not return success, or the audit write fails, that card is downgraded for the rest of the process and later rounds plan the ordinary Allow. After a press with an unconfirmed result the existing 600-second quarantine still applies before the card is touched again. AutoApprove never presses twice within one attempt.
 - **Dry run.** Dry run presses nothing, writes no audit lines and logs `会点：始终允许`.
-- **Read-only requests only.** Always allow is a standing grant, so AutoApprove presses it only when the card is positively recognised as a read request (for example searching or viewing mail) or as a computer-control request, and mentions no writing, sending, deleting, managing or sensitive-site wording. Anything else gets the ordinary Allow, with the reason logged once. Unknown wording counts as not eligible.
+- **Read-only requests only.** Always allow is a standing grant, so AutoApprove presses it only when the card is positively recognised as a read request (for example searching or viewing mail) and mentions no writing, sending, deleting, managing or sensitive-site wording. Anything else gets the ordinary Allow, with the reason logged once. Unknown wording counts as not eligible.
+- **Computer control never gets Always allow (build 22).** Builds 18 to 21 also allowed Always allow on Computer control cards. Those cards carry generic wording, so a standing grant would cover anything the assistant does on screen later, including sending. From build 22 a Computer control card gets the ordinary per-task Allow only, even when its task text sounds read-only. If such a card offers Always allow but no ordinary Allow, AutoApprove does not press it.
 - **Red line additions.** The hard block now also covers the wording Muse itself uses, such as 发邮件, 退订, "send mail" and "unsubscribe". A red-lined card is never pressed at all.
 - **Any send wording is a red line (build 21).** Up to build 20 the red line knew fixed phrases such as 发送邮件 and "send email". A card worded differently, for example 发送草稿 or "Send the draft", was treated as an ordinary write request and got the ordinary Allow. On December 21, 2026 a drafted email was sent this way. From build 21 a send, reply or forward verb anywhere on the card (question, task description or API method such as `users.drafts.send`) blocks the whole card, in Chinese and English. This is covered by offline checks only. It cannot help when the card itself shows no send wording, for example a generic Computer control card for a task that clicks Send in a browser.
 - **One request, one candidate.** Muse can show the same request twice: inline in the main chat with three buttons, and in the approvals sidebar with 此任务内允许, a 更多允许选项 dropdown and 拒绝. Both copies share one identity, so earlier builds alternated between them and never reached two stable observations. AutoApprove now keeps one copy per request: the one with a usable direct Always allow button if there is one, otherwise the first with an ordinary Allow. A red line on either copy blocks both.
@@ -65,7 +67,7 @@ Offline checks cover label variants, broader labels, ambiguity, red-line precede
 
 On December 13, 2026 at 15:14:32 New York time, build 19 pressed Always allow on one live Gmail search card that Muse showed twice, inline in the main chat and in the approvals sidebar. The log recorded one plan line, the duplicate-request note, one `AXPress` that returned success, and the intent and result lines in both log files. Two follow-up reads no longer found the card. Ordinary Computer control cards kept receiving the per-task Allow.
 
-The red line additions and the rule that keeps Always allow off write-type cards are covered by offline checks only. The dropdown path has not been exercised live. A card that appears only in the sidebar receives the ordinary Allow.
+The red line additions and the rules that keep Always allow off write-type and Computer control cards are covered by offline checks only. The dropdown path has not been exercised live. A card that appears only in the sidebar receives the ordinary Allow.
 
 ## 0.7.1 (build 17)
 
