@@ -76,6 +76,13 @@ enum Inspection {
     case found([Candidate]), absent(String, axConfirmed: Bool), blocked(String), pauseRun(String)
 }
 
+/// A verified, unpressed card whose only problem is that its button lies outside the window.
+struct MuseOffWindowCard {
+    let fingerprint: String
+    let unique: Bool
+    let window: AXUIElement
+}
+
 struct InspectionResult {
     let outcome: Inspection
     let emptyWindows: [PromptWindowIdentity]
@@ -83,6 +90,7 @@ struct InspectionResult {
     var museDiscovery: String? = nil
     // Per-card planning notes (Always Allow downgrade, dropdown opener seen).
     var museNotes: [String] = []
+    var museOffWindow: [MuseOffWindowCard] = []
 }
 
 struct AXSnapshotBudget: Equatable {

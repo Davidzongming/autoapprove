@@ -849,6 +849,72 @@ struct MuseCardsChecks {
         check(!evidence.observe(window: root, present: [unchanged]), "Present card cannot be recorded as dismissed")
         check(!evidence.observe(window: root, present: []) && evidence.observe(window: root, present: []),
               "Two complete same-window absence frames can be audited")
+        // Scrolling an off-window card into view (build 23).
+        func decide(_ policy: MuseScrollPolicy, _ fingerprint: String = "new", unique: Bool = true, detectOnly: Bool = false,
+                    idle: TimeInterval = 60, now: TimeInterval = 20) -> MuseScrollPolicy.Decision {
+            policy.decide(fingerprint: fingerprint, unique: unique, detectOnly: detectOnly, idle: idle, now: now)
+        }
+        func refused(_ decision: MuseScrollPolicy.Decision) -> Bool { if case .refuse = decision { return true }; return false }
+        func waits(_ decision: MuseScrollPolicy.Decision) -> Bool { if case .wait = decision { return true }; return false }
+        var scroll = MuseScrollPolicy()
+        check(refused(decide(scroll)), "Nothing is scrolled before a complete read")
+        scroll.observe(present: ["old"], now: 0)
+        scroll.observe(present: ["old", "new"], now: 10)
+        check(refused(decide(scroll, "old")), "A card already there when scanning started has an unknown age and is left alone")
+        check(decide(scroll) == .scroll, "A card that arrived during this run may be scrolled when the Mac is idle")
+        check(waits(decide(scroll, idle: 0)) && waits(decide(scroll, idle: 29.9)), "Nothing is scrolled while the Mac is in use")
+        check(decide(scroll, idle: MuseScrollPolicy.idleSeconds) == .scroll, "The idle limit itself is enough")
+        check(refused(decide(scroll, detectOnly: true)), "Recognise-only mode never scrolls")
+        check(refused(decide(scroll, unique: false)), "Cards with the same content are ambiguous and are not scrolled")
+        check(decide(scroll, now: 10 + MuseScrollPolicy.maxAge) == .scroll && refused(decide(scroll, now: 11 + MuseScrollPolicy.maxAge)),
+              "A card first seen too long ago counts as left over")
+        scroll.willScroll("new")
+        check(refused(decide(scroll)), "One card is scrolled at most once, whatever the scroll returned")
+        scroll.observe(present: [], now: 21)
+        scroll.observe(present: [], now: 22)
+        scroll.observe(present: ["new"], now: 23)
+        check(refused(decide(scroll, now: 24)), "Leaving and returning to the tree does not earn a second scroll")
+        scroll.restart()
+        scroll.observe(present: [], now: 30)
+        scroll.observe(present: ["new", "other"], now: 31)
+        check(refused(decide(scroll, now: 32)), "Pausing and starting again does not earn a second scroll")
+        check(decide(scroll, "other", now: 32) == .scroll, "One used-up card does not block another")
+        scroll.pressed("new")
+        scroll.observe(present: [], now: 40)
+        scroll.observe(present: ["new"], now: 41)
+        check(decide(scroll, now: 42) == .scroll, "After a confirmed press, a later card with the same text is a new card")
+        var restarted = MuseScrollPolicy()
+        restarted.observe(present: [], now: 0)
+        restarted.observe(present: ["new"], now: 1)
+        restarted.restart()
+        restarted.observe(present: ["new"], now: 2)
+        check(refused(decide(restarted, now: 3)), "A card that outlived a pause has an unknown age")
+        func scrollFixture(sidebar: Int, chat: Int, text: String = "Read the name of the active application") -> (MuseApprovalPolicy.Result, [MuseCardNode]) {
+            nodes = []
+            let window = add(nil, "AXWindow"), web = add(window, "AXWebArea", "Hatch")
+            for (place, number) in [(add(web, "AXGroup", "聊天消息"), chat), (add(web, "AXGroup", "需要审核"), sidebar)] {
+                for _ in 0..<number {
+                    let card = add(place, "AXGroup", "Computer control的批准请求")
+                    add(card, "AXStaticText", text)
+                    add(card, "AXButton", "此任务内允许")
+                    add(card, "AXButton", "拒绝")
+                }
+            }
+            return (MuseApprovalPolicy.inspect(nodes, webArea: web), nodes)
+        }
+        func chosenPlace(_ fixture: (MuseApprovalPolicy.Result, [MuseCardNode])) -> String? {
+            guard let id = fixture.0.cards.first?.fingerprint,
+                  let copy = MuseScrollPolicy.copy(of: id, cards: fixture.0.cards, nodes: fixture.1) else { return nil }
+            return MuseApprovalPolicy.inSidebar(copy.container, nodes: fixture.1) ? "sidebar" : "chat"
+        }
+        check(chosenPlace(scrollFixture(sidebar: 0, chat: 1)) == "chat", "A card only in the chat is scrolled there")
+        check(chosenPlace(scrollFixture(sidebar: 1, chat: 1)) == "sidebar", "A request shown twice is scrolled in the sidebar, not in the chat")
+        check(chosenPlace(scrollFixture(sidebar: 0, chat: 2)) == nil && chosenPlace(scrollFixture(sidebar: 2, chat: 1)) == nil,
+              "Two same-text cards in one place are ambiguous")
+        let redScroll = scrollFixture(sidebar: 1, chat: 1, text: "Send the draft").0
+        check(redScroll.cards.isEmpty && redScroll.redline == 2, "A red-lined card is never offered for scrolling or pressing")
+        check(MuseScrollPolicy.scrollAction == "AXScrollToVisible", "The only extra action is the scroll request")
+
         print("PASS: \(count) Muse main-view card, redline, Always Allow, audit, dropdown, recovery and action-evidence checks")
     }
 }

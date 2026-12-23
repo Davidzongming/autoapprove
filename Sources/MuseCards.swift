@@ -63,6 +63,12 @@ enum MuseApprovalPolicy {
             && url.password == nil && (url.path.isEmpty || url.path == "/")
     }
 
+    static func inSidebar(_ container: Int, nodes: [MuseCardNode]) -> Bool {
+        nodes.indices.contains { index in
+            nodes[index].labels.contains { ApprovalRules.equals($0, review) } && contains(container, under: index, in: nodes)
+        }
+    }
+
     static func requestLabel(_ label: String) -> Bool {
         let normalized = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return normalized.hasPrefix("approval request for ") || normalized.hasSuffix("的批准请求")
@@ -245,6 +251,88 @@ enum MuseAlwaysPlanner {
         }
         guard hasAllow else { return .none(note: "卡片没有可用的允许按钮") }
         return .task(note: hasOpener ? "检测到下拉开关；下拉里的始终允许尚待实机 AX 核验，本版不展开，改点普通允许" : nil)
+    }
+}
+
+/// Decides whether a card whose button lies outside the Muse window may be
+/// scrolled into view. Scrolling never presses anything: afterwards the card
+/// goes through the same observations and re-checks as any other card.
+struct MuseScrollPolicy {
+    enum Decision: Equatable {
+        case scroll
+        case wait(String)
+        case refuse(String)
+    }
+
+    /// The copy of a card to scroll to. Muse can show one request in the chat and
+    /// again in the sidebar; the sidebar copy is preferred because it leaves the
+    /// chat where the user was reading. Two copies in the same place may be two
+    /// different requests, so nothing is returned.
+    static func copy(of fingerprint: String, cards: [MuseCard], nodes: [MuseCardNode]) -> MuseCard? {
+        let same = cards.filter { $0.fingerprint == fingerprint && $0.allow != nil }
+        let sidebar = same.filter { MuseApprovalPolicy.inSidebar($0.container, nodes: nodes) }
+        guard sidebar.count <= 1, same.count - sidebar.count <= 1 else { return nil }
+        return sidebar.first ?? same.first
+    }
+
+    /// The Mac must have had no keyboard or pointer input for this long.
+    static let idleSeconds: TimeInterval = 30
+    /// A card first seen longer ago than this counts as left over.
+    static let maxAge: TimeInterval = 1_800
+    static let scrollAction = "AXScrollToVisible"
+
+    // Muse shows no creation time on a pending card. The only age known here is
+    // how long ago this run first saw it, so cards already present at the first
+    // complete read have an unknown age and are never scrolled.
+    private var firstSeen: [String: TimeInterval?] = [:]
+    private var missing: [String: Int] = [:]
+    private var baselineTaken = false
+    private var scrolled = Set<String>()
+
+    /// A new run starts without knowing any card's age. Cards already scrolled stay used up.
+    mutating func restart() {
+        firstSeen = [:]
+        missing = [:]
+        baselineTaken = false
+    }
+
+    /// Call only with a complete read of the main chat.
+    mutating func observe(present: Set<String>, now: TimeInterval) {
+        for fingerprint in present {
+            missing[fingerprint] = nil
+            if firstSeen[fingerprint] == nil {
+                firstSeen.updateValue(baselineTaken ? now : nil, forKey: fingerprint)
+            }
+        }
+        for fingerprint in Array(firstSeen.keys) where !present.contains(fingerprint) {
+            missing[fingerprint, default: 0] += 1
+            if missing[fingerprint, default: 0] >= 2 {
+                firstSeen.removeValue(forKey: fingerprint)
+                missing[fingerprint] = nil
+            }
+        }
+        baselineTaken = true
+    }
+
+    func decide(fingerprint: String, unique: Bool, detectOnly: Bool, idle: TimeInterval, now: TimeInterval) -> Decision {
+        if scrolled.contains(fingerprint) { return .refuse("该卡已滚动过一次，不再滚动") }
+        if detectOnly { return .refuse("仅识别模式不滚动") }
+        guard unique else { return .refuse("同一处有多张内容相同的卡，无法确定是哪一张，不滚动") }
+        guard let seen = firstSeen[fingerprint], let seen else {
+            return .refuse("开始扫描时该卡已存在，无法判断新旧，不滚动")
+        }
+        guard now - seen <= Self.maxAge else { return .refuse("该卡首次看到已超过 \(Int(Self.maxAge / 60)) 分钟，按遗留卡处理，不滚动") }
+        guard idle >= Self.idleSeconds else { return .wait("电脑正在使用，空闲 \(Int(Self.idleSeconds)) 秒后再滚动") }
+        return .scroll
+    }
+
+    /// Recorded before the action, so a failed or uncertain scroll also uses the one attempt.
+    mutating func willScroll(_ fingerprint: String) { scrolled.insert(fingerprint) }
+
+    /// A confirmed press ends that card. A later card with the same text is a new card.
+    mutating func pressed(_ fingerprint: String) {
+        scrolled.remove(fingerprint)
+        firstSeen.removeValue(forKey: fingerprint)
     }
 }
 

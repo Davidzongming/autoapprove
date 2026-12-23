@@ -35,6 +35,15 @@ if awk '/^enum MuseCaptureStore/,/^}/' Sources/MuseMainAX.swift | grep -nE 'Perf
 fi
 [ "$(awk '/^enum MuseCaptureStore/,/^}/' Sources/MuseMainAX.swift | wc -l)" -gt 20 ]
 echo 'PASS: 1 capture path is read-only (no AX action in MuseCaptureStore)'
+# Scrolling must only ever ask for AXScrollToVisible: one action call, never a press.
+scroll="$(awk '/static func scrollIntoView/,/^    }$/' Sources/MuseMainAX.swift)"
+[ "$(printf '%s\n' "$scroll" | grep -c 'AXUIElementPerformAction(')" -eq 1 ]
+printf '%s\n' "$scroll" | grep -q 'AXUIElementPerformAction(button, MuseScrollPolicy.scrollAction as CFString)'
+if printf '%s\n' "$scroll" | grep -nE 'kAXPressAction|authorizeInput|activate\(|CGEvent|kAXRaiseAction|AXSetValue|SetAttributeValue'; then
+    echo 'FAIL: scrollIntoView must only scroll' >&2
+    exit 1
+fi
+echo 'PASS: 1 scroll path only scrolls (no press, focus or window action)'
 plutil -lint Resources/Info.plist
 if [ -d 'dist/AutoApprove.app' ]; then
     source ./signing/identity.sh
