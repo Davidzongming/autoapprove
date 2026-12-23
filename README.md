@@ -2,7 +2,7 @@
 
 AutoApprove is a native macOS menu bar utility that handles ordinary pending approvals visible in the Muse main chat or its approvals panel. The released version, 0.7.1, uses local macOS Accessibility. It leaves the selected conversation and the user's input focus alone. It makes no network or model calls.
 
-AutoApprove was called Muse Clicker up to release 0.7.1. On first launch under the new name it copies the saved settings and dropdown samples from `~/Library/Application Support/MuseClicker/` and leaves the old files in place. Logs start fresh as `~/Library/Logs/AutoApprove.log`.
+AutoApprove was called Muse Clicker up to release 0.7.1. The source is at [github.com/Davidzongming/autoapprove](https://github.com/Davidzongming/autoapprove); links to the former repository name redirect there. On first launch under the new name it copies the saved settings and dropdown samples from `~/Library/Application Support/MuseClicker/` and leaves the old files in place. Logs start fresh as `~/Library/Logs/AutoApprove.log`.
 
 > **Status, December 23, 2026.** This repository contains the source of 0.7.2 (build 22). There is no 0.7.2 download yet: the latest release is still 0.7.1. Build 22 has pressed the ordinary Allow on real Computer control cards, but its newest limits have only been checked offline, and the cause of an unwanted email send on December 21, 2026 is not confirmed. See [Live results and verification limits](#live-results-and-verification-limits).
 >
@@ -23,7 +23,7 @@ AutoApprove was called Muse Clicker up to release 0.7.1. On first launch under t
 
 The release build is ad-hoc signed, not notarized, and not signed with an Apple Developer ID.
 
-1. Download `MuseClicker-0.7.1.zip` from the GitHub Releases page and unzip it. Move `Muse Clicker.app` to `/Applications`. Release 0.7.1 was published under the former name, so the file and the app in it are still called Muse Clicker.
+1. Download `MuseClicker-0.7.1.zip` from the [GitHub Releases page](https://github.com/Davidzongming/autoapprove/releases) and unzip it. Move `Muse Clicker.app` to `/Applications`. Release 0.7.1 was published under the former name, so the file and the app in it are still called Muse Clicker.
 2. On macOS 15 (Sequoia) and later, right-click → Open no longer bypasses Gatekeeper. Try to open the app once so that macOS blocks it. Then open **System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway**, and confirm with your login password. The button is available for about an hour after the blocked launch ([Apple's instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac), checked December 22, 2026).
 3. Grant **Accessibility** (System Settings → Privacy & Security → Accessibility). This is the only permission AutoApprove needs. It takes no screenshots, so it does not need Screen Recording.
 4. Because the build is ad-hoc signed, **every update resets the Accessibility grant**. After updating, remove the app from the Accessibility list and add it again, or toggle it off and back on, before relying on it.
