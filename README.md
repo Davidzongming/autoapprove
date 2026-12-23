@@ -4,6 +4,8 @@ AutoApprove is a native macOS menu bar utility that handles ordinary pending app
 
 AutoApprove was called Muse Clicker up to release 0.7.1. On first launch under the new name it copies the saved settings and dropdown samples from `~/Library/Application Support/MuseClicker/` and leaves the old files in place. Logs start fresh as `~/Library/Logs/AutoApprove.log`.
 
+> **Status, December 23, 2026.** This repository contains the source of 0.7.2 (build 22). There is no 0.7.2 download yet: the latest release is still 0.7.1. Build 22 has pressed the ordinary Allow on real Computer control cards, but its newest limits have only been checked offline, and the cause of an unwanted email send on December 21, 2026 is not confirmed. See [Live results and verification limits](#live-results-and-verification-limits).
+>
 > **Disclaimer.** AutoApprove is an independent personal project and is **not affiliated with, endorsed by, or sponsored by Meta**. "Muse" is a product name of Meta; it is used here only to describe what this utility works with.
 >
 > **The red-line filter is not a safety guarantee.** It reads only the text shown on the approval card. A generic Computer control card does not say that the next step sends an email or makes a payment, so the filter cannot catch it, and AutoApprove presses the ordinary Allow on it. The filter is covered by offline checks only and has never been verified against real payment, messaging, or production approval cards. Do not rely on it to stop a sensitive approval: pause AutoApprove (**Control + Option + Command + P**) before a task that could send, pay or publish.
@@ -45,7 +47,7 @@ Use the same local signing identity and application path across builds to retain
 
 ## 0.7.2 (build 22)
 
-Version 0.7.2 lets AutoApprove press a direct **Always allow** button on read-only requests. This replaces the earlier rule that AutoApprove never presses Always Allow. Build 19 went into service on December 13, 2026 at 14:58 New York time. The latest GitHub release is still 0.7.1.
+Version 0.7.2 lets AutoApprove press a direct **Always allow** button on read-only requests. This replaces the earlier rule that AutoApprove never presses Always Allow. Build 19 went into service on December 13, 2026 at 14:58 New York time. The latest GitHub release is still 0.7.1; 0.7.2 is available as source only.
 
 - **Priority.** When a pending card in the Muse main chat has its own `Always allow` / `Always Allow` / `始终允许` button that is enabled and exposes `AXPress`, and the request is read-only (see below), AutoApprove presses it. Otherwise it presses the ordinary Allow button as before. Labels match exactly after case and whitespace normalization, so a broader label such as "Always allow for all apps" is ignored. Two Always buttons in one card make the card ambiguous and it is skipped.
 - **Unchanged guards.** The red-line filter runs first and still blocks the whole card. An Always press goes through the same checks as an ordinary Allow: two stable observations, a fresh re-read of the window, the same card fingerprint, ownership proof, main-chat URL, and the click budget. Only `AXPress` is used. No key or pointer events are sent.
@@ -67,7 +69,15 @@ Offline checks cover label variants, broader labels, ambiguity, red-line precede
 
 On December 13, 2026 at 15:14:32 New York time, build 19 pressed Always allow on one live Gmail search card that Muse showed twice, inline in the main chat and in the approvals sidebar. The log recorded one plan line, the duplicate-request note, one `AXPress` that returned success, and the intent and result lines in both log files. Two follow-up reads no longer found the card. Ordinary Computer control cards kept receiving the per-task Allow.
 
-The red line additions and the rules that keep Always allow off write-type and Computer control cards are covered by offline checks only. The dropdown path has not been exercised live. A card that appears only in the sidebar receives the ordinary Allow.
+On December 23, 2026, between 02:08 and 02:42 New York time, build 22 pressed 17 live approval cards on one Intel Mac. All were Computer control cards and all got the ordinary per-task Allow. Each `AXPress` returned success, and two follow-up reads no longer found the card.
+
+What this does not show:
+
+- The log recorded no Always allow button on any of those 17 cards. The build 22 rule that leaves Always allow alone when a Computer control card offers it is covered by offline checks only.
+- Build 22 has not met a red-lined card yet. On December 22, 2026 build 21 left two live cards unpressed because of the red line, but the log does not keep the text of such cards, so it is not known whether the wording added in build 21 was what matched.
+- The cause of the December 21 send is not confirmed. The build 21 change closes the likely gap, but it has not been shown to stop that same card.
+
+The rule that keeps Always allow off write-type cards is also covered by offline checks only. The dropdown path has not been exercised live. A card that appears only in the sidebar receives the ordinary Allow.
 
 ## 0.7.1 (build 17)
 
