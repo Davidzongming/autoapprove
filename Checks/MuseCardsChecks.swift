@@ -85,12 +85,12 @@ struct MuseCardsChecks {
         check(result.cards.allSatisfy { $0.always == nil && $0.opener == nil }, "Ordinary cards carry no Always button or opener")
         check(result.cards[0].fingerprint == "d3cae13b20b4086cce5adcf3bca0dc8017b1988ab24d4ac5f064f3ea2d9223cd" && result.cards[1].fingerprint == "75c472ce7ff3ca95398f5db7fbf422735a85ed28e988c2d544ecae240e5fc1be",
               "Cards without Always/opener keep their 0.7.1 fingerprints")
-        func card(_ build: (Int) -> Void) -> MuseApprovalPolicy.Result {
+        func card(_ question: String? = nil, _ build: (Int) -> Void) -> MuseApprovalPolicy.Result {
             nodes = []
             let w = add(nil, "AXWindow")
             let p = add(w, "AXWebArea", "Hatch")
             let c = add(p, "AXGroup", "Approval request for Computer control")
-            add(c, "AXStaticText", explanation)
+            add(c, "AXStaticText", question ?? explanation)
             build(c)
             return MuseApprovalPolicy.inspect(nodes, webArea: p)
         }
@@ -342,9 +342,30 @@ struct MuseCardsChecks {
             && Eligible.block(["Read the list and add an address"]) != nil && Eligible.block(["Read it, then post a reply"]) != nil,
               "English matching is by word: address is not add and postal is not post")
         check(Eligible.block(["Allow access to mail.google.com?", "访问这个敏感网站"]) != nil, "A sensitive-site grant is never Always")
-        check(Eligible.block(["Computer control的批准请求", "Yo wants to control your computer？"]) == nil
-            && Eligible.block(["Computer control的批准请求", "Yo wants to control your computer and send a message"]) != nil,
-              "Computer control wording is eligible unless it also mentions writing")
+        // Computer control never gets the standing grant (David's ruling of 2026-12-23).
+        for texts in [["Computer control的批准请求", "Yo wants to control your computer？"], ["Approval request for Computer control", explanation],
+                      ["Yo wants to use Computer control"], ["Computer control的批准请求"], ["允许Yo控制你的电脑？"], ["允许Yo操作您的电脑？"],
+                      ["Yo wants to take control of your computer"], ["Approval request for Computer control", "View the page and read the list"],
+                      ["Computer control的批准请求", "查看并搜索网页"]] {
+            check(Eligible.block(texts)?.contains("电脑控制") == true, "Computer control is never Always-eligible: \(texts)")
+        }
+        check(Eligible.block(["Computer control的批准请求", "Yo wants to control your computer and send a message"])?.contains("写入类") == true,
+              "Write wording on a computer-control card is still reported as write-type")
+        for (question, label) in [("Yo wants to control your computer", "Always allow"), (explanation, "始终允许"),
+                                  ("View the page and read the list", "Always Allow")] {
+            let both = card(question) { c in
+                add(c, "AXButton", "Allow for this task"); add(c, "AXButton", label); add(c, "AXButton", "Deny")
+            }
+            check(both.cards.count == 1 && both.redline == 0 && both.cards[0].always != nil, "Computer control card is read in full: \(question)")
+            if case .task(let note?) = planned(both.cards[0]) {
+                check(note.contains("电脑控制") && note.contains("改点普通允许"), "Computer control plans the ordinary Allow and says why: \(question)")
+            } else { check(false, "Computer control plans the ordinary Allow and says why: \(question)") }
+            let only = card(question) { c in add(c, "AXButton", label); add(c, "AXButton", "Deny") }
+            check(only.cards.count == 1 && only.cards[0].allow == nil, "Always-only computer-control card is recognised: \(question)")
+            if case .none(let note) = planned(only.cards[0]) {
+                check(note.contains("电脑控制") && note.contains("没有普通允许"), "Always-only computer-control card is not pressed: \(question)")
+            } else { check(false, "Always-only computer-control card is not pressed: \(question)") }
+        }
         check(Eligible.words(["users.messages.batchModify getProfile"]) == ["users", "messages", "batch", "modify", "get", "profile"],
               "API method names are split on dots and camelCase")
         for (text, allowed) in [("允许Yo在Gmail中搜索邮件？", true), ("Yo wants to use Computer control？", true),
@@ -591,7 +612,7 @@ struct MuseCardsChecks {
             check(note.contains("不点始终允许") && note.contains("写入类"), "An ineligible card plans ordinary Allow and says why")
         } else { check(false, "An ineligible card plans ordinary Allow and says why") }
         if case .none = Plan.decide(hasAlways: true, alwaysIssue: nil, hasAllow: false, hasOpener: false, downgraded: false,
-                                    alwaysBlock: "无法确认是只读或电脑控制请求") {
+                                    alwaysBlock: "无法确认是只读请求") {
             check(true, "An ineligible card without ordinary Allow is left alone")
         } else { check(false, "An ineligible card without ordinary Allow is left alone") }
         if case .none = Plan.decide(hasAlways: false, alwaysIssue: nil, hasAllow: false, hasOpener: true, downgraded: false) {

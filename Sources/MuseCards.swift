@@ -273,8 +273,10 @@ enum MuseRequestDedup {
 }
 
 /// Always Allow is a standing grant, so it is pressed only for a request that is
-/// positively recognised as read-only or as computer control, and never for one
-/// that mentions writing, sending or changing anything. Unknown means no.
+/// positively recognised as read-only, and never for one that mentions writing,
+/// sending or changing anything. Unknown means no. Computer control is never
+/// eligible either: its cards carry generic wording, so a standing grant would
+/// cover whatever the assistant does on screen later, including sending.
 enum MuseAlwaysEligibility {
     // Sending is listed as specific words. A bare 发 would also match the noun
     // 发件人 (sender), which appears on plain read-mail requests.
@@ -292,6 +294,10 @@ enum MuseAlwaysEligibility {
     static let readTerms = ["搜索", "查看", "读取", "查找", "查询", "列出", "获取", "浏览", "访问"]
     static let readWords = ["search", "read", "view", "list", "look", "access", "get", "fetch", "find", "browse"]
     static let readStems = ["summar"]
+    // Names of the computer-control request, on top of ApprovalRules.contextPhrases.
+    // They are matched anywhere on the card, including the request label.
+    static let computerControlTerms = ["computer control", "operate your computer", "电脑控制", "控制电脑",
+                                       "操作你的电脑", "操作您的电脑", "操作电脑", "屏幕操控", "屏幕控制"]
     // Button wording that contains a read verb but says nothing about the request.
     static let neutral = ["查看详情", "显示详情", "隐藏详情", "显示批准详情", "See details", "Hide details"]
 
@@ -312,9 +318,17 @@ enum MuseAlwaysEligibility {
             ?? matches(tokens, words: writeWords, stems: writeStems) {
             return "写入类或敏感请求（\(term)）"
         }
+        // Checked before the read verbs: "view the page" on a Computer control card
+        // describes the task and does not make the grant read-only.
+        if isComputerControl(texts, rules: rules) { return "电脑控制请求只点普通允许" }
         let readOnly = readTerms.contains { text.contains(ApprovalRules.normalize($0)) }
             || matches(tokens, words: readWords, stems: readStems) != nil
-        return readOnly || rules.hasContext(texts) ? nil : "无法确认是只读或电脑控制请求"
+        return readOnly ? nil : "无法确认是只读请求"
+    }
+
+    static func isComputerControl(_ texts: [String], rules: ApprovalRules = ApprovalRules()) -> Bool {
+        let joined = ApprovalRules.normalize(texts.joined(separator: " "))
+        return rules.hasContext(texts) || computerControlTerms.contains { joined.contains(ApprovalRules.normalize($0)) }
     }
 }
 
