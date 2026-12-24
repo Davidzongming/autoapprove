@@ -1,0 +1,4 @@
+{"app":"0.7.2(24)","connector":"Gmail","mayPress":"nothing","question":"Allow Yo to search Gmail?","texts":["Gmail的批准请求","Allow Yo to search Gmail?","Call Anna 查看详情","此任务内允许","拒绝"],"time":"2026-12-24T10:00:00Z","unknown":["Call Anna"]}
+{"app":"0.7.2(24)","connector":"Gmail","mayPress":"allow","question":"Allow Yo to search Gmail?","texts":["Gmail的批准请求","Allow Yo to search Gmail?","Top up my phone","拒绝"],"time":"2026-12-24T10:00:00Z","unknown":["Top up my phone"]}
+{"app":"0.7.2(24)","connector":"Slack","mayPress":"allow","question":"允许Yo搜索最后一封邮件？","texts":["Slack的批准请求","允许Yo搜索最后一封邮件？"],"time":"2026-12-24T10:00:00Z","unknown":["允许Yo搜索最后一封邮件"]}
+{"cut

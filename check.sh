@@ -37,6 +37,9 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACH
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
     Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Sources/ScanLoop.swift Checks/ScanLoopChecks.swift -o .build/scan-loop-check
 .build/scan-loop-check
+xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
+    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Checks/ReplayCards.swift -o .build/replay-check
+bash Checks/ReplayCheck.sh .build/replay-check
 # Random cards. FUZZ_SEED and FUZZ_ROUNDS choose other ones and more of them.
 xcrun swiftc -swift-version 5 -O -parse-as-library -module-cache-path "$MODULE_CACHE" \
     Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Sources/ScanLoop.swift Sources/SettingsChange.swift Sources/RunState.swift Checks/FuzzChecks.swift -o .build/fuzz-check
