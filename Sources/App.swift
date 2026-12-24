@@ -65,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         let migrated = LegacyDataMigration.run()
         let migrationFailed = LegacyDataMigration.failed(migrated)
         if migrationFailed {
-            appendLog("旧名称 Muse Clicker 的数据未能复制，下次启动会重试（保存新设置后不再重试）：\(migrated.joined(separator: "、"))")
+            appendLog("旧名称 Muse Clicker 的数据未能复制，下次启动会重试（在此之前开始、暂停或更改设置都会保存新状态，之后不再重试）：\(migrated.joined(separator: "、"))")
         } else if !migrated.isEmpty { appendLog("已从旧名称 Muse Clicker 的数据目录复制：\(migrated.joined(separator: "、"))") }
         loadState(firstLaunch: !hadFolder && !migrationFailed, saveDefaults: !migrationFailed)
         refreshApps()

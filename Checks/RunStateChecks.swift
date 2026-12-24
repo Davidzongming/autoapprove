@@ -127,10 +127,11 @@ struct RunStateChecks {
         try! manager.createDirectory(at: stateOnly.appendingPathComponent(LegacyDataMigration.legacyFolder), withIntermediateDirectories: true)
         try! "{}".write(to: stateOnly.appendingPathComponent("MuseClicker/state.json"), atomically: true, encoding: .utf8)
         precondition(LegacyDataMigration.run(support: stateOnly) == ["state.json"], "Missing captures are simply skipped")
-        // Trigger: the disk fills up while captures are copied, after state.json was copied.
+        // Trigger: one item cannot be copied, for example because the disk is full.
         final class FullDisk: FileManager {
+            var refused = "state.json"
             override func copyItem(at source: URL, to target: URL) throws {
-                if source.lastPathComponent == "captures" { throw CocoaError(.fileWriteOutOfSpace) }
+                if source.lastPathComponent == refused { throw CocoaError(.fileWriteOutOfSpace) }
                 try super.copyItem(at: source, to: target)
             }
         }
@@ -144,6 +145,14 @@ struct RunStateChecks {
         try! manager.createDirectory(at: retried.appendingPathComponent("AutoApprove.partial/captures"), withIntermediateDirectories: true)
         let second = LegacyDataMigration.run(support: retried)
         precondition(second == ["state.json", "captures"] && !LegacyDataMigration.failed(second), "The next launch copies everything")
+        // Trigger: a sample the user cannot read.
+        try! manager.removeItem(at: retried.appendingPathComponent("AutoApprove"))
+        let unreadable = FullDisk()
+        unreadable.refused = "captures"
+        let partly = LegacyDataMigration.run(support: retried, manager: unreadable)
+        precondition(partly.count == 2 && partly[0] == "state.json" && partly[1].hasPrefix("captures 未复制") && !LegacyDataMigration.failed(partly),
+                     "Unreadable samples do not cost the settings, and the log says so")
+        precondition(text(retried.appendingPathComponent("AutoApprove/state.json")) == "{}", "The settings are there")
         precondition(ClickerStateStore().url.path.hasSuffix("Library/Application Support/AutoApprove/state.json"),
                      "Saved state lives under the new name")
 
@@ -191,6 +200,6 @@ struct RunStateChecks {
             precondition(kept == text && !manager.fileExists(atPath: store.url.path), "An unreadable state file is kept aside, the newest one last")
         }
 
-        print("PASS: 47 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
+        print("PASS: 49 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
     }
 }

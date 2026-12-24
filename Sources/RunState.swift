@@ -102,7 +102,8 @@ struct RunLifecycle {
 enum LegacyDataMigration {
     static let legacyFolder = "MuseClicker"
     static let folder = "AutoApprove"
-    static let items = ["state.json", "captures"]
+    // The settings must be copied. The samples are optional: one unreadable file must not cost the settings.
+    static let items = [(name: "state.json", required: true), (name: "captures", required: false)]
 
     /// Returns what was copied; empty when there was nothing to do.
     @discardableResult
@@ -119,9 +120,14 @@ enum LegacyDataMigration {
         do {
             if manager.fileExists(atPath: partial.path) { try manager.removeItem(at: partial) }
             try manager.createDirectory(at: partial, withIntermediateDirectories: true)
-            for name in items where manager.fileExists(atPath: old.appendingPathComponent(name).path) {
-                try manager.copyItem(at: old.appendingPathComponent(name), to: partial.appendingPathComponent(name))
-                copied.append(name)
+            for (name, required) in items where manager.fileExists(atPath: old.appendingPathComponent(name).path) {
+                do {
+                    try manager.copyItem(at: old.appendingPathComponent(name), to: partial.appendingPathComponent(name))
+                    copied.append(name)
+                } catch where !required {
+                    try? manager.removeItem(at: partial.appendingPathComponent(name))
+                    copied.append("\(name) 未复制（\(error.localizedDescription)）")
+                }
             }
             try manager.moveItem(at: partial, to: new)
         } catch {
