@@ -1469,6 +1469,60 @@ struct MuseCardsChecks {
         }
         check(MuseScrollPolicy.scrollAction == "AXScrollToVisible", "The only extra action is the scroll request")
 
+        // Wording no rule knows: the card keeps its ordinary Allow, and its full text is kept for review.
+        do {
+            func unknown(_ question: String, _ description: String? = nil) -> (MuseApprovalPolicy.Result, UnknownCard?) {
+                let result = gmailCard(question: question, description: description).0
+                return (result, result.unknown.first)
+            }
+            for (question, description, term) in [(readQuestion, "Call Anna", "Call Anna"), ("允许Yo扩容集群？", nil, "允许Yo扩容集群"), ("Allow Yo to frobnicate the list?", nil, "Allow Yo to frobnicate the list"),
+                                                  ("Allow Yo to view logs and restart the server?", nil, "Allow Yo to view logs and restart the server"),
+                                                  ("Allow Yo to create a draft in Gmail?", "Create a draft. Phone Anna.", "Phone Anna"),
+                                                  ("Allow Yo to create a draft and phone Anna?", nil, "Allow Yo to create a draft and phone Anna")] as [(String, String?, String)] {
+                let (result, card) = unknown(question, description)
+                check(result.cards.count == 1 && result.cards[0].allow != nil && result.cards[0].alwaysBlock != nil, "Unknown wording still gets the ordinary Allow, never Always allow: \(question)")
+                check(result.unknown.count == 1 && card?.unknown == [term] && card?.connector == "Gmail" && card?.question == question && card?.mayPress == "allow",
+                      "and is marked for review: \(question) \(card?.unknown ?? [])")
+                check(card?.texts.contains(question) == true && description.map { text in card?.texts.contains { $0.contains(text) } == true } != false, "with the full text")
+            }
+            for (question, description) in [(readQuestion, nil), (readQuestion, "Yo 想要查看最新邮件"), ("Allow Yo to create a draft in Gmail?", nil), ("允许Yo在Gmail中删除邮件？", nil),
+                                            ("允许Yo在Gmail中访问邮件？", nil), ("允许Yo操作你的电脑？", nil)] as [(String, String?)] {
+                check(unknown(question, description).0.unknown.isEmpty, "Wording a rule knows is not recorded: \(question) \(unknown(question, description).1?.unknown ?? [])")
+            }
+            for (question, description) in [("Allow Yo to send email in Gmail?", "Call Anna"), ("Share the file", "Call Anna")] {
+                check(unknown(question, description).0.unknown.isEmpty, "A card that is not pressed is not recorded: \(question)")
+            }
+            let copies = twoCopies(sidebar: true, inlineExtra: "Call Anna")
+            check(copies.unknown.count == 1 && copies.unknown[0].unknown == ["Call Anna"], "Two copies of one request are one record")
+            check(twoCopies(inlineExtra: "Call Anna", sidebarExtra: "Send the draft").unknown.isEmpty, "A red line on one copy leaves nothing to record")
+
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("unknown-cards-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let file = folder.appendingPathComponent(UnknownCardStore.fileName)
+            func lines() -> [UnknownCard] {
+                ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? UnknownCardStore.decoder.decode(UnknownCard.self, from: Data($0.utf8)) }
+            }
+            var card = UnknownCard(connector: "Gmail", question: "允许Yo\u{2068}呼叫\u{2069}？", unknown: ["呼叫 \"5\""], texts: ["允许Yo\u{2068}呼叫\u{2069}？", "line one\nline 5 / two"], mayPress: "allow")
+            let store = UnknownCardStore(url: file)
+            check(store.record(card, app: "0.7.2(24)", time: Date(timeIntervalSince1970: 0)) == .saved, "A new card is saved")
+            check(store.record(card, app: "0.7.2(24)", time: Date()) == .known, "The same card is saved once, not in every scan")
+            check(lines().count == 1 && lines()[0].texts == card.texts && lines()[0].unknown == card.unknown && lines()[0].app == "0.7.2(24)", "Line breaks and invisible characters survive")
+            check((try? FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int) == 0o600, "Only the user can read the file")
+            card.texts[1] = "line one\nline 7 / two"
+            check(store.record(card, app: "", time: Date()) == .known, "A different number is not new wording")
+            card.texts[1] = "Something else"
+            check(store.record(card, app: "", time: Date()) == .saved && lines().count == 2, "Different wording is")
+            check(UnknownCardStore(url: file).record(card, app: "", time: Date()) == .known, "After a restart it is still known")
+            try? FileManager.default.removeItem(at: file)
+            check(store.record(card, app: "", time: Date()) == .saved && lines().count == 1, "After the user deletes the file it is saved again")
+            let small = UnknownCardStore(url: file, limit: 10)
+            card.texts[1] = "And another"
+            check(small.record(card, app: "", time: Date()) == .full && small.record(card, app: "", time: Date()) == .known && lines().count == 1, "A full file is reported once and left as it is")
+            let blocked = UnknownCardStore(url: file.appendingPathComponent("no/folder"))
+            if case .failed = blocked.record(card, app: "", time: Date()) {} else { check(false, "A failed write is reported") }
+            check(blocked.record(card, app: "", time: Date()) == .known, "once, not in every scan")
+        }
+
         print("PASS: \(count) Muse main-view card, redline, Always Allow, audit, dropdown, recovery and action-evidence checks")
     }
 }

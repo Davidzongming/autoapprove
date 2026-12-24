@@ -75,6 +75,8 @@ enum MuseApprovalPolicy {
         var pending = false
         // Which category, strength and word decided, for the log.
         var rulings: [CardRuling.Finding] = []
+        // Requests that may be pressed although part of their wording is unknown, one per request.
+        var unknown: [UnknownCard] = []
         // Every request on screen, including red-lined and incomplete ones.
         var requestKeys: Set<String> = []
         // False while a request, or the review pane, is shown without readable content.
@@ -203,6 +205,14 @@ enum MuseApprovalPolicy {
                 + Array(body.prefix(1)) + descriptions + Array(body.dropFirst()))
                 .map { $0.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : String($0) }.joined() }
                 .joined(separator: " ")
+            let strange = MuseAlwaysEligibility.unknownWording(allText)
+            if !strange.isEmpty {
+                let at = result.unknown.firstIndex { $0.requestKey == requestKey } ?? result.unknown.endIndex
+                if at == result.unknown.endIndex {
+                    result.unknown.append(UnknownCard(connector: connector ?? "", question: question, unknown: [], texts: [], mayPress: "nothing", requestKey: requestKey))
+                }
+                result.unknown[at].add(unknown: strange, texts: allText, hasAllow: !allow.isEmpty)
+            }
             result.cards.append(MuseCard(container: request, allow: allow.first, always: always.first,
                                          opener: openers.count == 1 ? openers[0] : nil,
                                          alwaysBlock: always.isEmpty ? nil : MuseAlwaysEligibility.block(
@@ -215,6 +225,7 @@ enum MuseApprovalPolicy {
         let blocked = result.cards.filter { redKeys.contains($0.requestKey) }.count
         result.cards.removeAll { redKeys.contains($0.requestKey) }
         result.redline += blocked
+        result.unknown.removeAll { redKeys.contains($0.requestKey) }
         // The same holds for wording that rules out Always allow: one copy may show details
         // that the other copy hides.
         for index in result.cards.indices where result.cards[index].always != nil {
@@ -611,11 +622,30 @@ enum MuseAlwaysEligibility {
     /// The part of a text that goes beyond one plain read, or nil. Every sentence has to start by
     /// reading or be a known row of the details, and unknown wording counts as an action.
     private static func moreThanARead(_ text: String) -> String? {
-        if MuseApprovalPolicy.requestLabel(text) || text.firstMatch("^\\s*(?i:query|search|搜索词)\\s*[:：]") != nil
-            || ApprovalRules.equals(text, ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + MuseApprovalPolicy.ordinaryAllow + ["更多允许选项"]) { return nil }
+        if isKnownLabel(text) { return nil }
         guard text.count <= longest else { return "文字过长" }
-        let sentences = neutral.reduce(text) { $0.replacingOccurrences(of: $1, with: "\n") }.replacingMatches("[.](?=\\s|$)|[!?。！？…]", with: "\n").components(separatedBy: .newlines)
-        return sentences.lazy.map(plain).filter { !$0.isEmpty }.compactMap(beyondReading).first
+        return sentences(text).compactMap(beyondReading).first
+    }
+
+    /// The sentences that no rule can place: not a plain read, no known write word, not Computer
+    /// control. Such a card gets the ordinary Allow, so these are the ones worth reviewing.
+    static func unknownWording(_ texts: [String]) -> [String] {
+        var seen = Set<String>()
+        return texts.filter { !isKnownLabel($0) }.flatMap { text in
+            text.count > longest ? [String(text.prefix(200))] : sentences(text).filter { sentence in
+                extra(sentence) != nil || writes([sentence]) == nil && !isComputerControl([sentence]) && beyondReading(sentence) != nil
+            }
+        }.filter { seen.insert($0).inserted }
+    }
+
+    private static func isKnownLabel(_ text: String) -> Bool {
+        MuseApprovalPolicy.requestLabel(text) || text.firstMatch("^\\s*(?i:query|search|搜索词)\\s*[:：]") != nil
+            || ApprovalRules.equals(text, ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + MuseApprovalPolicy.ordinaryAllow + ["更多允许选项"])
+    }
+
+    private static func sentences(_ text: String) -> [String] {
+        neutral.reduce(text) { $0.replacingOccurrences(of: $1, with: "\n") }.replacingMatches("[.](?=\\s|$)|[!?。！？…]", with: "\n").components(separatedBy: .newlines)
+            .map(plain).filter { !$0.isEmpty }
     }
 
     private static func beyondReading(_ label: String) -> String? {

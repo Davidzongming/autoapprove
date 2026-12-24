@@ -89,6 +89,7 @@ enum MuseMainAX {
         var buttonIssues: [String] = []
         // Why a category or the red line holds a card back, or what a relaxed one lets through.
         var notes = review.rulings.map(\.note)
+        if permit.isActive() { notes += review.unknown.compactMap(UnknownCardStore.note) }
         var outside = Set<Int>()
         // Reads one button and reports why it cannot be pressed, if it cannot.
         func control(_ index: Int, name: String, labels: [String]) -> (ApprovalControl?, String?) {
@@ -712,6 +713,19 @@ enum MuseCaptureStore {
                                        nodes: sections.reduce(0) { $0 + $1.rows.count })
         } catch {
             return "带下拉开关的卡片结构样本未能保存（\(error.localizedDescription)）；不影响点击"
+        }
+    }
+}
+
+extension UnknownCardStore {
+    /// The main-log line for a card that is new in the record, otherwise nil.
+    static func note(_ card: UnknownCard) -> String? {
+        let start = card.unknown.first.map { String($0.prefix(40)) } ?? ""
+        switch shared.record(card, app: AlwaysAllowState.appVersion, time: Date()) {
+        case .saved: return "措辞未识别（“\(start)”），全文已记入 \(fileName)；处理方式不变"
+        case .full: return "措辞未识别（“\(start)”），但 \(fileName) 已满，未记录；处理方式不变"
+        case .failed(let reason): return "措辞未识别（“\(start)”），全文未能记录（\(reason)）；处理方式不变"
+        case .known: return nil
         }
     }
 }
