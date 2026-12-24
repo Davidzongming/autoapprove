@@ -426,19 +426,25 @@ enum MuseAlwaysEligibility {
     }
 }
 
-/// Cards for which Always Allow must not be tried again in this process.
+/// Requests for which Always Allow must not be tried again in this process. They are kept by
+/// request, like holds and budgets: the fingerprint changes when details are opened.
 struct MuseAlwaysDowngrade {
     static let capacity = 64
-    private(set) var entries: [(fingerprint: String, reason: String)] = []
 
-    func contains(_ fingerprint: String) -> Bool { entries.contains { $0.fingerprint == fingerprint } }
-    func reason(_ fingerprint: String) -> String? { entries.first { $0.fingerprint == fingerprint }?.reason }
-
-    /// Returns true when the fingerprint was newly recorded.
+    func contains(_ card: MuseCard) -> Bool { contains(card.requestKey) }
     @discardableResult
-    mutating func record(_ fingerprint: String, reason: String) -> Bool {
-        guard !contains(fingerprint) else { return false }
-        entries.append((fingerprint, reason))
+    mutating func record(_ card: MuseCard, reason: String) -> Bool { record(card.requestKey, reason: reason) }
+
+    private(set) var entries: [(request: String, reason: String)] = []
+
+    func contains(_ request: String) -> Bool { entries.contains { $0.request == request } }
+    func reason(_ request: String) -> String? { entries.first { $0.request == request }?.reason }
+
+    /// Returns true when the request was newly recorded.
+    @discardableResult
+    mutating func record(_ request: String, reason: String) -> Bool {
+        guard !contains(request) else { return false }
+        entries.append((request, reason))
         if entries.count > Self.capacity { entries.removeFirst(entries.count - Self.capacity) }
         return true
     }

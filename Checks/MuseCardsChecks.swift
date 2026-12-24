@@ -1058,6 +1058,10 @@ struct MuseCardsChecks {
         do {
             let muse = PromptWindowIdentity(pid: 33, accessibilityID: 73)
             let pressedCard = twoCopies(sidebar: false).cards[0]
+            var refused = MuseAlwaysDowngrade()
+            refused.record(pressedCard, reason: "AXPress 返回 -25204")
+            check(refused.contains(twoCopies(sidebar: false, inlineExtra: "users.messages.list").cards[0]),
+                  "A failed Always press still counts after the details are opened")
             let expanded = twoCopies(sidebar: false, inlineExtra: "users.messages.list")
             var pressed = MuseActionEvidence(id: 5, prompt: pressedCard.gateIdentity(in: muse), fingerprint: pressedCard.fingerprint, sentAt: Date())
             func look(_ result: MuseApprovalPolicy.Result) -> Bool {

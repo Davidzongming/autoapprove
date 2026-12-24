@@ -113,7 +113,7 @@ enum MuseMainAX {
             let (allow, allowIssue) = card.allow.map {
                 control($0, name: "Allow", labels: MuseApprovalPolicy.ordinaryAllow)
             } ?? (nil, nil)
-            let downgraded = AlwaysAllowState.isDowngraded(card.fingerprint)
+            let downgraded = AlwaysAllowState.isDowngraded(card)
             // A downgraded card never reads or presses its Always button again.
             let (always, alwaysIssue) = downgraded || card.alwaysBlock != nil ? (nil, nil) : card.always.map {
                 control($0, name: "Always Allow", labels: ApprovalRules.alwaysLabels)
@@ -203,7 +203,7 @@ enum MuseMainAX {
         guard possible.count == 1, let (card, index) = possible.first else {
             return unsent("待批卡内容、按钮位置已变化，或位置有歧义")
         }
-        if wantsAlways, AlwaysAllowState.isDowngraded(card.fingerprint) {
+        if wantsAlways, AlwaysAllowState.isDowngraded(card) {
             return unsent("始终允许已对该卡降级，未发送动作")
         }
         if wantsAlways, let block = card.alwaysBlock {
@@ -260,7 +260,7 @@ enum MuseMainAX {
         }
         let intent = MuseAlwaysAudit.line(entry(.intent, "pending"))
         guard MuseAlwaysAudit.mayPress(intentWritten: AlwaysAllowState.write(intent)) else {
-            AlwaysAllowState.downgrade(card.fingerprint, reason: "审计写入失败")
+            AlwaysAllowState.downgrade(card, reason: "审计写入失败")
             return ApprovalReport(logs: ["始终允许审计记录写入失败（\(AlwaysAllowState.auditPath)）：未点击始终允许，该卡降级为普通允许"],
                                   skippedFrame: .init(message: "始终允许审计记录写入失败，未发送动作", primaryWasSent: false))
         }
@@ -280,7 +280,7 @@ enum MuseMainAX {
             return ApprovalReport(choice: .always, logs: logs)
         }
         // One press per attempt. Later rounds plan the ordinary Allow for this card.
-        AlwaysAllowState.downgrade(card.fingerprint, reason: "AXPress 返回 \(result.rawValue)")
+        AlwaysAllowState.downgrade(card, reason: "AXPress 返回 \(result.rawValue)")
         logs.append("始终允许 AXPress 未成功（\(result.rawValue)）：该卡降级，后续轮次改点普通允许")
         return ApprovalReport(logs: logs, abort: .skipCard("主聊 Always Allow AXPress 已调用，结果未确认（\(result.rawValue)）"))
     }
@@ -679,14 +679,14 @@ enum AlwaysAllowState {
         return "\(version)(\(build))"
     }
 
-    static func isDowngraded(_ fingerprint: String) -> Bool {
+    static func isDowngraded(_ card: MuseCard) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        return store.contains(fingerprint)
+        return store.contains(card)
     }
 
-    static func downgrade(_ fingerprint: String, reason: String) {
+    static func downgrade(_ card: MuseCard, reason: String) {
         lock.lock(); defer { lock.unlock() }
-        store.record(fingerprint, reason: reason)
+        store.record(card, reason: reason)
     }
 
     /// Appends one line to the dedicated append-only audit file.
