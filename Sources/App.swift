@@ -61,9 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildWindow()
         buildMenu()
+        let firstLaunch = !stateStore.folderExists
         let migrated = LegacyDataMigration.run()
         if !migrated.isEmpty { appendLog("已从旧名称 Muse Clicker 的数据目录复制：\(migrated.joined(separator: "、"))") }
-        loadState()
+        loadState(firstLaunch: firstLaunch)
         refreshApps()
         updatePermissions()
         registerPauseHotKey()
@@ -829,12 +830,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         }
     }
 
-    private func loadState() {
+    private func loadState(firstLaunch: Bool) {
         let saved: SavedClickerState?
         do { saved = try stateStore.load() }
         catch {
             saved = nil
             appendLog("无法读取上次状态，将以暂停模式启动：\(error.localizedDescription)")
+            do { try stateStore.setAside(); appendLog("无法读取的状态文件已改名为 state.json.bad") }
+            catch { appendLog("无法保留原状态文件：\(error.localizedDescription)") }
         }
         let defaults = UserDefaults.standard
         let rules = ApprovalRules()
@@ -844,7 +847,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         methodPopup.selectItem(at: min(2, max(0, mode)))
         dryRun.state = (saved?.settings.detectOnly ?? true) ? .on : .off
         startButton.title = dryRun.state == .on ? "开始识别" : "开始自动点击"
-        loginEnabled = saved?.launchAtLogin ?? true
+        let loginItem = SMAppService.mainApp.status
+        loginEnabled = LoginPreference.initial(saved: saved?.launchAtLogin, firstLaunch: firstLaunch,
+                                               registered: loginItem == .enabled || loginItem == .requiresApproval)
         loginToggle.state = loginEnabled ? .on : .off
 
         if let saved {

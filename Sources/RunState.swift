@@ -56,9 +56,27 @@ struct ClickerStateStore {
         try JSONEncoder().encode(state).write(to: url, options: .atomic)
     }
 
+    /// False only before the first launch: saving creates the folder and nothing removes it.
+    var folderExists: Bool { FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path) }
+
+    /// Moves an unreadable file aside, so that saving defaults does not destroy the only copy.
+    func setAside() throws {
+        let copy = url.appendingPathExtension("bad")
+        if FileManager.default.fileExists(atPath: copy.path) { try FileManager.default.removeItem(at: copy) }
+        try FileManager.default.moveItem(at: url, to: copy)
+    }
+
     func invalidate() throws {
         do { try FileManager.default.removeItem(at: url) }
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
+    }
+}
+
+enum LoginPreference {
+    /// Launch at Login defaults to on at the very first launch only. When saved settings are
+    /// missing or unreadable later, whatever is registered with the system stays as it is.
+    static func initial(saved: Bool?, firstLaunch: Bool, registered: Bool) -> Bool {
+        saved ?? (firstLaunch || registered)
     }
 }
 

@@ -158,6 +158,22 @@ struct RunStateChecks {
                      "A usable target restores the saved mode")
         precondition(!paused.launch(targetUsable: false).pausedItself, "Nothing is marked when the app was already paused")
 
-        print("PASS: 39 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
+        // Trigger: Launch at Login is off, then state.json is corrupt or was removed after a failed save.
+        precondition(!LoginPreference.initial(saved: nil, firstLaunch: false, registered: false),
+                     "Lost settings do not switch Launch at Login back on")
+        precondition(LoginPreference.initial(saved: nil, firstLaunch: false, registered: true)
+            && LoginPreference.initial(saved: nil, firstLaunch: true, registered: false), "A registered item and a first launch stay on")
+        precondition(!LoginPreference.initial(saved: false, firstLaunch: true, registered: true)
+            && LoginPreference.initial(saved: true, firstLaunch: false, registered: false), "A saved choice always wins")
+        precondition(store.folderExists && !ClickerStateStore(url: root.appendingPathComponent("none/state.json")).folderExists,
+                     "Only a missing folder is a first launch")
+        for text in ["broken one", "broken two"] {
+            try Data(text.utf8).write(to: store.url)
+            try store.setAside()
+            let kept = try String(contentsOf: store.url.appendingPathExtension("bad"), encoding: .utf8)
+            precondition(kept == text && !manager.fileExists(atPath: store.url.path), "An unreadable state file is kept aside, the newest one last")
+        }
+
+        print("PASS: 44 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
     }
 }
