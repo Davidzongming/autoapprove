@@ -436,7 +436,8 @@ struct MuseCardsChecks {
         // with three buttons, and in the approvals sidebar with a dropdown opener.
         let inlineDescription = "Yo想要查看 Gmail 收件箱中最新一封邮件的标题。 查看详情"
         func twoCopies(question: String = readQuestion, sidebarFirst: Bool = true, inline: Bool = true, sidebar: Bool = true,
-                       inlineExtra: String? = nil, description: String? = nil) -> MuseApprovalPolicy.Result {
+                       inlineExtra: String? = nil, sidebarExtra: String? = nil,
+                       description: String? = nil) -> MuseApprovalPolicy.Result {
             let inlineDescription = description ?? inlineDescription
             nodes = []
             let w = add(nil, "AXWindow", "Muse")
@@ -447,6 +448,7 @@ struct MuseCardsChecks {
                 let c = add(review, "AXGroup", "Gmail的批准请求", expanded: false)
                 add(c, "AXStaticText", question, expanded: false)
                 add(c, "AXButton", inlineDescription, expanded: false)
+                if let sidebarExtra { add(c, "AXStaticText", sidebarExtra, expanded: false) }
                 let row = add(c, "AXGroup", expanded: false)
                 let allowGroup = add(row, "AXGroup", expanded: false)
                 add(allowGroup, "AXButton", "此任务内允许", expanded: false)
@@ -478,6 +480,7 @@ struct MuseCardsChecks {
                 MuseRequestDedup.choose(members.map { decisions[$0] }).map { (result.cards[members[$0]], decisions[members[$0]]) }
             }
         }
+        let accessRequest = "允许Yo在Gmail中访问邮件？"
         let both = twoCopies()
         check(both.cards.count == 2 && both.cards[0].fingerprint == both.cards[1].fingerprint
             && both.cards[0].requestKey == both.cards[1].requestKey && both.redline == 0 && both.incomplete == 0,
@@ -519,6 +522,18 @@ struct MuseCardsChecks {
         check(expandedOne.cards.count == 2 && expandedOne.cards[0].fingerprint != expandedOne.cards[1].fingerprint
             && chosen(expandedOne).count == 1 && chosen(expandedOne)[0].1 == .always,
               "Details expanded in one copy only: still one candidate for the request")
+        // Details expanded in one copy only: what they reveal counts for every copy.
+        for method in ["users.messages.delete", "users.messages.batchModify"] {
+            for sidebarFirst in [true, false] {
+                let revealed = twoCopies(question: accessRequest, sidebarFirst: sidebarFirst, sidebarExtra: method)
+                picked = chosen(revealed)
+                check(revealed.cards.count == 2 && revealed.redline == 0 && picked.count == 1
+                    && { if case .task = picked[0].1 { return true }; return false }(),
+                      "A write operation shown in the sidebar copy keeps Always off the chat copy: \(method)")
+            }
+        }
+        check(chosen(twoCopies(question: accessRequest, sidebarExtra: "users.messages.list"))[0].1 == .always,
+              "Read-only details in one copy leave the other copy Always-eligible")
         check(MuseRequestDedup.groups(["a", "b", "a", "c", "b"]) == [[0, 2], [1, 4], [3]], "Copies group by request key in first-seen order")
         check(MuseRequestDedup.choose([.task(note: nil), .always, .always]) == 1
             && MuseRequestDedup.choose([.none(note: "x"), .task(note: "y"), .task(note: nil)]) == 1

@@ -97,6 +97,8 @@ enum MuseApprovalPolicy {
             nodes[index].labels.contains { ApprovalRules.equals($0, review) }
         }
         var redKeys = Set<String>()
+        // Requests with write or Computer control wording on at least one rendered copy.
+        var standingBlocks: [String: String] = [:]
         for request in requests {
             // If a parent wraps multiple real requests, process the inner
             // requests independently and never concatenate their controls.
@@ -112,6 +114,7 @@ enum MuseApprovalPolicy {
                 redKeys.insert(requestKey)
                 continue
             }
+            if standingBlocks[requestKey] == nil { standingBlocks[requestKey] = MuseAlwaysEligibility.forbidden(allText) }
             let buttons = subtree.filter { nodes[$0].role == "AXButton" }
             let allow = buttons.filter { nodes[$0].labels.contains { ApprovalRules.equals($0, ordinaryAllow) } }
             // Exact normalized match only: a broader label such as
@@ -160,6 +163,11 @@ enum MuseApprovalPolicy {
         let blocked = result.cards.filter { redKeys.contains($0.requestKey) }.count
         result.cards.removeAll { redKeys.contains($0.requestKey) }
         result.redline += blocked
+        // The same holds for wording that rules out Always allow: one copy may show details
+        // that the other copy hides.
+        for index in result.cards.indices where result.cards[index].always != nil {
+            if let reason = standingBlocks[result.cards[index].requestKey] { result.cards[index].alwaysBlock = reason }
+        }
         return result
     }
 }
@@ -326,10 +334,24 @@ enum MuseAlwaysEligibility {
         return token
     }
 
+    private static func requestText(_ texts: [String]) -> String {
+        neutral.reduce(RuntimeApprovalPolicy.searchable(texts)) {
+            $0.replacingOccurrences(of: ApprovalRules.normalize($1), with: " ")
+        }
+    }
+
     /// Returns the reason Always Allow must not be pressed, or nil when it may be.
     static func block(_ texts: [String], rules: ApprovalRules = ApprovalRules()) -> String? {
-        var text = RuntimeApprovalPolicy.searchable(texts)
-        for phrase in neutral { text = text.replacingOccurrences(of: ApprovalRules.normalize(phrase), with: " ") }
+        if let reason = forbidden(texts, rules: rules) { return reason }
+        let text = requestText(texts)
+        let readOnly = readTerms.contains { text.contains(ApprovalRules.normalize($0)) }
+            || matches(words(texts), words: readWords, stems: readStems) != nil
+        return readOnly ? nil : "无法确认是只读请求"
+    }
+
+    /// Write, sensitive or Computer control wording, or nil when there is none.
+    static func forbidden(_ texts: [String], rules: ApprovalRules = ApprovalRules()) -> String? {
+        let text = requestText(texts)
         let tokens = words(texts)
         if let term = writeTerms.first(where: { text.contains(ApprovalRules.normalize($0)) })
             ?? tokens.first(where: writeForms.contains)
@@ -339,10 +361,7 @@ enum MuseAlwaysEligibility {
         }
         // Checked before the read verbs: "view the page" on a Computer control card
         // describes the task and does not make the grant read-only.
-        if isComputerControl(texts, rules: rules) { return "电脑控制请求只点普通允许" }
-        let readOnly = readTerms.contains { text.contains(ApprovalRules.normalize($0)) }
-            || matches(tokens, words: readWords, stems: readStems) != nil
-        return readOnly ? nil : "无法确认是只读请求"
+        return isComputerControl(texts, rules: rules) ? "电脑控制请求只点普通允许" : nil
     }
 
     static func isComputerControl(_ texts: [String], rules: ApprovalRules = ApprovalRules()) -> Bool {
