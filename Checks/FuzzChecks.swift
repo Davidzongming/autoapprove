@@ -243,7 +243,7 @@ struct FuzzChecks {
             texts = r.one([["Allow Yo to \(action)?"], ["Allow Yo to search Gmail?", action.prefix(1).uppercased() + action.dropFirst()], ["Allow Yo to read the page\(joint)\(action)?"],
                            ["Allow Yo to find the page.\n\(action)"], [action, "Allow Yo to search Gmail?"]])
         } else {
-            let verb = r.one(Words.chineseVerbs), joint = r.one(["并", "，", "然后", "并且", "再", "、", "和", "；", "后", "之后", "，再", ""])
+            let verb = r.one(Words.chineseVerbs), joint = r.one(["并", "，", "然后", "并且", "再", "、", "和", "；", "后", "之后", "，再", "最后", "，最后", "今后", ""])
             texts = r.one([["允许Yo\(verb)？"], ["允许Yo在Gmail中搜索邮件？", verb], ["允许Yo查看列表\(joint)\(verb)？"], ["允许Yo\(verb)并查看结果？"], [verb, "允许Yo在Gmail中搜索邮件？"]])
         }
         for bits in [0, all, r.upTo(all)] {
@@ -265,7 +265,7 @@ struct FuzzChecks {
             }
             let result = results[bits]
             tally.check("Exactly the cards held back wait for the user", result.waiting.isEmpty == (result.redline == 0) && Set(result.waiting.map(\.requestKey)).isDisjoint(with: result.cards.map(\.requestKey))
-                && Set(result.waiting.map(\.requestKey)).count == result.waiting.count, "\(copies)")
+                && Set(result.waiting.map(\.id)).count == result.waiting.count, "\(copies)")
             tally.check("Every card is pressed, blocked or incomplete", result.cards.count + result.redline + result.incomplete == copies.count, "\(copies)")
             tally.check("Real actions are among the blocked cards", result.realActions <= result.redline, "\(copies)")
         }
@@ -477,8 +477,9 @@ struct FuzzChecks {
         for _ in 0..<300 {
             now += r.one([0.85, 0.85, 1.7, 12, 40])
             if r.chance(15) { let key = r.one(["A", "B", "C", "D"]); if shown.remove(key) == nil { shown.insert(key) }; history.append("\(now) \(shown.sorted())") }
-            for (key, time) in seen where !shown.contains(key) && now - time >= WaitingNotice.forgetAfter { seen[key] = nil; since[key] = nil; told.remove(key) }
-            for key in shown { seen[key] = now; since[key] = since[key] ?? now }
+            // Gone after two complete reads without the card.
+            for key in seen.keys where !shown.contains(key) { seen[key, default: 0] += 1; if seen[key, default: 0] >= 2 { seen[key] = nil; since[key] = nil; told.remove(key) } }
+            for key in shown { seen[key] = 0; since[key] = since[key] ?? now }
             let message = notice.observe(shown.sorted().map { WaitingCard(requestKey: $0, connector: "App\($0)", reason: r.one(["", "a", "b"])) }, now: now)
             tally.check("The menu bar counts the waiting cards", notice.count == seen.count, history.suffix(8).joined(separator: "; "))
             let due = shown.filter { !told.contains($0) && now - since[$0, default: now] >= WaitingNotice.settle }

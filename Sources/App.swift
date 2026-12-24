@@ -698,7 +698,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == targetURL
         }) else {
             museWindowHint = nil
-            loop.interrupted()
+            carryOut(loop.museGone())
             let elsewhere = copies.compactMap { $0.bundleURL?.path }.first
             scanMessage("waiting-app:\(elsewhere ?? "")", elsewhere.map { "Muse 正从另一个路径运行（\($0)），继续等待所选路径" }
                 ?? "目标应用未运行，继续等待所选路径")
@@ -891,7 +891,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         do { saved = try stateStore.load() }
         catch {
             saved = nil
-            appendLog("无法读取上次状态，将以暂停模式启动：\(error.localizedDescription)")
+            appendLog("无法读取上次状态，将以暂停模式启动，自定义红线词和连接器限制未载入：\(error.localizedDescription)")
             do { try stateStore.setAside(); appendLog("无法读取的状态文件已改名为 state.json.bad") }
             catch { appendLog("无法保留原状态文件：\(error.localizedDescription)") }
         }
@@ -1175,7 +1175,9 @@ final class WaitingNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     func clear() {
         guard !shown.isEmpty else { return }
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: shown)
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: shown)
+        center.removeDeliveredNotifications(withIdentifiers: shown)
         shown = []
     }
 

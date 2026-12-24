@@ -484,7 +484,12 @@ enum Script {
     /// from English this way; to the rules it is unfamiliar wording. A foreign name in a sentence is fine.
     static func foreign(_ sentence: String) -> Bool {
         var latin = 0, simple = 0, traditional = 0, other = 0
-        for character in sentence.precomposedStringWithCompatibilityMapping where character.isLetter {
+        // Quoted search terms and names written with a capital are somebody's words, not the request,
+        // as long as there is a request around them.
+        let usual = sentence.precomposedStringWithCompatibilityMapping
+        let without = usual.replacingMatches("“[^”]*”|\"[^\"]*\"|「[^」]*」|(?<!\\p{L})[\\p{Lu}&&[^\\p{Latin}]]\\p{L}*", with: " ")
+        let request = without.filter(\.isLetter).count >= 2 ? without : usual
+        for character in request where character.isLetter {
             guard let scalar = character.unicodeScalars.first else { continue }
             if simplified[character] != nil { traditional += 1 }
             else if scalar.properties.isIdeographic { simple += 1 }

@@ -183,10 +183,12 @@ enum MuseApprovalPolicy {
                 if ruling.stop?.isRedLine == true { result.realActions += 1 }
                 result.redline += 1
                 redKeys.insert(requestKey)
-                // Copies of one request can be held back for different reasons; a real action comes first.
-                let entry = WaitingCard(requestKey: requestKey, connector: connector ?? "", reason: ruling.stop?.reason ?? "", isRedLine: ruling.stop?.isRedLine == true)
-                if let at = result.waiting.firstIndex(where: { $0.requestKey == requestKey }) {
-                    if entry.isRedLine { result.waiting[at] = entry }
+                // The chat and the sidebar can show one request, held back for different reasons; a real
+                // action comes first. Two in the same place are two requests with the same question.
+                let entry = WaitingCard(requestKey: requestKey, connector: connector ?? "", reason: ruling.stop?.reason ?? "", isRedLine: ruling.stop?.isRedLine == true,
+                                        detail: ruling.stop?.term ?? "", inSidebar: inSidebar(request, nodes: nodes))
+                if let at = result.waiting.firstIndex(where: { $0.requestKey == requestKey && ($0.detail == entry.detail || $0.inSidebar != entry.inSidebar) }) {
+                    if entry.isRedLine, !result.waiting[at].isRedLine { result.waiting[at] = entry }
                 } else { result.waiting.append(entry) }
                 continue
             }
@@ -664,8 +666,10 @@ enum MuseAlwaysEligibility {
         // Verbs too, unless nothing follows them.
         + "|(?:提醒|标签|评论|任务|链接|记录|报告|安排)(?=$|的|[和与及、]))"
     // After these only a verb can follow, after the others also a noun.
-    private static let chineseVerbJoints = "并|然后|随后|接着|之后|以后|(?<![最今前背])后(?!台|续|面|端)|再|同时|顺便|以便|(?<!未|原|本|近|以|往)来(?!自|源|往|信)|(?<!过)去(?!年)|[，,；;：（()）—]|:(?=\\s|\\p{Han})"
-    private static let chineseNounJoints = "和|与(?!会)|(?<!涉|普)及(?!时)|、"
+    // 最后一封, 今后一周, 最后的: "last" and "coming", not "and finally".
+    private static let lastOnes = "(?<=[最今前]后)(?:的|天|周|月|年|[一二两三四五六七八九十几0-9]+ ?(?:封|个|次|条|份|张|周|天|月|年|页|批|位|名|场|段|句|篇|部))"
+    private static let chineseVerbJoints = "并|然后|随后|接着|之后|以后|(?<!背)后(?!台|续|面|端|" + lastOnes + ")|再|同时|顺便|以便(?!回答(?:你|您)的问题)|(?<!未|原|本|近|以|往)来(?!自|源|往|信)|(?<!过)去(?!年)|[，,；;：（()）—]|:(?=\\s|\\p{Han})"
+    private static let chineseNounJoints = "和|与(?!会|[^,，。]{1,12}(?:相关|有关))|(?<!涉|普)及(?!时)|、"
     // Rows of the details: names, plain values, search operators, and API methods that read.
     private static let row = "^(?:[0-9][0-9.,:-]*|(?!.*\\b(?i:body|amount|text|message|recipient|to(?!:me\\b))[:=])[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+(?:\\s+[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+)*"
         + "|(?i:max(?:imum)?)\\s+\\w+|(?i:page size|host|method|path|policy|action|search|query|connector|account|limit|details|scope|type|service|name|subject|label|labels|date|folder|calendar)"
@@ -725,8 +729,8 @@ enum MuseAlwaysEligibility {
         return out
     }
 
-    private static let typed = "^(?i:to|cc|bcc|search|query|title|subject|location|body|description|notes?|summary|message id|calendar id|event id|file id|thread id|page id|time ?zone|start|end)\\s*[:：]?$"
-        + "|^(?:收件人|抄送|搜索|搜索词|关键词|标题|主题|地点|位置|正文|内容|描述|备注|时区|开始|结束|开始时间|结束时间)[:：]?$"
+    private static let typed = "^(?i:to|cc|bcc|search|query|title|subject|location|body|message id|calendar id|event id|file id|thread id|page id|time ?zone|start|end)\\s*[:：]?$"
+        + "|^(?:收件人|抄送|搜索|搜索词|关键词|标题|主题|地点|位置|正文|内容|时区|开始|结束|开始时间|结束时间)[:：]?$"
     private static let shown = "^(?i:just now|(?:[0-9]+|an?) (?:seconds?|minutes?|mins?|hours?|days?) ago|risk|pending|waiting for approval)$|^(?:风险|刚刚|等待批准|待批准|[0-9]+\\s*(?:秒|分钟|小时|天)前)$"
     // "use your computer to answer Anna", 用电脑回复
     private static let computerTask = "(?i:\\b(?:computer|mac|desktop|screen|pc|browser)\\s+(?:to|and|for)\\s+\\S)|(?:电脑|计算机|屏幕|桌面)(?!控制|操作|操控|屏幕)\\p{Han}{2,}"
@@ -774,14 +778,14 @@ enum MuseAlwaysEligibility {
         // The rest of a sentence that stops at "and" is in the next label.
         let english = found("(?i:\\b(?:and|then|or|plus|to|by|please))$|(?:并|和|然后|再|与)$")
             ?? found("(?:" + joints + ")\\s*(?!\\s|$|" + joints + "|(?i:" + reading + "\\b(?!\\s+in\\b)|" + which + "|" + moreThings + "|" + dates + ")|(?<=,\\s|,)[0-9]|(?<=before |after )[0-9]|\\p{Han})\\S+")
-            ?? found("(?<!\\b" + toLeads + "\\s)(?i:\\bto)\\s+(?!(?i:" + reading + "\\b|" + dates + "|me\\b|you\\b|us\\b)|[0-9])\\S+")
+            ?? found("(?<!\\b" + toLeads + "\\s)(?i:\\bto)\\s+(?!(?i:" + reading + "\\b|" + dates + "|me\\b|you\\b|us\\b|answer your question$)|[0-9])\\S+")
             ?? found("(?i:\\b(?:get(?:s|ting)?|list(?=\\s+(?:my|your|a|an|the)\\b))\\s+(?!" + which + "{0,4}" + things + "(?!.*\\b(?:out|down|off|over|away|back)\\b))\\S+)")
             ?? found("(?i:(?<!^)(?<!\\b(?:and|then|or|to|also)\\s)(?<!,\\s)\\b" + things + ")\\s+(?!(?i:" + goesOnWith + "|" + things + "|" + dates + "))[a-z][\\p{L}'’-]*")
             ?? found("(?i:\\bfetch)\\s+\\p{Lu}\\p{L}+\\s+(?i:an?|the)\\b")
         guard english == nil, line.firstMatch("\\p{Han}") != nil else { return english }
         return found("获取(?!\\s*[A-Za-z ]{0,20}[中里上]?的?(?:后台|最近的?|最新的?)?\\s*" + chineseThings + ")\\S{0,6}")
             ?? found("(?:" + chineseObjects + ")(?!" + chineseObjects + "|[夹的里中内上下和与及、“（(]|是否|有没有|标题|名称|标签|大小|数量|正文|列表|内容|详情|安排|记录|更新|情况|信息|提醒|通知|设置|地址|编号|类型|" + chineseJoints + ")\\p{Han}{1,6}")
-            ?? found("(?:" + chineseVerbJoints + ")\\s*(?!\\s|$|" + chineseVerbJoints + "|" + readingChinese + "|来自|关于|包括)\\S{1,6}")
+            ?? found("(?:" + chineseVerbJoints + ")\\s*(?!\\s|$|" + chineseVerbJoints + "|" + readingChinese + "|来自|关于|包括|以便回答(?:你|您)的问题)\\S{1,6}")
             ?? found("(?:" + chineseNounJoints + ")\\s*(?!\\s|$|" + chineseNounJoints + "|" + readingChinese + "|" + chineseThings + "|[A-Za-z0-9])\\S{1,6}")
     }
 

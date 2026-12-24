@@ -8,6 +8,10 @@ struct WaitingCard: Equatable {
     let reason: String
     /// A real send, payment, unsubscribe or production change, or one of the user's own words.
     var isRedLine = false
+    /// What held it back, to tell two requests with the same question apart. Never shown.
+    var detail = ""
+    var inSidebar = false
+    var id: String { requestKey + "\u{1F}" + detail }
 }
 
 /// Counts the cards that wait for the user and says when to notify. A notification can appear on a
@@ -17,8 +21,8 @@ struct WaitingNotice {
     static let settle: TimeInterval = 10
     /// Several cards within this time share one notification.
     static let interval: TimeInterval = 30
-    /// A card missing for this long is gone; one incomplete read or a scroll is not enough.
-    static let forgetAfter: TimeInterval = 30
+    /// Without a complete read for this long nothing is known about the cards.
+    static let forgetAfter: TimeInterval = 60
 
     struct Message: Equatable {
         let title: String
@@ -28,12 +32,14 @@ struct WaitingNotice {
     private struct Entry {
         let card: WaitingCard
         let since: TimeInterval
-        var lastSeen: TimeInterval
         var told = false
+        // Complete reads in a row without the card. Two mean that it is gone, as everywhere else.
+        var missing = 0
     }
     private var entries: [String: Entry] = [:]
     private var order: [String] = []
     private var lastMessage: TimeInterval?
+    private var lastRead: TimeInterval?
 
     /// Cards on screen now, or missing only for a moment.
     var count: Int { entries.count }
@@ -41,20 +47,31 @@ struct WaitingNotice {
     /// Call only with a complete read. Returns what to show, at most once per card.
     mutating func observe(_ cards: [WaitingCard], now: TimeInterval) -> Message? {
         for card in cards {
-            if entries[card.requestKey] == nil { order.append(card.requestKey) }
-            let known = entries[card.requestKey]
-            entries[card.requestKey] = Entry(card: card, since: known?.since ?? now, lastSeen: now, told: known?.told ?? false)
+            if entries[card.id] == nil { order.append(card.id) }
+            let known = entries[card.id]
+            entries[card.id] = Entry(card: card, since: known?.since ?? now, told: known?.told ?? false)
         }
-        entries = entries.filter { now - $0.value.lastSeen < Self.forgetAfter }
+        lastRead = now
+        let present = Set(cards.map(\.id))
+        for key in entries.keys where !present.contains(key) { entries[key]?.missing += 1 }
+        entries = entries.filter { $0.value.missing < 2 }
         order.removeAll { entries[$0] == nil }
         if let lastMessage, now - lastMessage < Self.interval { return nil }
-        let present = Set(cards.map(\.requestKey))
         let due = order.filter { key in entries[key].map { !$0.told && present.contains(key) && now - $0.since >= Self.settle } == true }
         guard !due.isEmpty else { return nil }
         for key in due { entries[key]?.told = true }
         lastMessage = now
         return Self.message(due.compactMap { entries[$0]?.card })
     }
+
+    /// Muse could not be read in full. Returns the number that is still worth showing.
+    mutating func unread(now: TimeInterval) -> Int {
+        if let lastRead, now - lastRead >= Self.forgetAfter { forget() }
+        return count
+    }
+
+    /// Muse is not running.
+    mutating func forget() { entries = [:]; order = [] }
 
     static func message(_ cards: [WaitingCard]) -> Message {
         func name(_ card: WaitingCard) -> String { card.connector.isEmpty ? "Muse" : String(RuntimeLog.oneLine(card.connector).prefix(40)) }

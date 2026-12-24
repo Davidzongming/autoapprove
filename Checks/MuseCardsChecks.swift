@@ -706,7 +706,7 @@ struct MuseCardsChecks {
         let inlineDescription = "Yo想要查看 Gmail 收件箱中最新一封邮件的标题。 查看详情"
         func twoCopies(question: String = readQuestion, sidebarFirst: Bool = true, inline: Bool = true, sidebar: Bool = true,
                        inlineExtra: String? = nil, sidebarExtra: String? = nil,
-                       description: String? = nil) -> MuseApprovalPolicy.Result {
+                       description: String? = nil, strengths: StrengthSettings? = nil) -> MuseApprovalPolicy.Result {
             let inlineDescription = description ?? inlineDescription
             nodes = []
             let w = add(nil, "AXWindow", "Muse")
@@ -737,7 +737,7 @@ struct MuseCardsChecks {
             if sidebarFirst { if sidebar { sidebarCopy() }; if inline { inlineCopy() } }
             else { if inline { inlineCopy() }; if sidebar { sidebarCopy() } }
             // The requests used here ask for access, which gets Always allow only when that is relaxed.
-            return MuseApprovalPolicy.inspect(nodes, webArea: page, strengths: relaxedAccess)
+            return MuseApprovalPolicy.inspect(nodes, webArea: page, strengths: strengths ?? relaxedAccess)
         }
         // Mirrors the live path: one decision per copy, then one choice per request.
         func chosen(_ result: MuseApprovalPolicy.Result, alwaysIssue: String? = nil) -> [(MuseCard, MuseAlwaysPlanner.Decision)] {
@@ -1520,6 +1520,22 @@ struct MuseCardsChecks {
             let mixed = twoCopies(sidebarExtra: "Send the draft")
             check(mixed.cards.isEmpty && mixed.redline > 0, "A red line on one copy leaves nothing to scroll")
         }
+        // Trigger: 最后 ("last") was exempt from the joining words, and so was "and finally do …".
+        for text in ["允许Yo查看集群最后关机？", "允许Yo查看账单最后结掉？", "允许Yo搜索酒店最后订一间？", "允许Yo查看菜单最后点餐？", "允许Yo查看简历最后录用王芳？", "允许Yo查看列表今后发货？", "允许Yo查看列表最后一键关机？"] {
+            check(Eligible.block([text], question: text) != nil, "Finally doing something is more than a read: \(text)")
+        }
+        for text in ["允许Yo查看最后3封邮件？", "允许Yo查看今后一周的日程？", "允许Yo读取最后的消息？", "允许Yo搜索与租约相关的邮件？", "Yo 想要搜索与租约有关的邮件，以便回答你的问题。", "Find the latest email from Anna to answer your question"] {
+            check(Eligible.block([text], question: text) == nil && Eligible.unfamiliar([text], question: text).isEmpty, "An everyday read: \(text) \(Eligible.block([text], question: text) ?? "")")
+        }
+        // Trigger: "Description" was taken for the name of a typed value and hid the task behind it.
+        for name in ["Description", "Summary", "Notes", "描述", "备注"] {
+            check(!Eligible.unfamiliar([readQuestion, name, "Reboot the server"], question: readQuestion).isEmpty, "The description is judged: \(name)")
+        }
+        check(Eligible.unfamiliar([readQuestion, "Search", "lease renewal", "正文", "明天见"], question: readQuestion).isEmpty, "A search value is not")
+        // A foreign name or a quoted search term does not make a sentence unreadable.
+        for text in ["Read emails from Дмитрий Иванович", "搜索“договор аренды”"] {
+            check(CardRuling.judge([text], question: text, connector: "Gmail", strengths: ordinary).stop == nil, "Readable: \(text)")
+        }
         // A verdict is remembered for the same text and settings, and only for those.
         do {
             func press(_ text: String, _ strengths: StrengthSettings) -> Int {
@@ -1572,7 +1588,7 @@ struct MuseCardsChecks {
             check(notice.observe([pay], now: 60) == nil && notice.observe([pay], now: 4_000) == nil, "One notification per card")
             check(notice.observe([pay, call], now: 4_001) == nil && notice.observe([pay, call], now: 4_011)?.title == "Slack 的请求在等你" && WaitingNotice.badge(notice.count) == " 2", "A second card has its own")
             check(notice.observe([], now: 4_012) == nil && notice.count == 2, "One read without it does not make a card gone")
-            check(notice.observe([], now: 4_042) == nil && notice.count == 0 && WaitingNotice.badge(notice.count).isEmpty, "It is gone after half a minute")
+            check(notice.observe([], now: 4_013) == nil && notice.count == 0 && WaitingNotice.badge(notice.count).isEmpty, "Two complete reads do, as everywhere else")
             check(notice.observe([pay], now: 4_100) == nil && notice.observe([pay], now: 4_110) != nil, "A card that comes back is a new one")
             var busy = WaitingNotice()
             _ = busy.observe([pay], now: 0); _ = busy.observe([pay], now: 10)
@@ -1581,6 +1597,20 @@ struct MuseCardsChecks {
             var gone = WaitingNotice()
             _ = gone.observe([pay], now: 0)
             check(gone.observe([], now: 12) == nil && gone.observe([], now: 100) == nil, "A card answered in time is never announced")
+            // Trigger: another request with the same question right after the first one was never announced.
+            func same(_ text: String) -> [WaitingCard] { waiting([readQuestion, text]) }
+            var second = WaitingNotice()
+            _ = second.observe(same("Phone Anna"), now: 0); _ = second.observe(same("Phone Anna"), now: 10)
+            _ = second.observe(same("Phone Bob"), now: 15)
+            check(second.observe(same("Phone Bob"), now: 41) != nil, "Another text is another request")
+            _ = second.observe([], now: 50); _ = second.observe([], now: 51)
+            _ = second.observe(same("Phone Bob"), now: 80)
+            check(second.observe(same("Phone Bob"), now: 90) != nil, "The same text again, after it was gone, is a new request")
+            var left = WaitingNotice()
+            _ = left.observe([pay], now: 0)
+            check(left.unread(now: 30) == 1 && left.unread(now: 61) == 0, "Without a complete read for a minute nothing is known")
+            check(twoCopies(inlineExtra: "Phone Anna", sidebarExtra: "Phone Anna", strengths: strict).waiting.count == 1 && twoCopies(inlineExtra: "Phone Anna", sidebarExtra: "Pay Bob", strengths: strict).waiting.map(\.isRedLine) == [true],
+                  "The copy in the sidebar is the same request")
             let many = (0..<5).map { WaitingCard(requestKey: "\($0)", connector: "App\($0)", reason: "访问请求") }
             check(WaitingNotice.message(many).title == "5 个请求在等你" && WaitingNotice.message(many).body.components(separatedBy: "\n").count == 4, "Several cards share one short notification")
             check(WaitingNotice.message([WaitingCard(requestKey: "", connector: "a\nb", reason: "")]).title == "a b 的请求在等你", "A name cannot break the line")

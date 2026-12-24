@@ -119,6 +119,13 @@ struct ScanLoop {
 
     mutating func interrupted() { gate.interrupted() }
 
+    /// Muse is not running, so nothing waits in it.
+    mutating func museGone() -> [Effect] {
+        gate.interrupted()
+        waitingNotice.forget()
+        return [.waiting(count: 0)]
+    }
+
     /// Logs a scan message only when it differs from the last one.
     mutating func status(_ key: String, _ message: String) -> [Effect] {
         scanStatus.change(key, message: message).map { [.log($0)] } ?? []
@@ -143,6 +150,8 @@ struct ScanLoop {
             effects.append(.waiting(count: waitingNotice.count))
             if let message { effects.append(.notify(message)) }
             scrollPolicy.observe(present: requests.cards, now: now)
+        } else {
+            effects.append(.waiting(count: waitingNotice.unread(now: now)))
         }
         gate.observeEmptyWindows(report.emptyWindows, cards: report.evidence?.requests, now: now)
         switch report.outcome {

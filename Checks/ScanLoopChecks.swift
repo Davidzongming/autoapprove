@@ -88,7 +88,11 @@ struct ScanLoopChecks {
         check(effects.contains(.waiting(count: 1)) && logs(effects).contains("主聊批准：红线") && !presses(effects), "A waiting card is counted and explained")
         check(!run.see(report([], waiting: [pay], notes: ["红线"])).contains { if case .log = $0 { true } else { false } }, "The same scan again logs nothing")
         check(run.see(report([], waiting: [pay]), after: 10).contains { if case .notify = $0 { true } else { false } }, "After ten seconds there is a notification")
-        check(run.see(report([]), after: 31).contains(.waiting(count: 0)), "The count returns to zero")
+        check(run.see(report([])).contains(.waiting(count: 1)) && run.see(report([])).contains(.waiting(count: 0)), "The count returns to zero after two reads")
+        _ = run.see(report([], waiting: [pay]))
+        check(run.see(ScanReport(outcome: .blocked("读不到窗口"))).contains(.waiting(count: 1)) && run.see(ScanReport(outcome: .blocked("读不到窗口")), after: 61).contains(.waiting(count: 0)), "A window that cannot be read for a minute shows no old number")
+        _ = run.see(report([], waiting: [pay]))
+        check(run.loop.museGone() == [.waiting(count: 0)], "Nor does a Muse that is not running")
 
         // Scrolling: only for a card that came later, with the Mac idle, once, and not while another card is about to be retried.
         run = Run(); run.idle = 60
@@ -120,7 +124,7 @@ struct ScanLoopChecks {
         _ = run.see(report([], waiting: [pay], notes: ["红线"]))
         run.loop.ended(); run.loop.started()
         check(logs(run.see(report([], waiting: [pay], notes: ["红线"]))).contains("主聊批准：红线"), "A new run logs the reason again")
-        check(run.see(ScanReport(outcome: .pause("Muse 进程已退出"))) == [.stop("已暂停：Muse 进程已退出")], "A lost target stops the run and does nothing else")
+        check(run.see(ScanReport(outcome: .pause("Muse 进程已退出"))) == [.waiting(count: 1), .stop("已暂停：Muse 进程已退出")], "A lost target stops the run and does nothing else")
         _ = run.see(report(["A"]))
         run.loop.spaceChanged()
         check(!presses(run.see(report(["A"]))), "After a change of Space two new sightings are needed")
