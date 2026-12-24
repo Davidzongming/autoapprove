@@ -56,6 +56,9 @@ if printf '%s\n' "$callers" | grep -n 'PerformAction' ||
    printf '%s\n%s\n' "$scroll" "$callers" | grep -nE 'kAXPressAction|"AX[A-Z]|authorizeInput|perform(Muse)? *\(|activate *\(|CGEvent|kAXRaiseAction|AXSetValue|SetAttributeValue'; then
     scroll_fail 'the scroll path must only scroll'
 fi
+# A press hidden in a new helper would add an action somewhere: Allow, Always allow and the scroll are all there are.
+[ "$(grep -oE 'PerformAction' Sources/MuseMainAX.swift | wc -l)" -eq 3 ] || scroll_fail 'MuseMainAX.swift must contain exactly three actions'
+if grep -n 'PerformAction' Sources/App.swift; then scroll_fail 'App.swift must not act on Muse itself'; fi
 echo 'PASS: 1 scroll path only scrolls (no press, focus or window action)'
 plutil -lint Resources/Info.plist
 if [ -d 'dist/AutoApprove.app' ]; then
