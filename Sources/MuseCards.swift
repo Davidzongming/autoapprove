@@ -335,7 +335,8 @@ enum MuseAlwaysEligibility {
                              "付款", "支付", "购买", "下单", "预订", "预约", "取消", "邀请", "保存", "添加", "敏感",
                              "起草", "草拟", "清空", "清除", "清理", "替换", "更换", "调整", "预定", "改到", "改为", "改成", "改期",
                              "设置", "安装", "卸载", "执行", "运行", "星标", "加入", "启用", "停用", "禁用", "开启", "关闭", "导入",
-                             "复制", "恢复", "撤销", "转账", "授权", "登录", "注册", "接受", "点击", "合并", "屏蔽"]
+                             "复制", "恢复", "撤销", "转账", "授权", "登录", "注册", "接受", "点击", "合并", "屏蔽",
+                             "check out"]
     // Whole English words, with their regular inflections.
     static let writeWords = ["send", "write", "edit", "mark", "move", "reply", "share", "post", "pay", "buy", "add", "save",
                              "order", "trash", "sent", "wrote", "written", "paid", "bought", "replies", "replied",

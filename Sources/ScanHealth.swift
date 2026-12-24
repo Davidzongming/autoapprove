@@ -185,7 +185,8 @@ enum RuntimeApprovalPolicy {
     // Matched inside one word: "reproduction" is not "production".
     private static func isProhibited(_ word: String) -> Bool {
         prohibitedWords.contains(word) || word.contains("checkout")
-            || word.replacingOccurrences(of: "reproduction", with: "").contains("production")
+            // Only at the start of a word: "preproduction" contains "reproduction" too.
+            || (word.hasPrefix("reproduction") ? word.dropFirst("reproduction".count) : word[...]).contains("production")
     }
     static let purchasePhrases: [(verbs: Set<String>, objects: Set<String>)] = [
         (["place", "places", "placing", "submit", "submits", "submitting"], ["order", "orders", "the order", "an order", "your order", "my order"]),
@@ -196,11 +197,12 @@ enum RuntimeApprovalPolicy {
     /// ("check out the latest events") that is not a cart or an order.
     private static func checksOut(_ tokens: [String]) -> Bool {
         tokens.indices.dropLast().contains { index in
-            guard ["check", "checks", "checking"].contains(tokens[index]), tokens[index + 1] == "out" else { return false }
+            guard ["check", "checks", "checking"].contains(tokens[index]), ["out", "outs"].contains(tokens[index + 1]) else { return false }
             let next = tokens.dropFirst(index + 2).prefix(6)
             let looking: Set<String> = ["the", "this", "these", "those", "that", "what", "how", "why", "whether", "some", "which"]
             let bought: Set<String> = ["cart", "carts", "basket", "bag", "order", "orders", "item", "items", "purchase", "purchases"]
-            return !looking.contains(next.first ?? "") || next.contains(where: bought.contains)
+            return tokens[index + 1] == "outs" || !looking.contains(next.first ?? "") || next.contains(where: bought.contains)
+                || (index >= 1 && ["click", "press", "tap", "choose", "select"].contains(tokens[index - 1]))
                 || (index >= 2 && tokens[index - 1] == "to" && ["proceed", "continue", "ready", "go"].contains(tokens[index - 2]))
         }
     }
