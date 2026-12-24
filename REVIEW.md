@@ -131,18 +131,18 @@ The owner ruled on all six on December 24, 2026:
 | Only reading about payments or production ("pay stubs", 转账记录) | Nothing | Ordinary Allow, never Always allow |
 | Access requests ("Allow access to …", 访问) | Ordinary Allow, never Always allow | Always allow, if everything else on the card is read-only |
 
-**Two readings of the ruling to check before building**
+**Confirmed by the owner, no questions left**
 
-- For access requests, "not allowed" is taken to mean that Always allow is not allowed. The ordinary Allow stays, because the question was only about Always allow.
-- Actually sending, paying, unsubscribing or changing production gets no relaxed setting. The questions did not ask for one, and it is the app's main protection.
+- **Real actions are always blocked.** Sending, paying, unsubscribing and changing production stay hard red lines under every setting. No strength may ever allow them, and the settings must not offer one.
+- **Access requests:** "not allowed" means no Always allow. A plain one-time Allow is still fine.
 
 **Rules the build must keep**
 
 1. **Strict whenever in doubt.** A missing, unknown or unreadable value means strict. Settings saved by an older version have no strengths; they must still load, with every category strict.
-2. **The strictest match wins,** across all categories and all copies of a request. A relaxed category never lifts another block. Computer control still never gets Always allow.
+2. **The strictest match wins,** across all categories and all copies of a request. A relaxed category never lifts another block, and never the hard red line on real actions. If the text does not clearly only read about payments or production, it counts as a real action. Computer control still never gets Always allow.
 3. **One set of strengths per press.** The scan and the check right before the press use the same values. Changing a strength stops the run, like any other setting, so an old plan cannot be pressed.
 4. **Visible and logged.** The window shows which categories are relaxed. The log names the category, the strength and the matched word (feature 1).
-5. **Tested before use.** Every category needs checks in Chinese and English for both strengths, and for old and damaged settings files. Compare old and new rules over generated texts again: with everything strict, nothing may be allowed that this branch blocks.
+5. **Tested before use.** Every category needs checks in Chinese and English for both strengths, for real actions staying blocked with every category relaxed, and for old and damaged settings files. Compare old and new rules over generated texts again: with everything strict, nothing may be allowed that this branch blocks.
 
 **What the user will notice.** With the defaults, more cards wait than on this branch: publishing and posting, and messages to named people. Access requests get asked again instead of a standing grant. The notification in feature 2 therefore becomes more useful. Recognising names may also block harmless cards such as "read message Anna wrote"; those need their own checks.
 
