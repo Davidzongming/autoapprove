@@ -630,12 +630,13 @@ enum MuseAlwaysEligibility {
             .replacingMatches("(\\b(?:from|in|for|with)\\s+\\p{Lu}\\p{Ll}+)\\s+(?:and|or)\\s+\\p{Lu}\\p{Ll}+$", with: "$1")
         func found(_ pattern: String) -> String? { line.firstMatch(pattern).map { String(line[$0]).trimmingCharacters(in: .whitespaces) } }
         // The rest of a sentence that stops at "and" is in the next label.
-        return found("(?i:\\b(?:and|then|or|plus|to|by|please))$|(?:并|和|然后|再|与)$")
+        let english = found("(?i:\\b(?:and|then|or|plus|to|by|please))$|(?:并|和|然后|再|与)$")
             ?? found("(?:" + joints + ")\\s*(?!\\s|$|" + joints + "|(?i:" + reading + "\\b(?!\\s+in\\b)|" + which + "|" + moreThings + "|" + dates + ")|(?<=,\\s|,)[0-9]|(?<=before |after )[0-9]|\\p{Han})\\S+")
             ?? found("(?<!\\b" + toLeads + "\\s)(?i:\\bto)\\s+(?!(?i:" + reading + "\\b|" + dates + "|me\\b|you\\b|us\\b)|[0-9])\\S+")
             ?? found("(?i:\\b(?:get(?:s|ting)?|list(?=\\s+(?:my|your|a|an|the)\\b))\\s+(?!" + which + "{0,4}" + things + "(?!.*\\b(?:out|down|off|over|away|back)\\b))\\S+)")
             ?? found("(?i:\\bfetch)\\s+\\p{Lu}\\p{L}+\\s+(?i:an?|the)\\b")
-            ?? found("获取(?!\\s*[A-Za-z ]{0,20}[中里上]?的?(?:后台|最近的?|最新的?)?\\s*" + chineseThings + ")\\S{0,6}")
+        guard english == nil, line.firstMatch("\\p{Han}") != nil else { return english }
+        return found("获取(?!\\s*[A-Za-z ]{0,20}[中里上]?的?(?:后台|最近的?|最新的?)?\\s*" + chineseThings + ")\\S{0,6}")
             ?? found("(?:" + chineseVerbJoints + ")\\s*(?!\\s|$|" + chineseVerbJoints + "|" + readingChinese + "|来自|关于|包括)\\S{1,6}")
             ?? found("(?:" + chineseNounJoints + ")\\s*(?!\\s|$|" + chineseNounJoints + "|" + readingChinese + "|" + chineseThings + "|[A-Za-z0-9])\\S{1,6}")
     }
