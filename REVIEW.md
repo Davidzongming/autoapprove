@@ -1,6 +1,6 @@
 # Code review, December 24, 2026
 
-Work is on branch `claude/hopeful-lovelace-stggkd`, starting from `main` at 0.7.2 (build 22). Nothing was merged, and the version number was not changed. [docs/OVERVIEW.md](docs/OVERVIEW.md) explains the app and the terms used here.
+Work is on branch `claude/hopeful-lovelace-stggkd`, starting from `main` at 0.7.2 (build 22). Branch `build-23` was merged into it afterwards, see [Build 23 merged and re-reviewed](#build-23-merged-and-re-reviewed). Nothing was merged to `main`, and I did not change the version number. [docs/OVERVIEW.md](docs/OVERVIEW.md) explains the app and the terms used here.
 
 **Before you use this build:** none of it has run on a Mac. Run `bash build.sh` and `bash check.sh`, then leave dry run on for a while, because the red line and Always allow rules are now stricter and some cards you are used to seeing approved may stay pending.
 
@@ -60,6 +60,50 @@ The fourth reviewer compared the old and new code on the same inputs and found 1
 
 Each of these fixes also has a check that fails without it. I then compared the old and new red-line rules on about 45,000 generated texts. That found one more hole, "preproduction", fixed in `c15989d`. What the new rules allow and the old ones did not is now limited to "check out the/this/what …" without a cart or order, "reproduction", 开发信息 and similar fixed phrases, and unnatural spellings such as "recheck out". None of the texts gained Always allow. These last fixes had no second independent review.
 
+## Build 23 merged and re-reviewed
+
+Branch `build-23` (two commits on top of `main`: `b7f323e` named pause reasons, `e55d86b` scrolling a card into view) is merged into this branch in `25ec4d3`. `main` and `build-23` are unchanged.
+
+### Conflicts
+
+Five files had text conflicts: `Sources/App.swift`, `Sources/MuseMainAX.swift`, `README.md`, `Checks/MuseCardsChecks.swift` and `Checks/RunStateChecks.swift`. In most places both sides had only added lines next to each other, and both were kept. Two were real differences in behaviour:
+
+| Topic | Build 23 | Audited code | Merged |
+| --- | --- | --- | --- |
+| Muse quits as a scan starts | Names the cause and pauses | Waits, without a cause | Names the cause and waits, also when Muse can no longer be read. A lost permission or a different app still pauses |
+| What counts as the same card for scrolling | The fingerprint | The request (label and question) | The request. Opening the details changes the fingerprint, so a left-over card would look new and a scrolled card would earn another scroll |
+
+A line-by-line comparison with both parents found nothing else missing. The merge itself did not touch the red-line or Always allow rules.
+
+### Outcome of the re-review
+
+A fresh reviewer read the combined code and both parents. **No critical or high findings, and no way in which scrolling leads to a red-lined press, a wrong Always allow, a press over the budget or a press without the full checks.** The findings were about the scroll feature itself:
+
+| # | Severity | Finding | Result |
+| --- | --- | --- | --- |
+| M1 | Medium | All Computer control cards can share one question, so one used-up scroll switched the feature off for every later card, even if nothing had been sent | Fixed `44c83c3` |
+| M2 | Medium to low | Cards in quarantine, backing off or out of presses were scrolled for nothing | Fixed `f85e75b` |
+| M3 | Medium to low | A held card inside the window kept all cards outside it waiting, and the log said they had no Allow button | Fixed `f85e75b` |
+| M4 | Low to medium | After a press that did not remove the card, it counted as new and could be scrolled again | Fixed `46baf49` and `44c83c3` |
+| M5 | Low | Scroll log lines could be missing or wrong after a timeout, a pause or an uncertain result | Fixed `44c83c3` |
+| M6 | Low | The new pause names almost never appeared, because an earlier check in each scan still used the old texts | Fixed `e54f7bb` |
+| M7 | Low | The guard in `check.sh` missed most ways to add a press to the scroll code | Fixed `755bfc0`; six kinds of added press or renaming are now caught |
+| M8 | Low | Old cards could look new after Muse restarts | Fixed for a restart `e54f7bb`. If Muse first shows an empty page and then loads old cards, they still look new |
+| M9 | Low, suspected | If Muse drops cards outside the window from its tree, scrolling to one card could make the app think another is gone and release its hold | Not fixed. Scrolling by hand has the same effect today |
+
+The reviewer is now checking these fixes as well; the result will be added here.
+
+### Choices made in the merge
+
+- A used-up scroll is forgotten after a press once the card is gone, or after the request has been gone for 10 minutes. Build 23's own rule stays: disappearing briefly, or pausing and starting again, does not earn a second scroll.
+- An attempt that sent nothing, for example because the mouse was touched, is given back twice. The third one counts as used.
+- One of build 23's checks was changed: after a press, a card now counts as gone after two complete reads without it instead of one, as everywhere else in the app.
+- **The build number still says 23.** Raise it, for example to 24, before building this source, or the logs cannot tell it from the earlier build 23.
+
+### Still to test on a Mac
+
+Everything listed under "Not tested", and for this merge in particular: whether Muse supports `AXScrollToVisible` on the Allow button, what it scrolls, the idle time reading, and the Accessibility permission after the new build is installed.
+
 ## Test results
 
 Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not in the repository).
@@ -75,7 +119,6 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 ## Not tested
 
 - Anything on macOS: `build.sh` and `check.sh` with Apple's compiler, signing, and `CaptureChecks`, which needs ScreenCaptureKit.
-- Your local build 23. Its two commits are not on GitHub and were not part of this audit.
 - Anything against the real Muse app: finding the window, reading cards, pressing.
 - The changes in `App.swift` and `MuseMainAX.swift`. Where possible the decision was moved into plain functions that are checked; the code that calls them is only type-checked.
 - Whether real red-line cards use the words that were added. The log does not keep the text of blocked cards, so the word lists are based on ordinary usage.
@@ -146,7 +189,7 @@ The owner ruled on all six on December 24, 2026:
 
 **What the user will notice.** With the defaults, more cards wait than on this branch: publishing and posting, and messages to named people. Access requests get asked again instead of a standing grant. The notification in feature 2 therefore becomes more useful. Recognising names may also block harmless cards such as "read message Anna wrote"; those need their own checks.
 
-**Order.** First combine build 23 with this branch and review it. Then add the options as a separate change, using the category names from the planned settings. That plan is not in this repository, so the names above are placeholders.
+**Order.** Build 23 is combined with this branch and reviewed, see above. Next, add the options as a separate change, using the category names from the planned settings. That plan is not in this repository, so the names above are placeholders.
 
 ## Five features to consider next
 
