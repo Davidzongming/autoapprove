@@ -532,12 +532,12 @@ struct MuseCardsChecks {
                       ["Allow Yo to view the calendar and task Anna?"], ["允许Yo查看账单还款500元？"], ["允许Yo查看账单缴纳水费？"], ["允许Yo查看账单代扣500元？"], ["允许Yo查看房源联系房东？"],
                       ["允许Yo查看日程通知王芳？"], ["允许Yo查看微信私聊王芳？"], ["允许Yo查看线上日志杀进程？"], ["允许Yo查看日志扩容集群？"], ["允许Yo查看订单申请退款？"], ["允许Yo查看菜单点外卖？"],
                       [readQuestion, "charges.capture"], [readQuestion, "invoices.finalize"], [readQuestion, "sms.dispatch"], [readQuestion, "trades.sell"], [readQuestion, "instances.start"],
-                      [readQuestion, "/v1/pods/evict"], [readQuestion, "RSVP"], [readQuestion, "Approve"], [readQuestion, "body=hi"], [readQuestion, "Action: Approve"],
+                      [readQuestion, "/v1/pods/evict"], [readQuestion, "RSVP"], [readQuestion, "Approve"], [readQuestion, "body=hi"], [readQuestion, "to:bob@example.com amount=500"], [readQuestion, "Search: lease. Then phone Anna"], ["Allow Yo to read the invoice and email accounts?"], ["允许Yo查看账单还花呗？"], ["允许Yo查看账单支出500元？"], ["允许Yo查看订单退货？"], ["允许Yo搜索酒店订房？"], ["允许Yo查看群聊@王芳？"], [readQuestion, "Action: Approve"],
                       ["Allow Yo to look up Anna and", "contact", "her"], ["Allow Yo to look up Anna and", "phone", "her"], ["Allow Yo to search", "Gmail", "and", "RSVP"], ["允许Yo查看文件并", "Anna"], ["允许Yo查看文件并ping Anna？"], ["允许Yo查看文件后Slack王芳？"]] {
             check(Eligible.block(texts, question: texts[0]) != nil || !RuntimeApprovalPolicy.permits(texts), "Not a plain read: \(texts)")
         }
         for texts in [[readQuestion, "Host: api.notion.com"], [readQuestion, "Page size", "10"], [readQuestion, "conversations.history"], [readQuestion, "GET /gmail/v1/users/me/messages"],
-                      [readQuestion, "from:anna newer_than:7d"], [readQuestion, "Host", "gmail.googleapis.com"], ["允许Yo查看退款政策？"], ["允许Yo查看联系人和提醒？"]] {
+                      [readQuestion, "from:anna newer_than:7d"], [readQuestion, "to:me is:unread"], [readQuestion, "Search: lease, rent"], [readQuestion, "Host", "gmail.googleapis.com"], ["允许Yo查看退款政策？"], ["允许Yo查看联系人和提醒？"]] {
             check(Eligible.block(texts, question: texts[0]) == nil, "A plain read with its details: \(texts) \(Eligible.block(texts, question: texts[0]) ?? "")")
         }
         // Trigger: a link with many parameters made one pattern try every way to split it.
@@ -563,7 +563,7 @@ struct MuseCardsChecks {
         }
         for text in ["查看付费内容", "Find the refund policy", "Search for a refund from Amazon", "Read the tip of the day", "View the live site", "Search live events", "查看私信", "查看通知",
                      "查看通知设置", "联系人列表", "离线上传", "Find the charge on my card", "Read the withdrawal rules", "Deploy the app to staging", "部署到测试环境", "查看部署记录", "查看上线时间", "Read the deploy logs", "View the wire format", "Transfer window news", "支持充电桩查询",
-                     "Read the notes to tell which is newest", "允许Yo查看通知客户的邮件？", "允许Yo列出部署？", "允许Yo查看付费计划？", "允许Yo查看项目上线进度？", "Allow Yo to view rollback history?", "允许Yo查看群聊、私信和频道？", "Allow Yo to view reactions to message 123?", "Allow Yo to convert image to text?", "Allow Yo to subscribe to mail events?", "Email Group", "Message Recipients", "Tell me the result", "Notify me when it is done", "查看转发量统计".replacingOccurrences(of: "转发", with: "阅读")] {
+                     "Read the notes to tell which is newest", "Search cancelled subscriptions", "查看取消的订阅", "查看订阅列表", "Cancel the meeting", "Write to Notion", "Add a $500 row to the sheet", "Move the file to Drive", "Delete the file", "End the meeting", "允许Yo查看通知客户的邮件？", "允许Yo列出部署？", "允许Yo查看付费计划？", "允许Yo查看项目上线进度？", "Allow Yo to view rollback history?", "允许Yo查看群聊、私信和频道？", "Allow Yo to view reactions to message 123?", "Allow Yo to convert image to text?", "Allow Yo to subscribe to mail events?", "Email Group", "Message Recipients", "Tell me the result", "Notify me when it is done", "查看转发量统计".replacingOccurrences(of: "转发", with: "阅读")] {
             check(RuntimeApprovalPolicy.permits([text]), "This changes and sends nothing: \(text)")
         }
         // Names of fields, connectors and API methods are not recipients.
@@ -1476,7 +1476,7 @@ struct MuseCardsChecks {
                 return (result, result.unknown.first)
             }
             for (question, description, term) in [(readQuestion, "Call Anna", "Call Anna"), ("允许Yo扩容集群？", nil, "允许Yo扩容集群"), ("Allow Yo to frobnicate the list?", nil, "Allow Yo to frobnicate the list"),
-                                                  ("Allow Yo to view logs and restart the server?", nil, "Allow Yo to view logs and restart the server"),
+                                                  ("Allow Yo to view logs and restart the app?", nil, "Allow Yo to view logs and restart the app"),
                                                   ("Allow Yo to create a draft in Gmail?", "Create a draft. Phone Anna.", "Phone Anna"),
                                                   ("Allow Yo to create a draft and phone Anna?", nil, "Allow Yo to create a draft and phone Anna")] as [(String, String?, String)] {
                 let (result, card) = unknown(question, description)
@@ -1489,11 +1489,29 @@ struct MuseCardsChecks {
                                             ("允许Yo在Gmail中访问邮件？", nil), ("允许Yo操作你的电脑？", nil)] as [(String, String?)] {
                 check(unknown(question, description).0.unknown.isEmpty, "Wording a rule knows is not recorded: \(question) \(unknown(question, description).1?.unknown ?? [])")
             }
+            // A known word must not hide the rest of the sentence or the card.
+            for (question, description, term) in [("Allow Yo to create a calendar event and invite Anna?", nil, "invite Anna"), ("Allow Yo to create an invoice and issue it to Acme?", nil, "issue it"),
+                                                  ("Allow Yo to update the ticket and escalate it to Bob?", nil, "escalate"), ("Allow Yo to create a draft and fire it off?", nil, "fire it off"),
+                                                  ("允许Yo修改预订并补差价？", nil, "补差价"), ("允许Yo添加王芳到群聊并打招呼？", nil, "打招呼"), (readQuestion, "deployments.create", "deployments.create"),
+                                                  (readQuestion, "Delete the old drafts", "Delete the old drafts"), ("Allow Yo to use your computer to answer Anna?", nil, "answer Anna"),
+                                                  ("Allow Yo to use your computer?", "Click Confirm in the bank app", "Click Confirm"), ("允许Yo操作你的电脑？", "在微信里回王芳说好的", "回王芳"),
+                                                  ("Allow Yo to use Chrome to book the flight?", nil, "book the flight")] as [(String, String?, String)] {
+                let found = unknown(question, description).1
+                check(found?.unknown.contains { $0.contains(term) } == true, "A known word does not hide the rest: \(question) \(description ?? "") \(found?.unknown ?? [])")
+            }
+            // Rows, times and typed values are no actions.
+            func rows(_ texts: [String]) -> [String] { Eligible.unknownWording([readQuestion] + texts, question: readQuestion) }
+            check(rows(["To", "bob@example.com", "Search", "lease renewal", "Message ID", "18f", "Time zone", "Europe/Berlin time", "Calendar ID", "风险", "刚刚", "2 minutes ago", "just now", "等待批准", "Title", "Lunch with Bob",
+                        "Location", "Cafe near the park", "正文", "明天见"]).isEmpty, "Rows of the details are not recorded: \(rows(["Search", "lease renewal", "Message ID", "18f", "Time zone", "Europe/Berlin time", "Calendar ID", "风险", "刚刚", "2 minutes ago", "just now", "等待批准", "Title", "Lunch with Bob", "Location", "Cafe near the park", "正文", "明天见"]))")
+            check(rows(["Action", "Call Anna"]) == ["Call Anna"] && rows(["操作", "呼叫王芳"]) == ["呼叫王芳"], "but the action row is")
+            check(unknown("允许Yo创建和编辑文件？").0.unknown.isEmpty && unknown("Allow Yo to create and edit files?").0.unknown.isEmpty && unknown("Allow Yo to add events and reminders?").0.unknown.isEmpty,
+                  "Two ordinary writes are known wording")
             for (question, description) in [("Allow Yo to send email in Gmail?", "Call Anna"), ("Share the file", "Call Anna")] {
                 check(unknown(question, description).0.unknown.isEmpty, "A card that is not pressed is not recorded: \(question)")
             }
             let copies = twoCopies(sidebar: true, inlineExtra: "Call Anna")
             check(copies.unknown.count == 1 && copies.unknown[0].unknown == ["Call Anna"], "Two copies of one request are one record")
+            check(twoCopies(inlineExtra: "Phone Anna", sidebarExtra: "Phone Bob").unknown.map(\.unknown) == [["Phone Bob"], ["Phone Anna"]], "Two requests with the same question stay two records")
             check(twoCopies(inlineExtra: "Call Anna", sidebarExtra: "Send the draft").unknown.isEmpty, "A red line on one copy leaves nothing to record")
 
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("unknown-cards-\(UUID().uuidString)")
@@ -1508,19 +1526,41 @@ struct MuseCardsChecks {
             check(store.record(card, app: "0.7.2(24)", time: Date()) == .known, "The same card is saved once, not in every scan")
             check(lines().count == 1 && lines()[0].texts == card.texts && lines()[0].unknown == card.unknown && lines()[0].app == "0.7.2(24)", "Line breaks and invisible characters survive")
             check((try? FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int) == 0o600, "Only the user can read the file")
-            card.texts[1] = "line one\nline 7 / two"
-            check(store.record(card, app: "", time: Date()) == .known, "A different number is not new wording")
-            card.texts[1] = "Something else"
+            card.texts[1] = "2 minutes ago"
+            card.unknown[0] = "呼叫 \"7\""
+            check(store.record(card, app: "", time: Date()) == .known, "Other numbers or known text are not new wording")
+            card.unknown[0] = "Something else"
             check(store.record(card, app: "", time: Date()) == .saved && lines().count == 2, "Different wording is")
             check(UnknownCardStore(url: file).record(card, app: "", time: Date()) == .known, "After a restart it is still known")
             try? FileManager.default.removeItem(at: file)
             check(store.record(card, app: "", time: Date()) == .saved && lines().count == 1, "After the user deletes the file it is saved again")
             let small = UnknownCardStore(url: file, limit: 10)
-            card.texts[1] = "And another"
+            card.unknown[0] = "And another"
             check(small.record(card, app: "", time: Date()) == .full && small.record(card, app: "", time: Date()) == .known && lines().count == 1, "A full file is reported once and left as it is")
+            try? FileManager.default.removeItem(at: file)
+            check(small.record(card, app: "", time: Date()) == .saved, "and used again once there is room")
+            // A file damaged by hand or by a full disk, readable by others.
+            var damaged = try! Data(contentsOf: file)
+            damaged.append(contentsOf: [0xFF, 0x0A]); damaged.append(Data("{\"cut".utf8))
+            try! damaged.write(to: file)
+            try! FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+            let reopened = UnknownCardStore(url: file)
+            check(reopened.record(card, app: "", time: Date()) == .known, "A damaged line does not hide the others")
+            card.unknown[0] = "After the damage"
+            check(reopened.record(card, app: "", time: Date()) == .saved, "A new card is saved behind it")
+            check(String(decoding: try! Data(contentsOf: file), as: UTF8.self).split(separator: "\n").last.map { $0.contains("After the damage") && $0.hasPrefix("{\"app") } == true, "on a line of its own")
+            check((try? FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int) == 0o600, "and the file is private again")
+            let link = folder.appendingPathComponent("link.jsonl")
+            try! FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+            if case .failed = UnknownCardStore(url: link).record(card, app: "", time: Date()) {} else { check(false, "Only a regular file is read or written") }
             let blocked = UnknownCardStore(url: file.appendingPathComponent("no/folder"))
             if case .failed = blocked.record(card, app: "", time: Date()) {} else { check(false, "A failed write is reported") }
-            check(blocked.record(card, app: "", time: Date()) == .known, "once, not in every scan")
+            check(blocked.record(card, app: "", time: Date()) == .known && blocked.record(card, app: "", time: Date() + 120) == .known, "once, not in every scan")
+            let repaired = folder.appendingPathComponent("later"), later = UnknownCardStore(url: repaired.appendingPathComponent("cards.jsonl"))
+            try! Data().write(to: repaired)
+            if case .failed = later.record(card, app: "", time: Date()) {} else { check(false, "A file in place of the folder is a failure") }
+            try! FileManager.default.removeItem(at: repaired)
+            check(later.record(card, app: "", time: Date() + 120) == .saved, "A repaired folder is used after a minute")
         }
 
         print("PASS: \(count) Muse main-view card, redline, Always Allow, audit, dropdown, recovery and action-evidence checks")

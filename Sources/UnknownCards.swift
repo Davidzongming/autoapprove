@@ -24,9 +24,9 @@ struct UnknownCard: Codable, Equatable {
         if hasAllow { mayPress = "allow" }
     }
 
-    /// Cards that differ only in numbers and invisible characters have the same wording.
+    /// Cards that differ only in numbers, invisible characters or wording the rules know are the same.
     var wording: Set<String> {
-        Set(texts.map { RuntimeApprovalPolicy.searchable([$0]).replacingMatches("[0-9]+", with: "0") })
+        Set((["=" + connector, "?" + question] + unknown).map { RuntimeApprovalPolicy.searchable([$0]).replacingMatches("[0-9]+", with: "0") })
     }
 }
 
@@ -48,8 +48,9 @@ final class UnknownCardStore: @unchecked Sendable {
     private let limit: Int
     private let lock = NSLock()
     private var known: Set<Set<String>>?
-    // Not written, but reported once already.
-    private var skipped: Set<Set<String>> = []
+    // Not written, and reported once.
+    private var reported: Set<Set<String>> = []
+    private var lastFailure: Date?
 
     init(url: URL, limit: Int = 5_000_000) {
         self.url = url
@@ -58,31 +59,58 @@ final class UnknownCardStore: @unchecked Sendable {
 
     func record(_ card: UnknownCard, app: String, time: Date) -> Outcome {
         lock.lock(); defer { lock.unlock() }
+        // A folder that cannot be written is tried again after a minute, not in every scan.
+        if let lastFailure, abs(time.timeIntervalSince(lastFailure)) < 60 { return .known }
         let wording = card.wording
-        guard !skipped.contains(wording) else { return .known }
-        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? nil
-        // The user may delete the file at any time.
-        if known == nil || size == nil { known = size == nil ? [] : load() }
-        guard known?.contains(wording) != true else { return .known }
-        guard size ?? 0 < limit else { skipped.insert(wording); return .full }
-        var card = card
-        card.time = time
-        card.app = app
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        func once(_ outcome: Outcome) -> Outcome { reported.insert(wording).inserted ? outcome : .known }
         do {
-            try RuntimeLog(url: url).append(String(decoding: encoder.encode(card), as: UTF8.self))
+            // Does not follow a link.
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+            if let attributes, attributes[.type] as? FileAttributeType != .typeRegular { throw NotAFile() }
+            let size = attributes?[.size] as? Int
+            // The user may delete the file at any time.
+            if size == nil { known = [] }
+            if known?.contains(wording) == true { return .known }
+            guard size ?? 0 < limit else { return once(.full) }
+            var cut = false
+            if known == nil || size != nil {
+                if known == nil { known = try load() }
+                if known?.contains(wording) == true { return .known }
+                cut = try endsInsideALine()
+                if attributes?[.posixPermissions] as? Int != 0o600 {
+                    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+                }
+            }
+            var card = card
+            card.time = time
+            card.app = app
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            try RuntimeLog(url: url).append((cut ? "\n" : "") + String(decoding: encoder.encode(card), as: UTF8.self))
             known?.insert(wording)
+            reported.remove(wording)
+            lastFailure = nil
             return .saved
         } catch {
-            skipped.insert(wording)
-            return .failed(error.localizedDescription)
+            lastFailure = time
+            return once(.failed(error.localizedDescription))
         }
     }
 
-    private func load() -> Set<Set<String>> {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
-        return Set(text.split(separator: "\n").compactMap { try? Self.decoder.decode(UnknownCard.self, from: Data($0.utf8)).wording })
+    private struct NotAFile: LocalizedError { var errorDescription: String? { "不是普通文件" } }
+
+    /// A line that cannot be read, for example one cut off by a full disk, does not hide the others.
+    private func load() throws -> Set<Set<String>> {
+        Set(try Data(contentsOf: url).split(separator: 0x0A).compactMap { try? Self.decoder.decode(UnknownCard.self, from: Data($0)).wording })
+    }
+
+    private func endsInsideALine() throws -> Bool {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let end = try handle.seekToEnd()
+        guard end > 0 else { return false }
+        try handle.seek(toOffset: end - 1)
+        return try handle.read(upToCount: 1) != Data([0x0A])
     }
 }

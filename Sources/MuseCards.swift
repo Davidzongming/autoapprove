@@ -205,13 +205,17 @@ enum MuseApprovalPolicy {
                 + Array(body.prefix(1)) + descriptions + Array(body.dropFirst()))
                 .map { $0.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : String($0) }.joined() }
                 .joined(separator: " ")
-            let strange = MuseAlwaysEligibility.unknownWording(allText)
+            let strange = MuseAlwaysEligibility.unknownWording(allText, question: question)
             if !strange.isEmpty {
-                let at = result.unknown.firstIndex { $0.requestKey == requestKey } ?? result.unknown.endIndex
-                if at == result.unknown.endIndex {
-                    result.unknown.append(UnknownCard(connector: connector ?? "", question: question, unknown: [], texts: [], mayPress: "nothing", requestKey: requestKey))
+                // The second copy of a request may hide some of the text; other text is another request.
+                if let at = result.unknown.firstIndex(where: {
+                    $0.requestKey == requestKey && (Set($0.unknown).isSubset(of: strange) || Set(strange).isSubset(of: $0.unknown))
+                }) {
+                    result.unknown[at].add(unknown: strange, texts: allText, hasAllow: !allow.isEmpty)
+                } else {
+                    result.unknown.append(UnknownCard(connector: connector ?? "", question: question, unknown: strange, texts: allText,
+                                                      mayPress: allow.isEmpty ? "nothing" : "allow", requestKey: requestKey))
                 }
-                result.unknown[at].add(unknown: strange, texts: allText, hasAllow: !allow.isEmpty)
             }
             result.cards.append(MuseCard(container: request, allow: allow.first, always: always.first,
                                          opener: openers.count == 1 ? openers[0] : nil,
@@ -586,7 +590,7 @@ enum MuseAlwaysEligibility {
         + "|email(?=\\s+(?:and|or)\\b))\\b"
     private static let dates = "(?:today|yesterday|tomorrow|last|this|next|january|february|march|april|may|june|july|august|september|october|november|december"
         + "|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b"
-    private static let which = "(?:(?:the|a|an|my|your|our|their|its|all|any|other|related|recent|latest|newest|upcoming|unread|new|today's|google|gmail|calendar|email|stock)\\s+)"
+    private static let which = "(?:(?:the|a|an|my|your|our|their|its|all|any|other|related|recent|latest|newest|upcoming|unread|new|today's|google|gmail|calendar|email(?=\\s+(?:threads|attachments|messages|drafts|labels|addresses)\\b)|stock)\\s+)"
     private static let joints = "(?i:\\b(?:and|then|or|plus|while|before|after|by|so|via|also)\\b)|[,;&+()\\[\\]–—|]|\\s[-/]\\s|:\\s"
     private static let apps = "(?:Gmail|Outlook|Slack|Notion|Dropbox|Drive|GitHub|Google\\s+(?:Calendar|Drive|Docs|Sheets|Slides)|Calendar)(?=\\s*(?:$|,|(?:and|or|for|from|in)\\b))"
     private static let toLeads = "(?i:access|related|similar|reactions?|connected|linked|due|respect|regard)"
@@ -598,7 +602,7 @@ enum MuseAlwaysEligibility {
     private static let chineseVerbJoints = "并|然后|随后|接着|之后|以后|后(?!台|续|面|端)|再|同时|顺便|以便|(?<!未|原|本|近|以|往)来(?!自|源|往|信)|(?<!过)去(?!年)|[，,；;：（()）—]|:(?=\\s|\\p{Han})"
     private static let chineseNounJoints = "和|与(?!会)|(?<!涉|普)及(?!时)|、"
     // Rows of the details: names, plain values, search operators, and API methods that read.
-    private static let row = "^(?:[0-9][0-9.,:-]*|(?!(?i:body|amount|text|message|recipient)[:=])[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+(?:\\s+[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+)*"
+    private static let row = "^(?:[0-9][0-9.,:-]*|(?!.*\\b(?i:body|amount|text|message|recipient|to(?!:me\\b))[:=])[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+(?:\\s+[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+)*"
         + "|(?i:max(?:imum)?)\\s+\\w+|(?i:page size|host|method|path|policy|action|search|query|connector|account|limit|details|scope|type|service|name|subject|label|labels|date|folder|calendar)"
         + "|(?i:gmail|outlook|slack|notion|google|google drive|google calendar|drive|dropbox|github|primary|inbox|me|true|false|none)"
         + "|(?i:GET)\\s+/\\S*|(?i:https?://)\\S+|/?[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*[./](?:list|get|search|history|read|query|fetch|find|info|com|org|net|ai|io)(?:[A-Z][A-Za-z]*)?"
@@ -609,7 +613,7 @@ enum MuseAlwaysEligibility {
     private static let origin = "^此任务来自(?:旁聊|侧聊)(?:“[^”]*”)?$|^(?i:this task comes from a side chat)(?:\\s*[“\"][^”\"]*[”\"])?$"
     private static let extraWords = ["restart", "reboot", "terminate", "kill", "stop", "deploy", "upgrade", "downgrade", "wire", "ping", "notify", "whatsapp", "venmo", "zelle", "destroy", "purge",
                                      "erase", "wipe", "drop", "reset", "rotate", "shut", "quit", "unsub", "nuke", "rollback", "call", "scale", "phone", "approve", "rsvp"]
-    private static let extraChinese = "重启|停止|终止|部署(?!日志|状态|记录|文档|历史)|升级|回滚(?!日志|记录|历史)|订票|买入|卖出|开通|销毁|留言给|打电话|呼叫|搞定|还款(?!记录|提醒|日|计划|通知|邮件|明细)|缴纳|代扣|(?<!可)联系(?!人|方式|信息)|私聊(?!记录|列表)|杀(?!毒)|[扩缩]容|申请|外卖(?!订单|记录|平台)|(?:通知|提醒)(?=[他她它\\p{Han}])(?!邮件|设置|中心|列表|记录|事项|历史|内容|消息|和|与|及|的|里|中|时间)|[把给替向](?!我|你|您)"
+    private static let extraChinese = "重启|停止|终止|部署(?!日志|状态|记录|文档|历史)|升级|回滚(?!日志|记录|历史)|订票|买入|卖出|开通|销毁|留言给|打电话|呼叫|搞定|还款(?!记录|提醒|日|计划|通知|邮件|明细)|缴纳|代扣|(?<!可)联系(?!人|方式|信息)|私聊(?!记录|列表)|杀(?!毒)|[扩缩]容|申请|还(?:花呗|白条|钱|贷)|支出(?!记录|明细|情况|报告|统计)|退货(?!政策|记录|规则)|订房|[@＠]\\p{Han}|外卖(?!订单|记录|平台)|(?:通知|提醒)(?=[他她它\\p{Han}])(?!邮件|设置|中心|列表|记录|事项|历史|内容|消息|和|与|及|的|里|中|时间)|[把给替向](?!我|你|您)"
     static let longest = 4_000
 
     /// An action in words the write list does not know, or nil.
@@ -627,25 +631,49 @@ enum MuseAlwaysEligibility {
         return sentences(text).compactMap(beyondReading).first
     }
 
-    /// The sentences that no rule can place: not a plain read, no known write word, not Computer
-    /// control. Such a card gets the ordinary Allow, so these are the ones worth reviewing.
-    static func unknownWording(_ texts: [String]) -> [String] {
-        var seen = Set<String>()
-        return texts.filter { !isKnownLabel($0) }.flatMap { text in
-            text.count > longest ? [String(text.prefix(200))] : sentences(text).filter { sentence in
-                extra(sentence) != nil || writes([sentence]) == nil && !isComputerControl([sentence]) && beyondReading(sentence) != nil
+    /// The sentences that no rule can place. A plain read is known, and so is an ordinary write such
+    /// as "create a draft", but not what follows it. On a Computer control card, and under a question
+    /// that only reads, everything else is worth reviewing. For the record only: nothing is decided here.
+    static func unknownWording(_ texts: [String], question: String) -> [String] {
+        let anyTask = isComputerControl(texts), onlyReads = writes([question]) == nil && startsWithRead(plain(question))
+        var seen = Set<String>(), found: [String] = [], value = false
+        for text in texts {
+            // "Title", "Search" and the like: what stands behind them was typed, not asked for.
+            if value { value = false; continue }
+            value = plain(text).firstMatch(typed) != nil
+            if value || isKnownLabel(text) { continue }
+            guard text.count <= longest else { found.append(String(text.prefix(200))); continue }
+            for sentence in sentences(text) where sentence.firstMatch(shown) == nil {
+                let known = isComputerControl([sentence]) ? sentence.firstMatch(computerTask) == nil
+                    : extra(sentence) == nil && (beyondReading(sentence) == nil || writes([sentence]) != nil && !anyTask && !onlyReads && !goesOn(sentence))
+                if !known { found.append(sentence) }
             }
-        }.filter { seen.insert($0).inserted }
+        }
+        return found.filter { seen.insert($0).inserted }
+    }
+
+    private static let typed = "^(?i:to|cc|bcc|search|query|title|subject|location|body|description|notes?|summary|message id|calendar id|event id|file id|thread id|page id|time ?zone|start|end)\\s*[:：]?$"
+        + "|^(?:收件人|抄送|搜索|搜索词|关键词|标题|主题|地点|位置|正文|内容|描述|备注|时区|开始|结束|开始时间|结束时间)[:：]?$"
+    private static let shown = "^(?i:just now|(?:[0-9]+|an?) (?:seconds?|minutes?|mins?|hours?|days?) ago|risk|pending|waiting for approval)$|^(?:风险|刚刚|等待批准|待批准|[0-9]+\\s*(?:秒|分钟|小时|天)前)$"
+    // "use your computer to answer Anna", 用电脑回复
+    private static let computerTask = "(?i:\\b(?:computer|mac|desktop|screen|pc|browser)\\s+(?:to|and|for)\\s+\\S)|(?:电脑|计算机|屏幕|桌面)(?!控制|操作|操控|屏幕)\\p{Han}{2,}"
+    private static let plainWrites = "(?i:create|edit|delete|update|modify|add|remove|move|rename|copy|save|label|archive|mark|organi[sz]e|draft|write)\\b|(?:创建|新建|编辑|删除|更新|修改|添加|移除|移动|重命名|复制|保存|归档|标记|整理|起草)"
+
+    /// "Create a draft and phone Anna", "use Chrome to book the flight": more than one ordinary write.
+    private static func goesOn(_ sentence: String) -> Bool {
+        let line = sentence.replacingMatches(subject, with: "")
+        return line.firstMatch("^(?i:use)\\b.*\\b(?i:to)\\s") != nil
+            || line.firstMatch("(?:" + joints + ")\\s*(?!\\s|$|" + joints + "|(?i:" + reading + "\\b|" + which + "|" + moreThings + "|" + dates + ")|" + plainWrites + "|[0-9]|\\p{Han})\\S") != nil
+            || line.firstMatch("\\p{Han}") != nil && line.firstMatch("(?:" + chineseVerbJoints + "|和)\\s*(?!\\s|$|" + readingChinese + "|" + chineseThings + "|" + plainWrites + ")\\S") != nil
     }
 
     private static func isKnownLabel(_ text: String) -> Bool {
-        MuseApprovalPolicy.requestLabel(text) || text.firstMatch("^\\s*(?i:query|search|搜索词)\\s*[:：]") != nil
-            || ApprovalRules.equals(text, ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + MuseApprovalPolicy.ordinaryAllow + ["更多允许选项"])
+        MuseApprovalPolicy.requestLabel(text) || ApprovalRules.equals(text, ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + MuseApprovalPolicy.ordinaryAllow + ["更多允许选项"])
     }
 
     private static func sentences(_ text: String) -> [String] {
         neutral.reduce(text) { $0.replacingOccurrences(of: $1, with: "\n") }.replacingMatches("[.](?=\\s|$)|[!?。！？…]", with: "\n").components(separatedBy: .newlines)
-            .map(plain).filter { !$0.isEmpty }
+            .map(plain).filter { !$0.isEmpty && $0.firstMatch("^(?i:query|search|搜索词)\\s*[:：]") == nil }
     }
 
     private static func beyondReading(_ label: String) -> String? {
