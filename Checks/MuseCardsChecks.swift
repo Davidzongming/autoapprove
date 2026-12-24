@@ -565,7 +565,7 @@ struct MuseCardsChecks {
             }
         }
         for text in ["允许Yo查看邮件列表？", "允许Yo查看日程安排？", "允许Yo读取文件内容？", "允许Yo查看文件夹里的文件？", "允许Yo查看日历中的会议？", "允许Yo查看邮件是否已读？", "允许Yo查看联系人信息？", "允许Yo查看页面标题？",
-                     "Allow Yo to read emails from Anna?", "Allow Yo to view the page titles?", "Allow Yo to find messages containing invoices?", "Allow Yo to view the report for Q3?",
+                     "List job postings", "Allow Yo to list upcoming flights?", "Allow Yo to find and list job postings?", "Allow Yo to read emails from Anna?", "Allow Yo to view the page titles?", "Allow Yo to find messages containing invoices?", "Allow Yo to view the report for Q3?",
                      "Allow Yo to read emails sent last week?", "Allow Yo to list events happening today?", "Yo wants to find emails that mention Paris", "Allow Yo to view files named plan?"] {
             check(!RuntimeApprovalPolicy.permits([text]) || gmailCard(question: text, description: nil).0.cards.first.map { $0.alwaysBlock == nil } != false, "The object goes on: \(text) \(gmailCard(question: text, description: nil).0.cards.first?.alwaysBlock ?? "")")
         }

@@ -700,7 +700,7 @@ enum MuseAlwaysEligibility {
             ?? found("(?:" + joints + ")\\s*(?!\\s|$|" + joints + "|(?i:" + reading + "\\b(?!\\s+in\\b)|" + which + "|" + moreThings + "|" + dates + ")|(?<=,\\s|,)[0-9]|(?<=before |after )[0-9]|\\p{Han})\\S+")
             ?? found("(?<!\\b" + toLeads + "\\s)(?i:\\bto)\\s+(?!(?i:" + reading + "\\b|" + dates + "|me\\b|you\\b|us\\b)|[0-9])\\S+")
             ?? found("(?i:\\b(?:get(?:s|ting)?|list(?=\\s+(?:my|your|a|an|the)\\b))\\s+(?!" + which + "{0,4}" + things + "(?!.*\\b(?:out|down|off|over|away|back)\\b))\\S+)")
-            ?? found("(?i:\\b" + things + ")\\s+(?!(?i:" + goesOnWith + "|" + things + "|" + dates + "))[a-z][\\p{L}'’-]*")
+            ?? found("(?i:(?<!^)(?<!\\b(?:and|then|or|to|also)\\s)(?<!,\\s)\\b" + things + ")\\s+(?!(?i:" + goesOnWith + "|" + things + "|" + dates + "))[a-z][\\p{L}'’-]*")
             ?? found("(?i:\\bfetch)\\s+\\p{Lu}\\p{L}+\\s+(?i:an?|the)\\b")
         guard english == nil, line.firstMatch("\\p{Han}") != nil else { return english }
         return found("获取(?!\\s*[A-Za-z ]{0,20}[中里上]?的?(?:后台|最近的?|最新的?)?\\s*" + chineseThings + ")\\S{0,6}")
