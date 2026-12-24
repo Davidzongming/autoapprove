@@ -132,8 +132,33 @@ enum RuntimeApprovalPolicy {
                           "production", "付款", "支付", "购买", "发消息", "发送消息", "发送邮件", "生产批准", "生产环境",
                           // Wording Muse itself uses on connector cards and permission pages.
                           "发邮件", "发信息", "发短信", "退订", "send mail", "send an email", "send a message",
-                          "unsubscribe"]
-        return !prohibited.contains { text.contains(ApprovalRules.normalize($0)) } && sendTerm(texts) == nil
+                          "unsubscribe", "取消订阅", "下单", "订购", "转账", "转帐", "汇款", "打款", "缴费", "结账", "买票", "购票",
+                          "生产服务器", "生产数据库", "生产系统", "生产集群", "生产库", "部署到生产"]
+        return !prohibited.contains { text.contains(ApprovalRules.normalize($0)) }
+            && prohibitedWords.isDisjoint(with: words(texts)) && !mentions(purchasePhrases, in: words(texts))
+            && text.range(of: "买了?\(quantity)(张|件|个|份|台|本)", options: .regularExpression) == nil
+            && sendTerm(texts) == nil
+    }
+
+    // Whole English words, so that "display" is not "pay". "order" and "transfer" are
+    // too common on their own ("in order to") and only count with an object.
+    // Past forms such as "paid" describe a record ("search paid invoices"), not a payment.
+    static let prohibitedWords: Set<String> = ["pay", "pays", "paying", "buy", "buys", "buying", "purchasing",
+                                               "unsubscribing", "prod"]
+    static let purchasePhrases: [(verbs: Set<String>, objects: Set<String>)] = [
+        (["place", "places", "placing", "submit", "submits", "submitting"], ["order", "orders", "the order", "an order", "your order", "my order"]),
+        (["transfer", "transfers", "transferring", "wire", "wires", "wiring"], ["money", "funds", "the money", "the funds"]),
+    ]
+
+    /// True when a verb is directly followed by one of its objects.
+    private static func mentions(_ phrases: [(verbs: Set<String>, objects: Set<String>)], in tokens: [String]) -> Bool {
+        tokens.indices.contains { index in
+            let next = tokens.dropFirst(index + 1).prefix(2)
+            guard let first = next.first else { return false }
+            return phrases.contains {
+                $0.verbs.contains(tokens[index]) && ($0.objects.contains(first) || $0.objects.contains(next.joined(separator: " ")))
+            }
+        }
     }
 
     // Sending is a red line whatever is being sent and however the card words it
@@ -145,12 +170,30 @@ enum RuntimeApprovalPolicy {
     // Whole English words, with their regular inflections.
     static let sendWords = ["send", "sent", "resend", "resent", "reply", "replies", "replied", "forward", "respond"]
 
+    // "email", "message" and "text" are usually nouns. They count as verbs only in front of
+    // a recipient ("email the landlord"), not in "read the email from the landlord".
+    static let messageVerbs: [(verbs: Set<String>, objects: Set<String>)] = [
+        (["email", "emailing", "message", "messaging", "mail", "mailing", "text", "texting"],
+         ["the", "him", "her", "them", "us", "me", "everyone"]),
+    ]
+
+    // 发 followed by a quantity, an object or a recipient: 发一封邮件, 发个短信, 发到群里, 发我.
+    private static let quantity = "(一|两|二|三|四|五|六|七|八|九|十|几|这|那|某|每|[0-9])*"
+    private static let sendPattern = "(发|寄)(了|过)?\(quantity)(封|条|个|份|则|张|篇|些)|回(了|过)?\(quantity)(封|条)"
+        + "|发(到|往|至|回|我|你|您|他|她|文件|图片|照片|附件|通知|邀请|私信|微信)|回(邮件|消息|短信)"
+    // Compounds whose last character is 发 or 回 but which send nothing (开发, 触发, 返回).
+    // 公开发 means "send publicly", so its 开发 is not such a compound.
+    private static let compounds = "(?<!公)开发|研发|触发|引发|激发|启发|爆发|突发|批发|颁发|沙发|返回|撤回|找回|取回|收回|退回|召回|驳回"
+
     /// The send wording found on the card, or nil when there is none.
     static func sendTerm(_ texts: [String]) -> String? {
         let text = searchable(texts)
         if let term = sendTerms.first(where: { text.contains(ApprovalRules.normalize($0)) }) { return term }
+        let plain = text.replacingOccurrences(of: compounds, with: "·", options: .regularExpression)
+        if let match = plain.range(of: sendPattern, options: .regularExpression) { return String(plain[match]) }
         let forms = Set(sendWords.flatMap(inflections))
-        return words(texts).first { forms.contains($0) }
+        let tokens = words(texts)
+        return tokens.first { forms.contains($0) } ?? (mentions(messageVerbs, in: tokens) ? "email/message" : nil)
     }
 
     /// Lowercased ASCII words; camelCase and dotted API names are split.

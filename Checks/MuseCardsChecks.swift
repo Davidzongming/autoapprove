@@ -374,6 +374,21 @@ struct MuseCardsChecks {
                                 ("send mail to the landlord", false), ("users.messages.list Summarize emails in:inbox", true)] {
             check(RuntimeApprovalPolicy.permits([text]) == allowed, "Red line \(allowed ? "permits" : "blocks"): \(text)")
         }
+        // Ordinary wording for sending, unsubscribing, paying and production, beyond fixed phrases.
+        for text in ["给房东发一封邮件", "发一条消息给房东", "发个短信给妈妈", "发封邮件确认", "发了3封邮件", "把文件发到群里", "把结果发我",
+                     "发文件给房东", "公开发一条动态", "让开发发一封邮件", "寄一封信", "回一封邮件", "回邮件给房东",
+                     "取消订阅 3 封新闻邮件", "Unsubscribing from 3 newsletters", "Email the landlord", "message them about the lease",
+                     "Pay the electricity bill", "paying rent", "buy two tickets", "Purchasing a ticket", "Place the order", "place an order",
+                     "transfer money to Bob", "下单", "转账 500 元", "汇款", "缴费", "结账", "买两张票",
+                     "部署到生产服务器", "修改生产数据库", "deploy to prod"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "Red line blocks ordinary wording: \(text)")
+            let (variant, _) = gmailCard(question: "允许Yo在Gmail中处理邮件？", description: text)
+            check(variant.cards.isEmpty && variant.redline == 1, "The whole card is red-lined: \(text)")
+        }
+        for text in ["开发一个应用", "研发三个项目", "触发一个事件", "返回一条记录", "找回邮件", "撤回消息", "查看发票", "发现一个问题", "发起人",
+                     "提高生产力", "sort in order to compare", "Read the email from the landlord", "Read the text message"] {
+            check(RuntimeApprovalPolicy.permits([text]), "Not send, payment or production wording: \(text)")
+        }
         // Sidebar Computer control card, as captured live at 13:42:31.
         nodes = []
         let liveWindow = add(nil, "AXWindow", "Muse")
