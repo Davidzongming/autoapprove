@@ -11,7 +11,12 @@ load_signing_identity
 MODULE_CACHE="$BUILD_DIR/ModuleCache-$(printf '%s' "$TASK_ROOT" | shasum -a 256 | cut -c1-12)"
 mkdir -p "$MODULE_CACHE" "$TASK_ROOT/dist"
 stage="$(mktemp -d "$BUILD_DIR/package.XXXXXX")"
-trap 'rm -rf "$stage"' EXIT
+# If the build stops between the two moves at the end, the published app goes back first.
+cleanup() {
+    if [[ -e "$stage/Previous.app" && ! -e "$APP_DIR" ]]; then mv "$stage/Previous.app" "$APP_DIR" || return; fi
+    rm -rf "$stage"
+}
+trap cleanup EXIT
 staged_app="$stage/AutoApprove.app"
 mkdir -p "$staged_app/Contents/MacOS" "$staged_app/Contents/Resources"
 SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
@@ -34,9 +39,6 @@ ditto -c -k --keepParent "$staged_app" "$stage/AutoApprove.zip"
 
 # Leave the published app alone until its replacement has signed and verified successfully.
 if [[ -e "$APP_DIR" ]]; then mv "$APP_DIR" "$stage/Previous.app"; fi
-if ! mv "$staged_app" "$APP_DIR"; then
-    if [[ -e "$stage/Previous.app" ]]; then mv "$stage/Previous.app" "$APP_DIR"; fi
-    exit 1
-fi
+mv "$staged_app" "$APP_DIR"
 mv -f "$stage/AutoApprove.zip" "$ZIP_PATH"
 echo "Built: $APP_DIR"
