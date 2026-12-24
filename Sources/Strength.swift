@@ -48,6 +48,8 @@ struct StrengthSettings: Hashable, Sendable {
     private var relaxed: Set<StrengthCategory> = []
     /// Never press Always allow, whatever the card says. A standing grant can only be taken back in Muse.
     var neverAlways = false
+    /// The user's own words and connector limits. Saved beside the strengths, see `SettingsSnapshot`.
+    var own = OwnRules()
 
     subscript(_ category: StrengthCategory) -> Strength {
         get { relaxed.contains(category) ? .relaxed : .strict }
@@ -58,7 +60,7 @@ struct StrengthSettings: Hashable, Sendable {
 
     var summary: String {
         (relaxed.isEmpty ? "全部严格" : "宽松：" + relaxedCategories.map(\.shortTitle).joined(separator: "、"))
-            + (neverAlways ? "；始终允许已关闭" : "")
+            + (neverAlways ? "；始终允许已关闭" : "") + (own.summary.isEmpty ? "" : "；" + own.summary)
     }
 }
 

@@ -10,8 +10,24 @@ struct CardRuling {
         let term: String
         /// Text that cannot be read reliably; relaxing the category does not help.
         var unreadable = false
+        /// A limit the user set for the connector named in `term`.
+        var limit: OwnRules.Limit?
+        /// One of the user's own words.
+        var ownWord = false
+
+        /// A real action, or something the user put on the same footing.
+        var isRedLine: Bool { category == nil && limit == nil }
+
+        /// Short, and without any text of the card: for a notification.
+        var reason: String {
+            if ownWord { return "命中你的红线词" }
+            if let limit { return "你的设置：这个连接器\(limit.title)" }
+            return category?.title ?? "可能是发送、付款、退订或生产变更"
+        }
 
         var note: String {
+            if ownWord { return "你的红线词 · 命中“\(term)” · 任何强度都不点" }
+            if let limit { return "你的设置 · \(term)：\(limit.title)" }
             if unreadable { return "文字无法可靠识别（混用字母，或不是英文和简体中文） · “\(term)” · 任何强度都不点" }
             guard let category else { return "红线 · 命中“\(term)” · 任何强度都不点" }
             let effect = switch (category, strength) {
@@ -33,7 +49,7 @@ struct CardRuling {
 
     /// Why Always allow is ruled out by a category, whatever the read-only check says.
     var alwaysBlock: String? {
-        limits.first { $0.category != .access || $0.strength == .strict }.map { "\($0.category?.title ?? "")（\($0.strength.title)）" }
+        limits.first { $0.category != .access || $0.strength == .strict }.map { $0.limit != nil ? $0.note : "\($0.category?.title ?? "")（\($0.strength.title)）" }
     }
 
     static func judge(_ texts: [String], question: String, connector: String?, strengths: StrengthSettings) -> CardRuling {
@@ -43,6 +59,11 @@ struct CardRuling {
         }
         // Far longer than any card Muse shows, and too long to be sure that every pattern ran to the end.
         guard texts.reduce(0, { $0 + $1.count }) <= 20_000 else { return stopped(nil, "文字过长") }
+        // The user's own rules only ever add a reason not to press.
+        let limit = strengths.own.limit(for: connector)
+        if let word = strengths.own.word(in: texts) { return CardRuling(stop: Finding(category: nil, strength: .strict, term: word, ownWord: true)) }
+        if limit == .never { return CardRuling(stop: Finding(category: nil, strength: .strict, term: connector ?? "", limit: limit)) }
+        if let limit { ruling.limits.append(Finding(category: nil, strength: .strict, term: connector ?? "", limit: limit)) }
         func clearlyReads() -> Bool { ReadingRules.onlyReads(texts, question: question, connector: connector) }
 
         if let red = RuntimeApprovalPolicy.redTerm(texts) {
@@ -86,6 +107,30 @@ struct CardRuling {
         if RuntimeApprovalPolicy.searchable(texts).contains("访问") { return "访问" }
         let forms = RuntimeApprovalPolicy.inflections("access").union(["accesses"])
         return RuntimeApprovalPolicy.words(texts).first(where: forms.contains)
+    }
+}
+
+extension OwnRules {
+    /// The first of the user's words on the card, or nil. English matches whole words and their
+    /// regular endings ("call" also finds "calls" and "calling"), everything else any part of the text.
+    func word(in texts: [String]) -> String? {
+        guard !words.isEmpty else { return nil }
+        let shown = texts.filter { text in !ApprovalRules.equals(text, MuseApprovalPolicy.ordinaryAllow + ApprovalRules.alwaysLabels + ApprovalRules.denyLabels) }
+        let read = (shown + RuntimeApprovalPolicy.unbroken(shown)).flatMap { [Self.visible($0), Self.visible(Script.folded($0))] }
+        let dense = read.map(Self.plain)
+        return words.first { word in
+            let wanted = Self.visible(word)
+            guard wanted.allSatisfy(\.isASCII) else { return dense.contains { $0.contains(Self.plain(wanted)) } }
+            let parts = wanted.split(separator: " ").map(String.init)
+            var pattern = parts.dropLast().map { NSRegularExpression.escapedPattern(for: $0) }
+            if let last = parts.last {
+                let forms = last.allSatisfy(\.isLetter) ? RuntimeApprovalPolicy.inflections(last.lowercased()).sorted() : [last]
+                pattern.append("(?:" + forms.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|") + ")")
+            }
+            // The words come from the user, so they are not kept in the pattern cache of the rules.
+            guard let expression = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9])" + pattern.joined(separator: "\\s+") + "(?![A-Za-z0-9])", options: .caseInsensitive) else { return true }
+            return read.contains { expression.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil }
+        }
     }
 }
 

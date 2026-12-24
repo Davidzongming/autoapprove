@@ -4,7 +4,10 @@ import Foundation
 /// and that no combination ever lets a real send, payment, unsubscribe or production change pass.
 @main
 struct StrengthChecks {
-    enum Pressed: Equatable { case nothing, allow, always }
+    enum Pressed: Int, Comparable {
+        case nothing, allow, always
+        static func < (a: Pressed, b: Pressed) -> Bool { a.rawValue < b.rawValue }
+    }
 
     static var count = 0
     static func check(_ allowed: @autoclosure () -> Bool, _ description: String) {
@@ -198,6 +201,30 @@ struct StrengthChecks {
             && pressed([["View payment history"]], settings([.reading])) == .allow, "Relaxed cards need no second tick")
         check(pressed([["Share the document", "Call Anna"]], settings([.publishing])) == .nothing, "Unfamiliar text beside a relaxed category still waits")
         check(pressed([["Share the document and frobnicate it"]], settings([.publishing])) == .nothing && pressed([["分享文件并搞定它"]], settings([.publishing])) == .nothing, "also in the same sentence")
+
+        // The user's own words and connector limits only ever take presses away.
+        var own = OwnRules()
+        own.setWords("房东\ncall\nroot access\nC++\n🚀 launch")
+        own.setLimit(.never, for: "Slack")
+        own.setLimit(.ordinaryOnly, for: "Drive")
+        for strengths in combinations {
+            var mine = strengths
+            mine.own = own
+            for text in ["查找房东的邮件", "Yo wants to find calls from May", "List calling cards", "Read about ROOT\u{A0}Access", "Read about ro\u{200B}ot access", "Read about root\naccess", "View the C++ guide", "查看房\u{2060}东", "Ｃａｌｌ", "🚀 launch"] {
+                check(pressed(read, text, strengths: mine) == .nothing, "Own word: \(text.debugDescription) with \(strengths.summary)")
+            }
+            for text in [read, readEnglish, "Read about recall and callous", "Read about the C guide", "Share the file"] {
+                check(pressed(text, strengths: mine) == pressed(text, strengths: strengths), "Not one of the words: \(text)")
+                check(pressed([[text]], label: "Slack的批准请求", mine) == .nothing, "Never for this connector: \(text)")
+                check(pressed([[text]], label: "Drive的批准请求", mine) == min(pressed([[text]], label: "Drive的批准请求", strengths), .allow), "At most the ordinary Allow for this connector: \(text)")
+            }
+            check(pressed("Pay the bill", strengths: mine) == .nothing, "Own rules free nothing")
+        }
+        var ownOnly = StrengthSettings()
+        ownOnly.own = own
+        let mineWord = inspect([[read, "查找房东的邮件"]], strengths: ownOnly), never = inspect([[read]], label: "Slack的批准请求", strengths: ownOnly)
+        check(mineWord.realActions == 1 && mineWord.waiting[0].reason == "命中你的红线词" && mineWord.rulings[0].note.contains("你的红线词"), "An own word counts as a red line and is explained")
+        check(never.realActions == 0 && never.waiting[0].reason.contains("从不点") && never.rulings[0].note.contains("Slack"), "A limited connector is explained and does not stop scrolling to others")
 
         // The switch turns Always allow off and changes nothing else.
         for text in [read, readEnglish, "允许Yo在Gmail中访问邮件？", "Allow access to mail.google.com?", "Share the file", "Call Anna", "Pay the bill", "View payment history"] {

@@ -34,6 +34,7 @@ struct ScanReport {
         // Requests on screen; nil when the list could not be read in full.
         let requests: CardPresence?
         let waiting: [WaitingCard]
+        var connectors: Set<String> = []
     }
 
     var outcome: Outcome
@@ -80,6 +81,8 @@ struct ScanLoop {
     private var lastScrollNotes: [String] = []
     private var lastRedlineCount = 0
     private(set) var clickCount = 0
+    /// Connectors seen since the app started, for the settings menu.
+    private(set) var connectors: Set<String> = []
 
     // MARK: Run
 
@@ -134,6 +137,7 @@ struct ScanLoop {
             lastNotes = report.notes
         }
         effects += audit(report.evidence, date: date)
+        connectors.formUnion(report.evidence?.connectors ?? [])
         if let evidence = report.evidence, let requests = evidence.requests {
             let message = waitingNotice.observe(evidence.waiting, now: now)
             effects.append(.waiting(count: waitingNotice.count))

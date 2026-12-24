@@ -273,6 +273,11 @@ struct FuzzChecks {
         let usual = pressed(inspect(copies, never))
         never.neverAlways = true
         tally.check("With Always allow turned off it becomes the ordinary Allow, and nothing else changes", pressed(inspect(copies, never)) == (usual == .always ? .allow : usual), "\(copies)")
+        var mine = combinations[r.upTo(all)]
+        let without = pressed(inspect(copies, mine))
+        mine.own.setWords((0..<r.upTo(3)).map { _ in r.chance(50) ? Words.garbage(&r) : r.one(["Anna", "报告", "draft", "a", "("]) }.joined(separator: "\n"))
+        if r.chance(50) { mine.own.setLimit(r.one(OwnRules.Limit.allCases), for: r.one(["Gmail", "Slack"])) }
+        tally.check("Own rules never lead to more pressing", pressed(inspect(copies, mine)) <= without, "\(mine.own) \(copies)")
         let swapped = pressed(inspect(copies.reversed(), combinations[0]))
         tally.check("The order of two cards does not matter", swapped == presses[0], "\(copies)")
     }
@@ -474,7 +479,7 @@ struct FuzzChecks {
             if r.chance(15) { let key = r.one(["A", "B", "C", "D"]); if shown.remove(key) == nil { shown.insert(key) }; history.append("\(now) \(shown.sorted())") }
             for (key, time) in seen where !shown.contains(key) && now - time >= WaitingNotice.forgetAfter { seen[key] = nil; since[key] = nil; told.remove(key) }
             for key in shown { seen[key] = now; since[key] = since[key] ?? now }
-            let message = notice.observe(shown.sorted().map { WaitingCard(requestKey: $0, connector: "App\($0)", category: r.one([nil, .publishing, .unfamiliar])) }, now: now)
+            let message = notice.observe(shown.sorted().map { WaitingCard(requestKey: $0, connector: "App\($0)", reason: r.one(["", "a", "b"])) }, now: now)
             tally.check("The menu bar counts the waiting cards", notice.count == seen.count, history.suffix(8).joined(separator: "; "))
             let due = shown.filter { !told.contains($0) && now - since[$0, default: now] >= WaitingNotice.settle }
             let free = last.map { now - $0 >= WaitingNotice.interval } != false
@@ -616,6 +621,9 @@ struct FuzzChecks {
             case 2: new.detectOnly.toggle()
             case 3: new.buttonText = Words.garbage(&r)
             case 4: new.contextText = Words.garbage(&r)
+            case 4 where r.chance(30):
+                new.strengths.own.setWords((0..<r.upTo(3)).map { _ in Words.garbage(&r) }.joined(separator: "\n"))
+                new.strengths.own.setLimit(r.one([nil, .never, .ordinaryOnly]), for: r.one(["Gmail", "Slack"]))
             case 5 where r.chance(20): new.strengths.neverAlways.toggle()
             default: let category = r.one(StrengthCategory.allCases); new.strengths[category] = r.one(Strength.allCases)
             }
@@ -658,6 +666,8 @@ struct FuzzChecks {
                 for category in StrengthCategory.allCases where damaged.settings.strengths[category] == .relaxed {
                     tally.check("Damage never relaxes a category", current.strengths[category] == .relaxed, String(decoding: data, as: UTF8.self))
                 }
+                tally.check("Damage never turns Always allow back on", damaged.settings.strengths.neverAlways || !current.strengths.neverAlways, String(decoding: data, as: UTF8.self))
+                tally.check("Damage never loses own words silently", current.strengths.own.words.isEmpty || !damaged.settings.strengths.own.words.isEmpty, String(decoding: data, as: UTF8.self))
                 tally.check("Damage never starts automatic pressing", damaged.restorableMode != .automatic || state.restorableMode == .automatic, String(decoding: data, as: UTF8.self))
             }
         }

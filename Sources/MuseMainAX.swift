@@ -10,6 +10,7 @@ struct MuseScanEvidence {
     var requests: CardPresence? = nil
     var windowRoot: AXUIElement? = nil
     var waiting: [WaitingCard] = []
+    var connectors: Set<String> = []
 }
 
 enum MuseWindowResolution<Surface> {
@@ -85,7 +86,7 @@ enum MuseMainAX {
             redlineCount: review.redline,
             complete: review.incomplete == 0 && (!review.pending || !review.cards.isEmpty || review.redline > 0),
             requests: review.requestsReadable ? CardPresence(window: surface.identity, cards: review.requestKeys) : nil,
-            windowRoot: surface.window, waiting: review.waiting)
+            windowRoot: surface.window, waiting: review.waiting, connectors: review.connectors)
         let recovery = capture.recovered ? "主聊 AX 窗口已由备用来源重新核验：\(capture.detail)" : nil
         var buttonIssues: [String] = []
         // Why a category or the red line holds a card back, or what a relaxed one lets through.
@@ -780,7 +781,7 @@ extension ScanReport {
         self.init(outcome: outcome, emptyWindows: result.emptyWindows,
                   evidence: result.museEvidence.map {
                       Evidence(window: $0.window, presentFingerprints: $0.presentFingerprints, redlineCount: $0.redlineCount, complete: $0.complete,
-                               requests: $0.requests, waiting: $0.waiting)
+                               requests: $0.requests, waiting: $0.waiting, connectors: $0.connectors)
                   }, discovery: result.museDiscovery, notes: result.museNotes,
                   offWindow: result.museOffWindow.map { OffWindow(request: $0.request, fingerprint: $0.fingerprint, promptID: $0.promptID, unique: $0.unique) })
     }

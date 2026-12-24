@@ -83,7 +83,7 @@ struct ScanLoopChecks {
 
         // Waiting cards: count, one notification, and nothing is pressed.
         run = Run()
-        let pay = WaitingCard(requestKey: "P", connector: "Gmail", category: nil)
+        let pay = WaitingCard(requestKey: "P", connector: "Gmail", reason: "红线")
         effects = run.see(report([], waiting: [pay], notes: ["红线"]))
         check(effects.contains(.waiting(count: 1)) && logs(effects).contains("主聊批准：红线") && !presses(effects), "A waiting card is counted and explained")
         check(!run.see(report([], waiting: [pay], notes: ["红线"])).contains { if case .log = $0 { true } else { false } }, "The same scan again logs nothing")

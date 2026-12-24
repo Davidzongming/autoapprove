@@ -24,7 +24,29 @@ extension SettingsSnapshot {
         buttonText = try values.decode(String.self, forKey: .buttonText)
         contextText = try values.decode(String.self, forKey: .contextText)
         strengths = (try? values.decode(StrengthSettings.self, forKey: .strengths)) ?? StrengthSettings()
+        // Unlike the strengths there is no safe value to fall back to: without the user's words more
+        // would be pressed. So a damaged entry makes the file unreadable, and the app starts paused.
+        if values.contains(.ownRules) { strengths.own = try values.decode(OwnRules.self, forKey: .ownRules) }
+        // This version always writes both entries. One without the other is a damaged name, not an old file.
+        let isNew = (try? values.nestedContainer(keyedBy: StrengthCategory.self, forKey: .strengths))?.contains(.unfamiliar) == true
+        if isNew, !values.contains(.ownRules) {
+            throw DecodingError.keyNotFound(CodingKeys.ownRules, .init(codingPath: values.codingPath, debugDescription: "Own rules are missing"))
+        }
+        if values.contains(.ownRules), !values.contains(.strengths) { strengths.neverAlways = true }
     }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encodeIfPresent(target, forKey: .target)
+        try values.encode(recognitionMode, forKey: .recognitionMode)
+        try values.encode(detectOnly, forKey: .detectOnly)
+        try values.encode(buttonText, forKey: .buttonText)
+        try values.encode(contextText, forKey: .contextText)
+        try values.encode(strengths, forKey: .strengths)
+        try values.encode(strengths.own, forKey: .ownRules)
+    }
+
+    private enum CodingKeys: String, CodingKey { case target, recognitionMode, detectOnly, buttonText, contextText, strengths, ownRules }
 }
 
 struct SettingsChangeMonitor {
@@ -63,6 +85,13 @@ struct SettingsChangeMonitor {
         }
         if old.strengths.neverAlways != current.strengths.neverAlways {
             changes.append(("始终允许", current.strengths.neverAlways ? "从不点" : "只读请求可点"))
+        }
+        if old.strengths.own.words != current.strengths.own.words {
+            changes.append(("自定义红线词", "\(current.strengths.own.words.count) 个"))
+        }
+        if old.strengths.own.limits != current.strengths.own.limits {
+            let limits = current.strengths.own.limits.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value.title)" }
+            changes.append(("连接器限制", limits.isEmpty ? "无" : Self.logText(limits.joined(separator: "，"))))
         }
         for change in changes {
             if let index = pendingChanges.firstIndex(where: { $0.control == change.control }) {

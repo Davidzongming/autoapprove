@@ -203,8 +203,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         never.state = strengths.neverAlways ? .on : .off
         menu.addItem(never)
         menu.addItem(.separator())
+        let words = NSMenuItem(title: "自定义红线词（\(strengths.own.words.count) 个）…", action: #selector(editOwnWords), keyEquivalent: "")
+        words.target = self
+        menu.addItem(words)
+        let connectors = NSMenuItem(title: "按连接器限制", action: nil, keyEquivalent: "")
+        connectors.submenu = connectorMenu()
+        menu.addItem(connectors)
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "真正的发送、付款、退订和生产变更始终不点，没有选项可以放行", action: nil, keyEquivalent: ""))
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: strengthButton.bounds.maxY + 4), in: strengthButton)
+    }
+
+    /// One submenu per connector: the usual ones, those seen since the start, and those with a limit.
+    private func connectorMenu() -> NSMenu {
+        let menu = NSMenu()
+        var names: [String] = []
+        for name in strengths.own.limits.keys.sorted() + loop.connectors.sorted() + ["Gmail", "Google Calendar", "Google Drive", "Slack", "Notion", "GitHub", "Computer control"]
+        where !names.contains(where: { OwnRules.plain($0) == OwnRules.plain(name) }) { names.append(name) }
+        for name in names {
+            let choices = NSMenu()
+            let current = strengths.own.limit(for: name)
+            for limit in [nil] + OwnRules.Limit.allCases.map(Optional.some) {
+                let item = NSMenuItem(title: limit?.title ?? "按其他规则（默认）", action: #selector(chooseLimit), keyEquivalent: "")
+                item.target = self
+                item.representedObject = [name, limit?.rawValue ?? ""]
+                item.state = current == limit ? .on : .off
+                choices.addItem(item)
+            }
+            let entry = NSMenuItem(title: current.map { "\(name)：\($0.title)" } ?? name, action: nil, keyEquivalent: "")
+            entry.submenu = choices
+            menu.addItem(entry)
+        }
+        return menu
+    }
+
+    @objc private func chooseLimit(_ sender: NSMenuItem) {
+        guard let choice = sender.representedObject as? [String], choice.count == 2 else { return }
+        strengths.own.setLimit(OwnRules.Limit(rawValue: choice[1]), for: choice[0])
+        updateStrengthButton()
+        settingsChanged()
+    }
+
+    @objc private func editOwnWords() {
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 160))
+        text.isEditable = true
+        text.isRichText = false
+        text.font = .systemFont(ofSize: 13)
+        text.string = strengths.own.words.joined(separator: "\n")
+        let scroll = NSScrollView(frame: text.frame)
+        scroll.hasVerticalScroller = true
+        scroll.documentView = text
+        let alert = NSAlert()
+        alert.messageText = "自定义红线词"
+        alert.informativeText = "每行一个词或短语。卡片上出现其中任何一个，就不点。只会让 AutoApprove 点得更少，不能放行任何内容。英文按整词匹配（call 也匹配 calls、calling），中文按包含匹配。"
+        alert.accessoryView = scroll
+        alert.addButton(withTitle: "保存")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let refused = strengths.own.setWords(text.string)
+        if !refused.isEmpty { appendLog("有 \(refused.count) 行自定义红线词未保存：每行最多 \(OwnRules.maxLength) 个字符，最多 \(OwnRules.maxWords) 行") }
+        updateStrengthButton()
+        settingsChanged()
     }
 
     @objc private func toggleNeverAlways() {

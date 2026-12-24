@@ -8,6 +8,6 @@ cd "$(dirname "$0")"
 if [[ ! -f "$FILE" ]]; then echo "No saved cards yet: $FILE"; exit 0; fi
 mkdir -p .build/replay
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path .build/replay \
-    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift \
+    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/OwnRules.swift Sources/StrengthRules.swift Sources/MuseCards.swift \
     Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Checks/ReplayCards.swift -o .build/replay/replay-cards
 .build/replay/replay-cards "$FILE"

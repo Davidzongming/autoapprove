@@ -4,10 +4,10 @@ import Foundation
 struct WaitingCard: Equatable {
     let requestKey: String
     let connector: String
-    /// The category that holds it back; nil for a real send, payment, unsubscribe or production change.
-    let category: StrengthCategory?
-
-    var reason: String { category?.title ?? "可能是发送、付款、退订或生产变更" }
+    /// Why it waits, without any text of the card.
+    let reason: String
+    /// A real send, payment, unsubscribe or production change, or one of the user's own words.
+    var isRedLine = false
 }
 
 /// Counts the cards that wait for the user and says when to notify. A notification can appear on a

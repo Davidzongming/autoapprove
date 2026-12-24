@@ -1560,8 +1560,8 @@ struct MuseCardsChecks {
                 return MuseApprovalPolicy.inspect(tree, webArea: 1, strengths: strict).waiting
             }
             check(waiting([readQuestion]).isEmpty, "A card that gets pressed does not wait")
-            check(waiting([readQuestion, "Pay the bill"]).map(\.category) == [nil] && waiting([readQuestion, "Call Anna"]).map(\.category) == [.unfamiliar]
-                && waiting(["Share the file"]).map(\.category) == [.publishing] && waiting(["Share the file"]).map(\.connector) == ["Gmail"], "The reason and the connector are known")
+            check(waiting([readQuestion, "Pay the bill"]).map(\.isRedLine) == [true] && waiting([readQuestion, "Call Anna"]).map(\.reason) == ["措辞未识别"]
+                && waiting(["Share the file"]).map(\.reason) == ["发布与张贴"] && waiting(["Share the file"]).map(\.connector) == ["Gmail"], "The reason and the connector are known")
             let pay = waiting([readQuestion, "Pay Bob $20 for the secret gift"])[0], call = waiting(["Allow Yo to call Anna?"], label: "Slack的批准请求")[0]
             var notice = WaitingNotice()
             check(notice.observe([pay], now: 0) == nil && notice.count == 1 && WaitingNotice.badge(notice.count) == " 1", "A card counts at once and is announced a little later")
@@ -1581,9 +1581,9 @@ struct MuseCardsChecks {
             var gone = WaitingNotice()
             _ = gone.observe([pay], now: 0)
             check(gone.observe([], now: 12) == nil && gone.observe([], now: 100) == nil, "A card answered in time is never announced")
-            let many = (0..<5).map { WaitingCard(requestKey: "\($0)", connector: "App\($0)", category: .access) }
+            let many = (0..<5).map { WaitingCard(requestKey: "\($0)", connector: "App\($0)", reason: "访问请求") }
             check(WaitingNotice.message(many).title == "5 个请求在等你" && WaitingNotice.message(many).body.components(separatedBy: "\n").count == 4, "Several cards share one short notification")
-            check(WaitingNotice.message([WaitingCard(requestKey: "", connector: "a\nb", category: nil)]).title == "a b 的请求在等你", "A name cannot break the line")
+            check(WaitingNotice.message([WaitingCard(requestKey: "", connector: "a\nb", reason: "")]).title == "a b 的请求在等你", "A name cannot break the line")
         }
         // Found by FuzzChecks: the Unicode line separator broke one log entry into two lines.
         check(!gmailCard(question: readQuestion, description: "a\u{2028}b\u{85}c").0.cards[0].summary.contains { $0.isNewline }, "A card summary is one line")

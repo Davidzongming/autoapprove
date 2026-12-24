@@ -79,6 +79,8 @@ enum MuseApprovalPolicy {
         var unknown: [UnknownCard] = []
         // Requests left to the user, one entry per request.
         var waiting: [WaitingCard] = []
+        // The names Muse gives the connectors on screen.
+        var connectors: Set<String> = []
         // Every request on screen, including red-lined and incomplete ones.
         var requestKeys: Set<String> = []
         // False while a request, or the review pane, is shown without readable content.
@@ -156,6 +158,7 @@ enum MuseApprovalPolicy {
             result.requestKeys.insert(requestKey)
             if ApprovalRules.normalize(question).isEmpty { result.requestsReadable = false }
             let connector = connectorName(nodes[request].labels)
+            if let connector { result.connectors.insert(connector) }
             let verdict = Verdicts.shared.verdict(allText, question: question, connector: connector, strengths: strengths)
             let ruling = verdict.ruling
             for finding in [ruling.stop].compactMap({ $0 }) + ruling.limits where !result.rulings.contains(finding) { result.rulings.append(finding) }
@@ -177,13 +180,13 @@ enum MuseApprovalPolicy {
             }
             guard ruling.stop == nil else {
                 if ruling.stop?.category != .unfamiliar { decidedKeys.insert(requestKey) }
-                if ruling.stop?.category == nil { result.realActions += 1 }
+                if ruling.stop?.isRedLine == true { result.realActions += 1 }
                 result.redline += 1
                 redKeys.insert(requestKey)
                 // Copies of one request can be held back for different reasons; a real action comes first.
-                let entry = WaitingCard(requestKey: requestKey, connector: connector ?? "", category: ruling.stop?.category)
+                let entry = WaitingCard(requestKey: requestKey, connector: connector ?? "", reason: ruling.stop?.reason ?? "", isRedLine: ruling.stop?.isRedLine == true)
                 if let at = result.waiting.firstIndex(where: { $0.requestKey == requestKey }) {
-                    if entry.category == nil { result.waiting[at] = entry }
+                    if entry.isRedLine { result.waiting[at] = entry }
                 } else { result.waiting.append(entry) }
                 continue
             }

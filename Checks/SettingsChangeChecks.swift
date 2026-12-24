@@ -123,7 +123,7 @@ struct SettingsChangeChecks {
         check(StrengthSettings().summary == "全部严格" && relaxed.strengths.summary == "宽松：发布", "The window says which categories are relaxed")
         // The switch for Always allow: on in files from before it existed, off when in doubt.
         for (stored, off) in [(nil, false), ("{}", false), ("{\"alwaysAllow\":\"readOnly\"}", false), ("{\"alwaysAllow\":\"never\"}", true), ("{\"alwaysAllow\":true}", true), ("{\"alwaysAllow\":null}", true),
-                              ("{\"alwaysAllow\":\"ReadOnly\"}", true), ("{\"unfamiliar\":\"strict\",\"alwaysA?low\":\"never\"}", true), ("{\"access\":\"relaxed\"}", false)] as [(String?, Bool)] {
+                              ("{\"alwaysAllow\":\"ReadOnly\"}", true), ("{\"access\":\"relaxed\"}", false)] as [(String?, Bool)] {
             check(decoded(stored)?.strengths.neverAlways == off, "Always allow after loading \(stored ?? "an old file")")
         }
         var never = original
@@ -131,6 +131,33 @@ struct SettingsChangeChecks {
         var neverMonitor = SettingsChangeMonitor(original)
         check(neverMonitor.record(never, recognitionTitle: { "\($0)" }, now: 0)?.contains("始终允许 → 从不点") == true, "Turning it off stops the run and is logged")
         check((try? JSONDecoder().decode(SettingsSnapshot.self, from: JSONEncoder().encode(never))) == never && never.strengths.summary == "全部严格；始终允许已关闭", "It survives saving, and the window says so")
+        // The user's own rules.
+        var own = OwnRules()
+        check(own.setWords("  房东 \n\nroot   access\nROOT ACCESS\n---\n" + String(repeating: "x", count: 81)) == [String(repeating: "x", count: 81)] && own.words == ["房东", "root access"], "One entry per line, tidied")
+        check(own.setWords((0..<300).map { "word\($0)" }.joined(separator: "\n")).count == 100 && own.words.count == 200, "There is a limit, and what is refused is reported")
+        own.setWords("房东")
+        own.setLimit(.never, for: "Slack"); own.setLimit(.ordinaryOnly, for: "Gmail"); own.setLimit(nil, for: "slack")
+        check(own.limit(for: "gmail") == .ordinaryOnly && own.limit(for: "\u{2068}Gmail\u{2069}") == .ordinaryOnly && own.limit(for: "Slack") == nil && own.limit(for: nil) == nil, "Connectors are found however they are written")
+        var mine = original
+        mine.strengths.own = own
+        var ownMonitor = SettingsChangeMonitor(original)
+        let ownLog = ownMonitor.record(mine, recognitionTitle: { "\($0)" }, now: 0)
+        check(ownLog?.contains("自定义红线词 → 1 个") == true && ownLog?.contains("Gmail 只点普通允许") == true && ownLog?.contains("房东") == false, "A change is logged without the words")
+        check((try? JSONDecoder().decode(SettingsSnapshot.self, from: JSONEncoder().encode(mine))) == mine, "They survive saving")
+        func withOwn(_ value: String) -> SettingsSnapshot? {
+            try? JSONDecoder().decode(SettingsSnapshot.self, from: Data("{\"recognitionMode\":1,\"detectOnly\":false,\"buttonText\":\"A\",\"contextText\":\"B\",\"ownRules\":\(value)}".utf8))
+        }
+        check(withOwn("{\"words\":[\"a\"],\"limits\":{\"Gmail\":\"never\"}}")?.strengths.own.limit(for: "Gmail") == .never, "A good file loads")
+        // A damaged name of an entry must not make a new file look like an old one.
+        func named(_ strengths: String, _ own: String, _ always: String = "alwaysAllow") -> SettingsSnapshot? {
+            try? JSONDecoder().decode(SettingsSnapshot.self, from: Data("{\"recognitionMode\":1,\"detectOnly\":false,\"buttonText\":\"A\",\"contextText\":\"B\",\"\(strengths)\":{\"unfamiliar\":\"strict\",\"\(always)\":\"never\"},\"\(own)\":{\"words\":[\"a\"],\"limits\":{}}}".utf8))
+        }
+        check(named("strengths", "ownRules")?.strengths.neverAlways == true && named("strengths", "ownRules")?.strengths.own.words == ["a"], "A whole file")
+        check(named("strengths", "ownR?les") == nil, "Own rules are never lost silently")
+        check(named("stren?ths", "ownRules")?.strengths.neverAlways == true && named("strengths", "ownRules", "alw?ysAllow")?.strengths.neverAlways == true, "Always allow does not come back on")
+        for damaged in ["null", "7", "[]", "{}", "{\"words\":[1],\"limits\":{}}", "{\"words\":[],\"limits\":{\"Gmail\":\"allow\"}}", "{\"limits\":{}}"] {
+            check(withOwn(damaged) == nil, "Damaged own rules make the file unreadable instead of getting lost: \(damaged)")
+        }
         var separators = SettingsSnapshot(target: nil, recognitionMode: 0, detectOnly: true, buttonText: "", contextText: "")
         var separatorMonitor = SettingsChangeMonitor(separators)
         separators.buttonText = "a\u{2028}b\u{2029}c"
