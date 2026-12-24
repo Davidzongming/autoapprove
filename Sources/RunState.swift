@@ -95,10 +95,21 @@ enum LegacyDataMigration {
 
 /// Marks a pause the app decided on by itself, such as a lost Accessibility
 /// grant, so the menu bar can show it. A pause the user asked for is silent.
-enum PauseNotice {
+struct PauseNotice {
     static let userReason = "已暂停"
     static let title = "已自行暂停"
     static let symbol = "exclamationmark.triangle.fill"
 
     static func isUnattended(reason: String, wasArmed: Bool) -> Bool { wasArmed && reason != userReason }
+
+    /// Why the app paused itself. Sleep, user switching and a second stop do not clear it;
+    /// only starting again or an explicit pause by the user does.
+    private(set) var active: String?
+
+    mutating func stopped(reason: String, wasArmed: Bool) {
+        if reason == Self.userReason { active = nil }
+        else if Self.isUnattended(reason: reason, wasArmed: wasArmed) { active = reason }
+    }
+
+    mutating func started() { active = nil }
 }

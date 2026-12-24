@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private var timer: Timer?
     private var running = false
     private var lifecycle = RunLifecycle()
+    private var pauseNotice = PauseNotice()
     private let stateStore = ClickerStateStore()
     private var scanHealth = ScanHealth()
     private var scanStatus = ScanStatusLog()
@@ -430,6 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         lastMuseDiscovery = nil
         lastMuseNotes = []
         running = true
+        pauseNotice.started()
         startButton.isEnabled = false
         stopButton.isEnabled = true
         setState("\(mode.label)已开启，等待 \(targetName) 的授权提示")
@@ -444,14 +446,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private func stop(reason: String, logWhenPaused: Bool = false, logReason: Bool = true) {
         let wasArmed = lifecycle.requestedMode != .paused
         lifecycle.requestedMode = .paused
+        pauseNotice.stopped(reason: reason, wasArmed: wasArmed)
         endScanning(reason: reason)
-        if PauseNotice.isUnattended(reason: reason, wasArmed: wasArmed) {
-            // The app stopped itself: make that visible in the menu bar until it is started again.
-            statusItem?.button?.image = NSImage(systemSymbolName: PauseNotice.symbol, accessibilityDescription: PauseNotice.title)
-            statusItem?.button?.title = " " + PauseNotice.title
-            statusItem?.button?.toolTip = "AutoApprove · \(reason)"
-        }
-        if persistState(), logReason && (wasArmed || logWhenPaused) { appendLog(reason) }
+        if logReason && (wasArmed || logWhenPaused) { appendLog(reason) }
+        persistState()
     }
 
     private func endScanning(reason: String) {
@@ -465,9 +463,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         scanStatus.reset()
         startButton.isEnabled = !lifecycle.suspended
         stopButton.isEnabled = lifecycle.requestedMode != .paused
-        statusItem?.button?.image = NSImage(systemSymbolName: "hand.tap", accessibilityDescription: "已暂停")
-        statusItem?.button?.title = ""
-        statusItem?.button?.toolTip = "AutoApprove · 已暂停"
+        if let notice = pauseNotice.active {
+            // The app stopped itself: keep that visible in the menu bar until it is started again.
+            statusItem?.button?.image = NSImage(systemSymbolName: PauseNotice.symbol, accessibilityDescription: PauseNotice.title)
+            statusItem?.button?.title = " " + PauseNotice.title
+            statusItem?.button?.toolTip = "AutoApprove · \(notice)"
+        } else {
+            statusItem?.button?.image = NSImage(systemSymbolName: "hand.tap", accessibilityDescription: "已暂停")
+            statusItem?.button?.title = ""
+            statusItem?.button?.toolTip = "AutoApprove · 已暂停"
+        }
         setState(reason)
     }
 
@@ -810,6 +815,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             return true
         } catch {
             let message = "状态保存失败，已暂停：\(error.localizedDescription)"
+            pauseNotice.stopped(reason: message, wasArmed: lifecycle.requestedMode != .paused)
             lifecycle.requestedMode = .paused
             endScanning(reason: message)
             appendLog(message)

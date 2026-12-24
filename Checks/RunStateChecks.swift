@@ -137,6 +137,19 @@ struct RunStateChecks {
         precondition(!PauseNotice.isUnattended(reason: "未自动恢复：辅助功能未授权", wasArmed: false),
                      "Nothing is marked when the app was not armed")
 
-        print("PASS: 30 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
+        // Trigger: Accessibility is revoked while armed, then the Mac sleeps and wakes.
+        var notice = PauseNotice()
+        notice.stopped(reason: "已暂停：辅助功能权限已失效", wasArmed: true)
+        precondition(notice.active == "已暂停：辅助功能权限已失效", "A self-initiated pause is shown with its reason")
+        notice.stopped(reason: "设置已更改", wasArmed: false)
+        precondition(notice.active == "已暂停：辅助功能权限已失效", "A stop while already paused does not hide it")
+        notice.stopped(reason: PauseNotice.userReason, wasArmed: false)
+        precondition(notice.active == nil, "An explicit pause by the user acknowledges it")
+        notice.stopped(reason: "状态保存失败", wasArmed: true)
+        precondition(notice.active != nil, "A pause caused by a failed save is shown too")
+        notice.started()
+        precondition(notice.active == nil, "Starting again clears it")
+
+        print("PASS: 35 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
     }
 }
