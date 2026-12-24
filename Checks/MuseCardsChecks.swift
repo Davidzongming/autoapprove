@@ -223,7 +223,7 @@ struct MuseCardsChecks {
 
         // Fixtures copied from live accessibility dumps taken on 2026-12-13 (device name replaced).
         let isolate = "\u{2068}", pop = "\u{2069}"
-        func gmailCard(question: String, description: String, expandedDetails: Bool = false,
+        func gmailCard(question: String, description: String, expandedDetails: Bool = false, service: String = "Gmail",
                        details: [(String, String)] = [("主机", "gmail"), ("方法", "users.messages.list"),
                                                       ("路径", "/users.messages.list"),
                                                       ("政策", "connector.gmail.users.messages.list"),
@@ -234,7 +234,7 @@ struct MuseCardsChecks {
             let scroll = add(w, "AXScrollArea", expanded: false)
             let page = add(scroll, "AXWebArea", "Hatch", expanded: false)
             let shell = add(page, "AXGroup", expanded: false)
-            let c = add(shell, "AXGroup", "Gmail的批准请求", expanded: false)
+            let c = add(shell, "AXGroup", "\(service)的批准请求", expanded: false)
             add(c, "AXStaticText", question, expanded: false)
             add(c, "AXButton", description + (expandedDetails ? " 隐藏详情" : " 查看详情"), expanded: expandedDetails)
             if expandedDetails {
@@ -410,6 +410,23 @@ struct MuseCardsChecks {
         }
         check(!Eligible.isComputerControl(["允许Yo在Gmail中搜索邮件？", "Search the files listed on the page"]),
               "An ordinary read request is not Computer control")
+        // Always needs a read verb in the question itself. A read verb in the task description, a
+        // side-chat title, a detail label or the connector name says nothing about the permission.
+        for (question, description) in [("允许Yo在Gmail中后台同步？", "Yo 想要查看最新邮件。"),
+                                        ("允许Yo在Gmail中后台同步？", "Yo 想要处理 Gmail。 此任务来自旁聊“查看邮件”。"),
+                                        ("Allow Yo to sync Gmail in the background?", "View details")] {
+            for expandedDetails in [false, true] {
+                let (unknown, _) = gmailCard(question: question, description: description, expandedDetails: expandedDetails)
+                check(unknown.cards.count == 1 && unknown.cards[0].alwaysBlock?.contains("只读") == true
+                    && planned(unknown.cards[0]) != .always, "An unrecognised question is not Always-eligible: \(question) \(description)")
+            }
+        }
+        for (question, eligible) in [("允许Yo在\(isolate)Google Search\(pop)中\(isolate)后台同步\(pop)？", false),
+                                     ("允许Yo在\(isolate)Google Search\(pop)中\(isolate)查看数据\(pop)？", true)] {
+            let (named, _) = gmailCard(question: question, description: "Yo 想要处理数据。", service: "Google Search")
+            check(named.cards.count == 1 && (named.cards[0].alwaysBlock == nil) == eligible,
+                  "A read verb in the connector name does not count: \(question)")
+        }
         // Sidebar Computer control card, as captured live at 13:42:31.
         nodes = []
         let liveWindow = add(nil, "AXWindow", "Muse")

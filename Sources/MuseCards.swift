@@ -68,6 +68,14 @@ enum MuseApprovalPolicy {
         return normalized.hasPrefix("approval request for ") || normalized.hasSuffix("的批准请求")
     }
 
+    /// The connector named by a request label, such as "Gmail" in "Gmail的批准请求".
+    static func connectorName(_ labels: [String]) -> String? {
+        guard let label = labels.first(where: requestLabel)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        let name = label.lowercased().hasPrefix("approval request for ")
+            ? String(label.dropFirst("approval request for ".count)) : String(label.dropLast("的批准请求".count))
+        return name.isEmpty ? nil : name
+    }
+
     static func contains(_ index: Int, under ancestor: Int, in nodes: [MuseCardNode]) -> Bool {
         var parent = nodes[index].parent
         // Parent indices always precede their children. A malformed fixture or
@@ -155,7 +163,8 @@ enum MuseApprovalPolicy {
                 .joined(separator: " ")
             result.cards.append(MuseCard(container: request, allow: allow.first, always: always.first,
                                          opener: openers.count == 1 ? openers[0] : nil,
-                                         alwaysBlock: always.isEmpty ? nil : MuseAlwaysEligibility.block(allText),
+                                         alwaysBlock: always.isEmpty ? nil : MuseAlwaysEligibility.block(
+                                            allText, question: question, connector: connectorName(nodes[request].labels)),
                                          requestKey: requestKey, fingerprint: digest,
                                          summary: String(summary.prefix(240))))
         }
@@ -341,11 +350,16 @@ enum MuseAlwaysEligibility {
     }
 
     /// Returns the reason Always Allow must not be pressed, or nil when it may be.
-    static func block(_ texts: [String], rules: ApprovalRules = ApprovalRules()) -> String? {
+    /// Forbidden wording counts anywhere in `texts`. The read verb must be in `question`,
+    /// which names the permission being granted, and not merely in the name of the connector.
+    static func block(_ texts: [String], question: String? = nil, connector: String? = nil,
+                      rules: ApprovalRules = ApprovalRules()) -> String? {
         if let reason = forbidden(texts, rules: rules) { return reason }
-        let text = requestText(texts)
+        var asked = question.map { [$0] } ?? texts
+        if let connector { asked = asked.map { $0.replacingOccurrences(of: connector, with: " ", options: .caseInsensitive) } }
+        let text = requestText(asked)
         let readOnly = readTerms.contains { text.contains(ApprovalRules.normalize($0)) }
-            || matches(words(texts), words: readWords, stems: readStems) != nil
+            || matches(words(asked), words: readWords, stems: readStems) != nil
         return readOnly ? nil : "无法确认是只读请求"
     }
 
