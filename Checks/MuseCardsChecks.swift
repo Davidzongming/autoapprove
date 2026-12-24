@@ -725,6 +725,46 @@ struct MuseCardsChecks {
                 && !gate.observe("o", promptID: first.cards[0].gateIdentity(in: other), now: 222),
                   "Absence in one window says nothing about another window")
         }
+        // Trigger: Muse drops cards outside the window from its tree. The app scrolls to card B, card A
+        // leaves the tree although it is still pending, and two reads without it look like proof.
+        do {
+            let window = PromptWindowIdentity(pid: 41, accessibilityID: 81)
+            var key = window; key.cardFingerprint = "A"
+            var other = window; other.cardFingerprint = "B"
+            func reads(_ gate: inout DetectionGate, _ cards: Set<String>, _ times: [TimeInterval]) {
+                for now in times { gate.observeEmptyWindows([], cards: CardPresence(window: window, cards: cards), now: now) }
+            }
+            func quarantined() -> DetectionGate {
+                var gate = DetectionGate()
+                gate.clicked(key, method: .accessibility, now: 0)
+                gate.skipCard(key, method: .accessibility, now: 1)
+                return gate
+            }
+            var plain = quarantined()
+            reads(&plain, ["B"], [2, 3])
+            check(!plain.isSkipping(key), "Without a scroll, two reads release a card that is gone")
+            var scrolled = quarantined()
+            scrolled.scrolled(now: 2)
+            reads(&scrolled, ["B"], [3, 4, 5, 300])
+            check(scrolled.isSkipping(key), "After the app scrolled, a card that left the tree keeps its quarantine")
+            scrolled.observeEmptyWindows([window], cards: nil, now: 301); scrolled.observeEmptyWindows([window], cards: nil, now: 302)
+            check(scrolled.isSkipping(key), "Nor does a window without any card release it")
+            var returned = scrolled
+            reads(&returned, ["A", "B"], [303])
+            reads(&returned, ["B"], [304])
+            check(returned.isSkipping(key), "One read is still no proof")
+            reads(&returned, ["B"], [305])
+            check(!returned.isSkipping(key), "Once it was seen again, its absence counts as before")
+            reads(&scrolled, ["B"], [601])
+            check(scrolled.isSkipping(key), "The doubt lasts as long as a quarantine")
+            reads(&scrolled, ["B"], [602, 603])
+            check(!scrolled.isSkipping(key), "and no longer")
+            var later = quarantined()
+            later.scrolled(now: 2)
+            later.clicked(other, method: .accessibility, now: 3); later.succeeded(other)
+            reads(&later, [], [4, 5])
+            check(later.couldPress(other, now: 6) && later.isSkipping(key), "Only cards handled before the scroll are in doubt")
+        }
         check(MuseRequestDedup.groups(["a", "b", "a", "c", "b"]) == [[0, 2], [1, 4], [3]], "Copies group by request key in first-seen order")
         check(MuseRequestDedup.choose([.task(note: nil), .always, .always]) == 1
             && MuseRequestDedup.choose([.none(note: "x"), .task(note: "y"), .task(note: nil)]) == 1

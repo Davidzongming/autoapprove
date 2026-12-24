@@ -436,6 +436,7 @@ struct DetectionGate {
     private var absentCount = 0
     private var axAbsentCount = 0
     private var latched: [PromptWindowIdentity: WindowHold] = [:]
+    private var absenceDoubted: [PromptWindowIdentity: TimeInterval] = [:]
     // Called only for a complete, compliant prompt returned by inspection.
     mutating func observe(_ key: String, promptID: PromptWindowIdentity, contentKey: String? = nil,
                           now: TimeInterval = ProcessInfo.processInfo.systemUptime,
@@ -657,9 +658,21 @@ struct DetectionGate {
         }
     }
 
-    mutating func observeEmptyWindows(_ evidence: [PromptWindowIdentity], cards: CardPresence? = nil) {
+    /// The app itself scrolled Muse. If Muse drops cards outside the window from its tree, a card
+    /// handled before may now be missing without being gone. Until it is seen again, or for as long
+    /// as a quarantine lasts, its absence proves nothing.
+    mutating func scrolled(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        for key in Set(latched.keys).union(reclicks.keys) { absenceDoubted[key] = now + Self.cooldown }
+    }
+
+    mutating func observeEmptyWindows(_ evidence: [PromptWindowIdentity], cards: CardPresence? = nil,
+                                      now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        absenceDoubted = absenceDoubted.filter { key, until in
+            now < until && !(cards.map { $0.window.accessibilityID == key.accessibilityID && key.cardFingerprint.map($0.cards.contains) == true } ?? false)
+        }
         func isGone(_ key: PromptWindowIdentity, _ method: DetectionMethod) -> Bool {
-            hasEmptyEvidence(evidence, for: key, method: method)
+            if absenceDoubted[key] != nil { return false }
+            return hasEmptyEvidence(evidence, for: key, method: method)
                 || (method == .accessibility && cards?.confirmsAbsence(of: key) == true)
         }
         // Retry budgets outlive a timeout release, including the gap before the next input.

@@ -656,6 +656,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     }
 
     private func finishScroll(_ request: String, tag: String, result: MuseScrollResult) {
+        if result.sent { gate.scrolled() }
         if !result.sent && result.mayRetry { scrollPolicy.notSent(request) }
         appendLog("\(tag)：\(result.message)")
     }
