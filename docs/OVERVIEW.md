@@ -8,14 +8,24 @@ AutoApprove is a native macOS menu bar app, written in Swift with AppKit and no 
 
 It is not a code review, pull request or workflow approval tool, whatever the name suggests.
 
-For each card it decides one of four things:
+For each card it decides one of these things:
 
 | Decision | When |
 | --- | --- |
-| Leave it alone (red line) | The card text mentions payment, sending or replying, unsubscribing, or production. A red line on one copy of a request covers its other copies |
+| Leave it alone (red line) | The card text mentions payment, sending or replying (also "message Anna"), unsubscribing, or production. No setting changes this. It works from word lists, so it can miss unusual wording. A red line on one copy of a request covers its other copies |
+| Leave it alone (strict category) | The card publishes, posts or shares something, names a person next to a message, or clearly only reads about payments or production, and that category is strict (the default) |
 | Leave it alone (incomplete) | Buttons are missing, duplicated or unreadable |
-| Press **Always allow** | The card has that button, the question itself asks for something read-only, no copy of the request mentions writing, and it is not a Computer control card |
+| Press **Always allow** | The card has that button, the question starts with a read verb, nothing on any copy mentions writing or goes beyond one plain read ("and" followed by an unknown word counts), it is not a Computer control card, and it does not ask for access unless access requests are relaxed |
 | Press the ordinary **Allow** | Everything else |
+
+**Strengths.** Each of four categories is strict (default) or relaxed. The button 类别强度 in the window shows and changes them; a change stops the run.
+
+| Category | Strict | Relaxed |
+| --- | --- | --- |
+| 发布与张贴: publishing, posting, sharing | Not pressed | Ordinary Allow |
+| 提到某人的消息: a message next to a person's name | Not pressed | Ordinary Allow if every sentence on the card is a plain read. "Message Anna" is sending and stays blocked |
+| 只查看付款或生产信息: payment records, pay stubs, production logs | Not pressed | Ordinary Allow if every sentence on the card is a plain read ("View payment history from last month") |
+| 访问请求: "Allow access to …", 访问 | Ordinary Allow | Always allow if everything else on the card is read-only |
 
 It makes no network calls. The interface and logs are in Chinese; it recognises cards in Chinese and English.
 
@@ -28,11 +38,11 @@ It makes no network calls. The interface and logs are in Chinese; it recognises 
 1. **Preconditions.** The target app still matches the saved path and bundle ID, Accessibility is granted, and no other round is active. A round expires after 30 seconds.
 2. **Find the window.** `MuseMainAX.capture` lists Muse's AX windows, with fallbacks for windows on another Space. It needs exactly one window whose web area is at `https://muse.ai/`. Pages under `/thread/…` are ignored.
 3. **Read the tree.** `walk` copies the AX tree into plain `MuseCardNode` values. Any unreadable node fails the whole read rather than producing a partial one.
-4. **Find cards.** `MuseApprovalPolicy.inspect` finds request groups by label, skips the approvals history, applies the red line, then requires one Deny button and at most one of each Allow type. Each card gets a SHA-256 fingerprint of its text.
+4. **Find cards.** `MuseApprovalPolicy.inspect` finds request groups by label, skips the approvals history, applies the red line and the strengths (`CardRuling.judge`), then requires one Deny button and at most one of each Allow type. Each card gets a SHA-256 fingerprint of its text.
 5. **Plan.** `MuseAlwaysEligibility` and `MuseAlwaysPlanner` choose Always allow, Allow or nothing. `MuseRequestDedup` keeps one copy when Muse shows a request both in the chat and in the sidebar.
 6. **Gate.** `DetectionGate` needs two identical observations in a row, then allows one press plus at most five re-presses per request. A request is identified by its label and question (`requestKey`), not by its full text, so opening its details does not start a new budget.
-7. **Press.** `MuseMainAX.perform` reads everything again, checks the same card, position, owner process and red line, then calls `AXPress`. An Always press must first write an audit line; if that fails, it does not press.
-8. **Scroll, if no card in the window can be pressed now.** When the only thing wrong with a card is that its Allow button lies outside the window, `MuseScrollPolicy` may let the app ask Muse to scroll it into view (`AXScrollToVisible`): once per request, after 30 seconds without input, only if the gate would allow a press, and never in dry run or with a red line on screen. Cards that were already there when scanning or Muse started have an unknown age and are left alone; an old card that Muse loads later can still look new. Later rounds check and press it like any other card.
+7. **Press.** `MuseMainAX.perform` reads everything again, checks the same card, position, owner process, red line and strengths (the ones the plan was made under), then calls `AXPress`. An Always press must first write an audit line; if that fails, it does not press.
+8. **Scroll, if no card in the window can be pressed now.** When the only thing wrong with a card is that its Allow button lies outside the window, `MuseScrollPolicy` may let the app ask Muse to scroll it into view (`AXScrollToVisible`): once per request, after 30 seconds without input, only if the gate would allow a press, and never in dry run or while a card with a red line is waiting. A card held back only by a strict category does not stop it. Cards that were already there when scanning or Muse started have an unknown age and are left alone; an old card that Muse loads later can still look new. Later rounds check and press it like any other card. After a scroll, a card handled before that is missing from the window does not count as gone until it is seen again (at least five seconds after the scroll) or 600 seconds have passed.
 9. **Follow up.** The result is logged, and later rounds check that the card is gone.
 
 What the gate does after an attempt:
@@ -54,6 +64,8 @@ Sleep and fast user switching suspend scanning and resume it afterwards (`RunLif
 | `Sources/App.swift` | App delegate, window, menu bar item, hotkey, scan loop, logging, saved settings |
 | `Sources/MuseMainAX.swift` | All live AX work for Muse: window discovery, tree walk, planning, pressing, dropdown samples, audit file |
 | `Sources/MuseCards.swift` | Pure logic: card recognition, Always eligibility, planning, dedup, audit line format, sample format |
+| `Sources/Strength.swift` | The four categories, their saved strengths, and lenient loading: anything unreadable is strict |
+| `Sources/StrengthRules.swift` | `CardRuling`: red line first, then the categories; the strictest match wins |
 | `Sources/ScanHealth.swift` | Round tracking, deadlines, and `RuntimeApprovalPolicy` (the red line) |
 | `Sources/Rules.swift` | Label matching, `DetectionGate`, `RunPermit` (cancellation), and the older window-wide and OCR planners |
 | `Sources/Detector.swift` | AX read helpers, plus the older AX/OCR detector |
@@ -69,7 +81,7 @@ Sleep and fast user switching suspend scanning and resume it afterwards (`RunLif
 
 | Path | Content |
 | --- | --- |
-| `~/Library/Application Support/AutoApprove/state.json` | Settings, arming mode and login preference. An unreadable file is kept as `state.json.bad` |
+| `~/Library/Application Support/AutoApprove/state.json` | Settings including the strengths, arming mode and login preference. An unreadable file is kept as `state.json.bad` |
 | `~/Library/Application Support/AutoApprove/captures/` | Up to 200 read-only samples of cards with a dropdown |
 | `~/Library/Logs/AutoApprove.log` | Main log |
 | `~/Library/Logs/AutoApprove-always-allow.log` | Audit log for Always allow presses |
@@ -92,7 +104,7 @@ Then grant Accessibility, choose Muse as the target, and leave dry run on until 
 bash check.sh
 ```
 
-This compiles and runs eight check programs, type-checks the app in its release configuration, confirms that the sample-capture code contains no AX action or attribute write, lints `Info.plist`, and verifies the signature of `dist/AutoApprove.app` (it prints `SKIP` if there is none). A failed check stops with a `precondition` message. `bash check.sh /path/to/image.png` also runs the OCR matcher on an image.
+This compiles and runs nine check programs, type-checks the app in its release configuration, confirms that the sample-capture code contains no AX action or attribute write, lints `Info.plist`, and verifies the signature of `dist/AutoApprove.app` (it prints `SKIP` if there is none). A failed check stops with a `precondition` message. `bash check.sh /path/to/image.png` also runs the OCR matcher on an image.
 
 | Program | Covers |
 | --- | --- |
@@ -104,6 +116,7 @@ This compiles and runs eight check programs, type-checks the app in its release 
 | `RunStateChecks` | Saved state, sleep/wake, migration, pause notice |
 | `RecoveryChecks` | Backoff, deadlines, permits, red-line words |
 | `MuseCardsChecks` | Cards, red line, Always eligibility, dedup, audit, dropdown |
+| `StrengthChecks` | The four categories in both strengths, and real actions under all sixteen settings |
 | `BuildScriptCheck.sh` | A failed or interrupted `build.sh` keeps the published app (stand-in tools, runs on any system) |
 
 There is no CI and no Swift package. All programs except `CaptureChecks` use only Foundation-level code. They also run on Linux with Swift 6 if you supply small stand-in modules for `CoreGraphics`, `CryptoKit` and `Darwin`.
