@@ -127,6 +127,23 @@ struct RunStateChecks {
         try! manager.createDirectory(at: stateOnly.appendingPathComponent(LegacyDataMigration.legacyFolder), withIntermediateDirectories: true)
         try! "{}".write(to: stateOnly.appendingPathComponent("MuseClicker/state.json"), atomically: true, encoding: .utf8)
         precondition(LegacyDataMigration.run(support: stateOnly) == ["state.json"], "Missing captures are simply skipped")
+        // Trigger: the disk fills up while captures are copied, after state.json was copied.
+        final class FullDisk: FileManager {
+            override func copyItem(at source: URL, to target: URL) throws {
+                if source.lastPathComponent == "captures" { throw CocoaError(.fileWriteOutOfSpace) }
+                try super.copyItem(at: source, to: target)
+            }
+        }
+        let retried = supportDir()
+        defer { try? manager.removeItem(at: retried) }
+        try! manager.createDirectory(at: retried.appendingPathComponent("MuseClicker/captures"), withIntermediateDirectories: true)
+        try! "{}".write(to: retried.appendingPathComponent("MuseClicker/state.json"), atomically: true, encoding: .utf8)
+        let interrupted = LegacyDataMigration.run(support: retried, manager: FullDisk())
+        precondition(LegacyDataMigration.failed(interrupted), "A failed copy is reported")
+        precondition(try! manager.contentsOfDirectory(atPath: retried.path) == ["MuseClicker"], "A failed copy leaves nothing behind")
+        try! manager.createDirectory(at: retried.appendingPathComponent("AutoApprove.partial/captures"), withIntermediateDirectories: true)
+        let second = LegacyDataMigration.run(support: retried)
+        precondition(second == ["state.json", "captures"] && !LegacyDataMigration.failed(second), "The next launch copies everything")
         precondition(ClickerStateStore().url.path.hasSuffix("Library/Application Support/AutoApprove/state.json"),
                      "Saved state lives under the new name")
 
@@ -174,6 +191,6 @@ struct RunStateChecks {
             precondition(kept == text && !manager.fileExists(atPath: store.url.path), "An unreadable state file is kept aside, the newest one last")
         }
 
-        print("PASS: 44 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
+        print("PASS: 47 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
     }
 }

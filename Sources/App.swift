@@ -61,10 +61,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildWindow()
         buildMenu()
-        let firstLaunch = !stateStore.folderExists
+        let hadFolder = stateStore.folderExists
         let migrated = LegacyDataMigration.run()
-        if !migrated.isEmpty { appendLog("已从旧名称 Muse Clicker 的数据目录复制：\(migrated.joined(separator: "、"))") }
-        loadState(firstLaunch: firstLaunch)
+        let migrationFailed = LegacyDataMigration.failed(migrated)
+        if migrationFailed {
+            appendLog("旧名称 Muse Clicker 的数据未能复制，下次启动会重试（保存新设置后不再重试）：\(migrated.joined(separator: "、"))")
+        } else if !migrated.isEmpty { appendLog("已从旧名称 Muse Clicker 的数据目录复制：\(migrated.joined(separator: "、"))") }
+        loadState(firstLaunch: !hadFolder && !migrationFailed, saveDefaults: !migrationFailed)
         refreshApps()
         updatePermissions()
         registerPauseHotKey()
@@ -830,7 +833,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         }
     }
 
-    private func loadState(firstLaunch: Bool) {
+    private func loadState(firstLaunch: Bool, saveDefaults: Bool) {
         let saved: SavedClickerState?
         do { saved = try stateStore.load() }
         catch {
@@ -871,7 +874,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             selectTarget(URL(fileURLWithPath: path))
         }
         settingsChanges = SettingsChangeMonitor(settingsSnapshot)
-        if saved == nil || saved?.arming != lifecycle.requestedMode { _ = persistState() }
+        if saveDefaults, saved == nil || saved?.arming != lifecycle.requestedMode { _ = persistState() }
     }
 
     @objc private func loginPreferenceChanged() {

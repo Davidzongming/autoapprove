@@ -98,7 +98,7 @@ struct RunLifecycle {
 }
 
 /// One-time copy of saved data written under the former product name
-/// (Muse Clicker). It copies and never moves, deletes or overwrites.
+/// (Muse Clicker). The old data is only read, and data under the new name is never overwritten.
 enum LegacyDataMigration {
     static let legacyFolder = "MuseClicker"
     static let folder = "AutoApprove"
@@ -113,18 +113,27 @@ enum LegacyDataMigration {
         let new = support.appendingPathComponent(folder)
         // Only on first launch: existing data under the new name is never touched.
         guard !manager.fileExists(atPath: new.path), manager.fileExists(atPath: old.path) else { return [] }
+        // The new folder appears only once the copy is complete, so a failed copy is tried again next time.
+        let partial = support.appendingPathComponent(folder + ".partial")
         var copied: [String] = []
         do {
-            try manager.createDirectory(at: new, withIntermediateDirectories: true)
+            if manager.fileExists(atPath: partial.path) { try manager.removeItem(at: partial) }
+            try manager.createDirectory(at: partial, withIntermediateDirectories: true)
             for name in items where manager.fileExists(atPath: old.appendingPathComponent(name).path) {
-                try manager.copyItem(at: old.appendingPathComponent(name), to: new.appendingPathComponent(name))
+                try manager.copyItem(at: old.appendingPathComponent(name), to: partial.appendingPathComponent(name))
                 copied.append(name)
             }
+            try manager.moveItem(at: partial, to: new)
         } catch {
-            copied.append("未完成（\(error.localizedDescription)）")
+            try? manager.removeItem(at: partial)
+            return ["\(failure)（\(error.localizedDescription)）"]
         }
         return copied
     }
+
+    private static let failure = "未完成"
+
+    static func failed(_ copied: [String]) -> Bool { copied.contains { $0.hasPrefix(failure) } }
 }
 
 /// Marks a pause the app decided on by itself, such as a lost Accessibility
