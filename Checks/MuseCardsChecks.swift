@@ -1549,7 +1549,7 @@ struct MuseCardsChecks {
             for number in 0..<200 { check(press("Allow Yo to \(number % 2 == 0 ? "view" : "pay") invoice \(number)?", ordinary) == (number % 2 == 0 ? 1 : 0), "also with many cards") }
         }
         // Look-alike letters, Traditional Chinese and gaps between letters hide nothing from the red line.
-        for text in ["Ѕend the draft", "Sеnd the draft", "рау the bill", "S e n d the draft", "S-e-n-d the draft", "P a y the bill", "ΡΑΥ the bill", "發送草稿給王芳", "支付帳單", "轉發給客戶", "退訂郵件", "取消訂閱", "部署到生產環境"] {
+        for text in ["Ѕend the draft", "Sеnd the draft", "рау the bill", "S e n d the draft", "S  e  n  d  the  draft", "B u y a ticket", "M o v \u{2068}e\u{2069} €9.99 to savings", "P a y I will", "S\u{3000}e\u{3000}n\u{3000}d it", "S-e-n-d the draft", "P a y the bill", "ΡΑΥ the bill", "發送草稿給王芳", "支付帳單", "轉發給客戶", "退訂郵件", "取消訂閱", "部署到生產環境"] {
             check(!RuntimeApprovalPolicy.permits([text]) && !RuntimeApprovalPolicy.permits([readQuestion, text]), "Read as it looks: \(text)")
         }
         for text in ["Options a b c d", "Plan A - B - C", "Seite über Köln", "Read the page for Müller", "查看陳先生的文件", "読む", "Find emails from Анна", "Δt and μm values"] {

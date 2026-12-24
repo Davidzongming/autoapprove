@@ -457,16 +457,19 @@ enum Script {
 
     /// The text as the red line should also read it. Only ever used to find more, never to excuse anything.
     static func folded(_ text: String) -> String {
-        let usual = text.precomposedStringWithCompatibilityMapping
+        let usual = String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.properties.generalCategory != .format })).precomposedStringWithCompatibilityMapping
         // Usually there is nothing to fold, and the caller need not judge the text twice.
         guard usual.contains(where: { lookAlikes[$0] != nil || simplified[$0] != nil }) || usual.firstMatch(spelled) != nil else { return text }
         let letters = String(usual.map { lookAlikes[$0] ?? simplified[$0] ?? $0 })
         // "S e n d", "S-e-n-d": at least three single letters with the same gap.
         guard let gaps = letters.firstMatch(spelled) else { return letters }
         let word = letters[gaps].filter(\.isLetter)
-        return letters.replacingCharacters(in: gaps, with: word) + "\n" + word
+        // "B u y a ticket": the last letter can be a word of its own.
+        let shorter = String(word.dropLast()) + " " + String(word.suffix(1))
+        let readings = [word, shorter].map { letters.replacingCharacters(in: gaps, with: $0) } + [word]
+        return readings.joined(separator: "\n")
     }
-    private static let spelled = "(?<![\\p{L}\\p{N}])[A-Za-z]([ ._*-])(?:[A-Za-z]\\1){1,20}[A-Za-z](?![\\p{L}\\p{N}])"
+    private static let spelled = "(?<![\\p{L}\\p{N}])[A-Za-z](\\s+|[._*-])(?:[A-Za-z]\\1){1,20}[A-Za-z](?![\\p{L}\\p{N}])"
 
     /// A word that mixes Latin letters with look-alikes, or nil. Nobody writes that by accident.
     static func disguised(_ text: String) -> String? {

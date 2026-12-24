@@ -32,6 +32,11 @@ extension SettingsSnapshot {
         if isNew, !values.contains(.ownRules) {
             throw DecodingError.keyNotFound(CodingKeys.ownRules, .init(codingPath: values.codingPath, debugDescription: "Own rules are missing"))
         }
+        // Neither entry, but a name nobody ever wrote: both names are damaged.
+        let names = (try? decoder.container(keyedBy: AnyName.self))?.allKeys.map(\.stringValue) ?? []
+        if !values.contains(.ownRules), !values.contains(.strengths), names.contains(where: { CodingKeys(stringValue: $0) == nil }) {
+            throw DecodingError.keyNotFound(CodingKeys.strengths, .init(codingPath: values.codingPath, debugDescription: "Unknown entries instead of the strengths"))
+        }
         // For the same reason only a clear "readOnly" keeps Always allow in a new file.
         struct Raw: Decodable { let alwaysAllow: String? }
         if values.contains(.ownRules) { strengths.neverAlways = (try? values.decode(Raw.self, forKey: .strengths))?.alwaysAllow != "readOnly" }
@@ -46,6 +51,13 @@ extension SettingsSnapshot {
         try values.encode(contextText, forKey: .contextText)
         try values.encode(strengths, forKey: .strengths)
         try values.encode(strengths.own, forKey: .ownRules)
+    }
+
+    private struct AnyName: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
     }
 
     private enum CodingKeys: String, CodingKey { case target, recognitionMode, detectOnly, buttonText, contextText, strengths, ownRules }

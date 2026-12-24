@@ -154,6 +154,7 @@ struct SettingsChangeChecks {
         }
         check(named("strengths", "ownRules")?.strengths.neverAlways == true && named("strengths", "ownRules")?.strengths.own.words == ["a"], "A whole file")
         check(named("strengths", "ownR?les") == nil, "Own rules are never lost silently")
+        check(named("stren?ths", "ownR?les") == nil, "Two damaged names do not make an old file")
         check(named("stren?ths", "ownRules")?.strengths.neverAlways == true && named("strengths", "ownRules", "alw?ysAllow")?.strengths.neverAlways == true, "Always allow does not come back on")
         for strengths in ["5", "null", "{}", "[]", "{\"access\":\"relaxed\"}", "{\"alwaysAllow\":7}"] {
             let loaded = try? JSONDecoder().decode(SettingsSnapshot.self, from: Data("{\"recognitionMode\":1,\"detectOnly\":false,\"buttonText\":\"A\",\"contextText\":\"B\",\"strengths\":\(strengths),\"ownRules\":{\"words\":[],\"limits\":{}}}".utf8))
