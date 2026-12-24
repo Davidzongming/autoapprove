@@ -367,13 +367,15 @@ struct MuseScrollPolicy {
             }
         }
         let waiting = scrolled.filter { $0.value == nil }.keys
-        for request in Set(firstSeen.keys).union(pressedRequests).union(waiting).subtracting(present) {
+        for request in Set(firstSeen.keys).union(pressedRequests).union(waiting).union(unsent.keys).subtracting(present) {
             missing[request, default: 0] += 1
             // Two complete reads, like everywhere else: one read can miss a card that is still there.
             guard missing[request, default: 0] >= 2 else { continue }
             missing[request] = nil
             firstSeen.removeValue(forKey: request)
-            if pressedRequests.remove(request) != nil { forget(request) }
+            // Attempts that never sent anything belong to that card, not to the next one with its question.
+            let neverSent = unsent.removeValue(forKey: request).map { $0 >= Self.maxUnsent } == true
+            if pressedRequests.remove(request) != nil || neverSent { forget(request) }
             else if scrolled[request] != nil { scrolled.updateValue(now, forKey: request) }
         }
         baselineTaken = true
@@ -386,6 +388,7 @@ struct MuseScrollPolicy {
 
     func decide(request: String, unique: Bool, detectOnly: Bool, couldPress: Bool,
                 idle: TimeInterval, now: TimeInterval) -> Decision {
+        if unsent[request, default: 0] >= Self.maxUnsent { return .refuse("多次尝试滚动都未能发送，该卡不再滚动") }
         if scrolled[request] != nil { return .refuse("相同问题的卡已用掉一次滚动，不再滚动") }
         if detectOnly { return .refuse("仅识别模式不滚动") }
         guard unique else { return .refuse("同一处有多张内容相同的卡，无法确定是哪一张，不滚动") }

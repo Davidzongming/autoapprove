@@ -1133,6 +1133,18 @@ struct MuseCardsChecks {
             }
             check(!spent.couldPress(id, now: 200) && !spent.couldPress(id, now: 5_000), "Never once all six presses are used")
             check(waits(decide(scroll, couldPress: false)), "Such a card is not scrolled")
+            // Trigger: card A is in the window on a retry wait of 2 s while card B is outside it.
+            var soon = DetectionGate()
+            check(!soon.retriesSoon(id, now: 0), "An untouched card is not in a retry wait")
+            for (failure, delay) in [2.0, 5, 15, 600].enumerated() {
+                let start = Double(failure * 100)
+                soon.clicked(id, method: .accessibility, now: start)
+                _ = soon.preflightFailed(id, method: .accessibility, now: start)
+                check(soon.retriesSoon(id, now: start + 1) == (delay < 600), "Only a short retry wait keeps other cards from being scrolled to \(delay)")
+                check(!soon.retriesSoon(id, now: start + delay), "The wait ends \(delay)")
+            }
+            soon.skipCard(id, method: .accessibility, now: 1_000)
+            check(!soon.retriesSoon(id, now: 1_001) && !spent.retriesSoon(id, now: 200), "Quarantine and a spent budget do not count as soon")
         }
         scroll.willScroll("new")
         check(refused(decide(scroll)), "One card is scrolled at most once, whatever the scroll returned")
@@ -1178,7 +1190,20 @@ struct MuseCardsChecks {
             scroll.willScroll("new")
             scroll.notSent("new")
         }
-        check(refused(decide(scroll, now: 1912)), "Attempts that never send anything end")
+        if case .refuse(let reason) = decide(scroll, now: 1912) {
+            check(reason.contains("未能发送"), "Attempts that never send anything end, and the reason says so")
+        } else { check(false, "Attempts that never send anything end") }
+        // Trigger: the user answers that card; hours later another card asks the same question.
+        scroll.observe(present: [], now: 1920)
+        check(refused(decide(scroll, now: 1920)), "One missed read does not give the attempts back")
+        scroll.observe(present: [], now: 1921)
+        scroll.observe(present: ["new"], now: 1922)
+        check(decide(scroll, now: 1923) == .scroll, "The next card does not inherit attempts that sent nothing")
+        scroll.willScroll("new"); scroll.notSent("new")
+        scroll.observe(present: [], now: 1930); scroll.observe(present: [], now: 1931)
+        scroll.observe(present: ["new"], now: 1932)
+        for _ in 1..<MuseScrollPolicy.maxUnsent { scroll.willScroll("new"); scroll.notSent("new") }
+        check(decide(scroll, now: 1933) == .scroll, "Its count starts from zero")
         if case .refuse(let reason) = decide(scroll, "unread", now: 1912) {
             check(!reason.contains("已存在"), "A card that has not been read completely is not called left over")
         }

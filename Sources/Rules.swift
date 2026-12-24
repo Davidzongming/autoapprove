@@ -561,6 +561,14 @@ struct DetectionGate {
         }
     }
 
+    /// Whether this card is only in a retry wait of a few seconds. Scrolling to another card now
+    /// could move it out of the window just before its turn.
+    func retriesSoon(_ prompt: PromptWindowIdentity, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard !isSkipping(prompt), let key = reclickKey(for: prompt), let history = reclicks[key],
+              history.attempts < 1 + Self.reclickLimit, let retryAt = history.retryAt else { return false }
+        return !history.retryCooling && now < retryAt
+    }
+
     mutating func nextCandidate<T>(_ candidates: [T], window: (T) -> PromptWindowIdentity,
                                   now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> T? {
         let eligible = candidates.filter { mayInspect(window($0), now: now) }

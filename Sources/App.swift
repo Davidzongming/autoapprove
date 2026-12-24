@@ -662,7 +662,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             museWindowHint = nil
         }
         // A restarted Muse shows its old cards again; none of them may pass for new.
-        if scrollPID != pid { scrollPolicy.restart(); scrollPID = pid }
+        if scrollPID != pid { scrollPolicy.restart(); lastScrollNotes = []; scrollPID = pid }
         let windowHint = museWindowHint?.window
         let roundPermit = RunPermit(parent: permit, deadline: now + ScanHealth.roundTimeout)
         // A stalled AX/Vision operation must not hold a shared detector actor hostage.
@@ -723,7 +723,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                         let message = gate.waitingSummary
                         scanMessage("held:\(message)", "扫描仍在运行：候选全部等待；\(message)")
                         setState(message)
-                        // A held card must not keep the ones outside the window waiting too.
+                        // A held card must not keep the ones outside the window waiting too, unless its turn is seconds away.
+                        guard !candidates.contains(where: { gate.retriesSoon($0.promptID) }) else { return }
                         try await scrollIfAllowed(result.museOffWindow, detector: detector, target: target, pid: pid,
                                                   detectOnly: detectOnly, permit: roundPermit)
                         return
