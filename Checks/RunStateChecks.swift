@@ -200,6 +200,25 @@ struct RunStateChecks {
             precondition(kept == text && !manager.fileExists(atPath: store.url.path), "An unreadable state file is kept aside, the newest one last")
         }
 
-        print("PASS: 49 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
+        let muse = "com.meta.endo", path = "/Applications/Muse.app"
+        func cause(trusted: Bool = true, found: Bool = true, terminated: Bool = false,
+                   bundle: String? = "com.meta.endo", at: String? = "/Applications/Muse.app") -> PauseCause? {
+            PauseCause.classify(.init(trusted: trusted, found: found, terminated: terminated, bundleID: bundle, path: at),
+                                expectedBundleID: muse, expectedPath: path)
+        }
+        precondition(cause() == nil, "A matching, permitted target is no reason to pause")
+        precondition(cause(trusted: false, found: false) == .accessibilityLost, "A lost permission is named first")
+        precondition(cause(found: false, bundle: nil, at: nil) == .processMissing, "A missing process is named")
+        precondition(cause(terminated: true) == .processTerminated, "A terminated process is named")
+        precondition(cause(bundle: "other") == .bundleChanged("other") && cause(bundle: nil) == .bundleChanged(nil),
+                     "A changed or unreadable bundle ID is named")
+        precondition(cause(at: "/tmp/Muse.app") == .pathChanged("/tmp/Muse.app") && cause(at: nil) == .pathChanged(nil),
+                     "A changed or unreadable path is named")
+        let causes: [PauseCause] = [.accessibilityLost, .processMissing, .processTerminated, .bundleChanged(nil), .pathChanged(nil)]
+        precondition(Set(causes.map(\.message)).count == causes.count, "Every pause cause has its own log text")
+        precondition(causes.allSatisfy { PauseNotice.isUnattended(reason: "已暂停：\($0.message)", wasArmed: true) },
+                     "Every pause cause is still marked in the menu bar")
+
+        print("PASS: 57 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
     }
 }

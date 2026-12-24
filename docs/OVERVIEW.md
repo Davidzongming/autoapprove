@@ -1,6 +1,6 @@
 # AutoApprove: overview
 
-Written from the source of 0.7.2 (build 22) plus the unreleased fixes listed in `REVIEW.md`. The README has the release history, live results and disclaimers. This file explains how the code works and how to run it.
+Written from the source of 0.7.2 (build 23) plus the unreleased fixes listed in `REVIEW.md`. The README has the release history, live results and disclaimers. This file explains how the code works and how to run it.
 
 ## What the app does
 
@@ -32,7 +32,8 @@ It makes no network calls. The interface and logs are in Chinese; it recognises 
 5. **Plan.** `MuseAlwaysEligibility` and `MuseAlwaysPlanner` choose Always allow, Allow or nothing. `MuseRequestDedup` keeps one copy when Muse shows a request both in the chat and in the sidebar.
 6. **Gate.** `DetectionGate` needs two identical observations in a row, then allows one press plus at most five re-presses per request. A request is identified by its label and question (`requestKey`), not by its full text, so opening its details does not start a new budget.
 7. **Press.** `MuseMainAX.perform` reads everything again, checks the same card, position, owner process and red line, then calls `AXPress`. An Always press must first write an audit line; if that fails, it does not press.
-8. **Follow up.** The result is logged, and later rounds check that the card is gone.
+8. **Scroll, if nothing can be pressed.** When the only thing wrong with a card is that its Allow button lies outside the window, `MuseScrollPolicy` may let the app ask Muse to scroll it into view (`AXScrollToVisible`): once per request, after 30 seconds without input, never in dry run or with a red line on screen, and never for a card of unknown age. Later rounds check and press it like any other card.
+9. **Follow up.** The result is logged, and later rounds check that the card is gone.
 
 What the gate does after an attempt:
 

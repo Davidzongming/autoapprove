@@ -67,9 +67,10 @@ enum MuseMainAX {
     }
 
     static func inspect(target: TargetIdentity, pid: pid_t, permit: RunPermit, windowHint: AXUIElement? = nil) -> InspectionResult {
-        switch ScanPrecheck.decide(active: permit.isActive(), trusted: AXIsProcessTrusted(), targetMatches: target.matches(pid)) {
-        case .pause: return InspectionResult(outcome: .pauseRun("辅助功能权限已失效"), emptyWindows: [])
-        case .wait: return InspectionResult(outcome: .blocked("Muse 已退出或本轮扫描已取消，等待下一轮"), emptyWindows: [])
+        // A cancelled round and a Muse that has quit are no reason to pause the run.
+        switch ScanPrecheck.decide(active: permit.isActive(), cause: target.pauseCause(pid)) {
+        case .pause(let cause): return InspectionResult(outcome: .pauseRun("\(cause.message)（pid \(pid)）"), emptyWindows: [])
+        case .wait(let reason): return InspectionResult(outcome: .blocked("\(reason)，等待下一轮"), emptyWindows: [])
         case .proceed: break
         }
         let capture = capture(target: target, pid: pid, permit: permit, windowHint: windowHint)
@@ -86,6 +87,7 @@ enum MuseMainAX {
         let recovery = capture.recovered ? "主聊 AX 窗口已由备用来源重新核验：\(capture.detail)" : nil
         var buttonIssues: [String] = []
         var notes: [String] = []
+        var outside = Set<Int>()
         // Reads one button and reports why it cannot be pressed, if it cannot.
         func control(_ index: Int, name: String, labels: [String]) -> (ApprovalControl?, String?) {
             let element = surface.elements[index]
@@ -93,8 +95,10 @@ enum MuseMainAX {
                 return (nil, "\(name) 标签不匹配")
             }
             var frameIssue = ""
-            guard let rect = readFrame(element, timeout: 0.25, issue: &frameIssue), surface.frame.contains(rect) else {
-                return (nil, frameIssue.isEmpty ? "\(name) 几何超出窗口" : "\(name) \(frameIssue)")
+            guard let rect = readFrame(element, timeout: 0.25, issue: &frameIssue) else { return (nil, "\(name) \(frameIssue)") }
+            guard surface.frame.contains(rect) else {
+                if isPressable(element) { outside.insert(index) }
+                return (nil, "\(name) 几何超出窗口")
             }
             guard (AXReader.value(element, kAXEnabledAttribute) as? Bool) != false else {
                 return (nil, "\(name) AXEnabled=false")
@@ -170,13 +174,52 @@ enum MuseMainAX {
             return InspectionResult(outcome: .blocked("主聊批准：命中红线，不发送点击"), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
         }
         if review.pending {
+            // Only an ordinary Allow is ever scrolled to. A red-lined window returned above.
+            var listed = Set<String>()
+            let offWindow = options.filter { option in
+                option.card.allow.map(outside.contains) == true && listed.insert(option.card.requestKey).inserted
+            }.map { option in
+                MuseOffWindowCard(request: option.card.requestKey, fingerprint: option.card.fingerprint,
+                                  unique: MuseScrollPolicy.copy(of: option.card.requestKey, cards: review.cards,
+                                                                nodes: surface.nodes) != nil,
+                                  window: surface.window)
+            }
             let steps = Array(Set(buttonIssues)).sorted()
             let detail = steps.isEmpty ? "" : "（\(steps.joined(separator: "，"))）"
             return InspectionResult(outcome: .blocked("主聊批准：待批卡未能完整核验\(detail)，继续读取"),
-                                    emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
+                                    emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes,
+                                    museOffWindow: offWindow)
         }
         return InspectionResult(outcome: .absent("等待 Muse 主聊天及批准侧栏的待批卡", axConfirmed: true),
                                 emptyWindows: [surface.identity], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
+    }
+
+    private static func isPressable(_ element: AXUIElement) -> Bool {
+        (AXReader.value(element, kAXEnabledAttribute) as? Bool) != false && AXReader.supports(element)
+    }
+
+    /// Asks Muse to scroll one card's ordinary Allow into view. It re-reads the
+    /// window first and never presses, activates Muse, or opens another chat.
+    /// `stillIdle` is read again immediately before the action.
+    static func scrollIntoView(_ card: MuseOffWindowCard, target: TargetIdentity, pid: pid_t, permit: RunPermit,
+                               stillIdle: () -> Bool) -> String {
+        let capture = capture(target: target, pid: pid, permit: permit, windowHint: card.window)
+        guard let current = capture.surface, CFEqual(current.window, card.window) else { return "未滚动：主聊天窗口已改变或读取不完整" }
+        guard current.review.redline == 0 else { return "未滚动：主聊天有红线卡" }
+        guard let copy = MuseScrollPolicy.copy(of: card.request, cards: current.review.cards, nodes: current.nodes),
+              let index = copy.allow, MuseApprovalPolicy.contains(index, under: copy.container, in: current.nodes) else { return "未滚动：卡片已变化或不唯一" }
+        let button = current.elements[index]
+        guard let before = AXReader.frame(button), !current.frame.contains(before) else { return "未滚动：按钮已在窗口内或位置不可读" }
+        var names: CFArray?
+        guard isPressable(button), AXUIElementCopyActionNames(button, &names) == .success,
+              (names as? [String])?.contains(MuseScrollPolicy.scrollAction) == true else { return "未滚动：按钮不支持滚动到可见" }
+        guard permit.isActive(), AXIsProcessTrusted(), target.matches(pid) else { return "未滚动：运行已取消或目标已变化" }
+        guard stillIdle() else { return "未滚动：电脑刚被使用" }
+        AXUIElementSetMessagingTimeout(button, 0.5)
+        defer { AXUIElementSetMessagingTimeout(button, 0) }
+        let result = AXUIElementPerformAction(button, MuseScrollPolicy.scrollAction as CFString)
+        guard result == .success else { return "滚动未成功（\(result.rawValue)），不点击" }
+        return "已请求把允许按钮滚动到可见，下一轮重新完整核验后才会点击"
     }
 
     static func perform(_ candidate: Candidate, permit: RunPermit) -> ApprovalReport {
@@ -699,6 +742,11 @@ enum AlwaysAllowState {
 extension Detector {
     func inspectMuse(pid: pid_t, target: TargetIdentity, permit: RunPermit, windowHint: AXUIElement? = nil) -> InspectionResult {
         MuseMainAX.inspect(target: target, pid: pid, permit: permit, windowHint: windowHint)
+    }
+
+    func scrollMuse(_ card: MuseOffWindowCard, target: TargetIdentity, pid: pid_t, permit: RunPermit,
+                    stillIdle: @Sendable () -> Bool) -> String {
+        MuseMainAX.scrollIntoView(card, target: target, pid: pid, permit: permit, stillIdle: stillIdle)
     }
 
     func performMuse(_ candidate: Candidate, permit: RunPermit) -> ApprovalReport {

@@ -8,6 +8,14 @@ import Vision
 struct TargetIdentity {
     let bundleID: String
     let url: URL
+    /// Reads the permission and the process once and names the first mismatch.
+    func pauseCause(_ pid: pid_t) -> PauseCause? {
+        let app = NSRunningApplication(processIdentifier: pid)
+        let reading = PauseCause.Reading(trusted: AXIsProcessTrusted(), found: app != nil, terminated: app?.isTerminated ?? false,
+            bundleID: app?.bundleIdentifier, path: app?.bundleURL?.standardizedFileURL.resolvingSymlinksInPath().path)
+        return PauseCause.classify(reading, expectedBundleID: bundleID,
+                                   expectedPath: url.standardizedFileURL.resolvingSymlinksInPath().path)
+    }
     func matches(_ pid: pid_t) -> Bool {
         guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return false }
         return app.bundleIdentifier == bundleID && app.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == url.standardizedFileURL.resolvingSymlinksInPath()
@@ -68,6 +76,14 @@ enum Inspection {
     case found([Candidate]), absent(String, axConfirmed: Bool), blocked(String), pauseRun(String)
 }
 
+/// A verified, unpressed card whose only problem is that its button lies outside the window.
+struct MuseOffWindowCard {
+    let request: String
+    let fingerprint: String
+    let unique: Bool
+    let window: AXUIElement
+}
+
 struct InspectionResult {
     let outcome: Inspection
     let emptyWindows: [PromptWindowIdentity]
@@ -75,6 +91,7 @@ struct InspectionResult {
     var museDiscovery: String? = nil
     // Per-card planning notes (Always Allow downgrade, dropdown opener seen).
     var museNotes: [String] = []
+    var museOffWindow: [MuseOffWindowCard] = []
 }
 
 struct AXSnapshotBudget: Equatable {

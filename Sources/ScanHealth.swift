@@ -103,6 +103,44 @@ struct ScanHealth {
     }
 }
 
+/// Why a scan had to pause the run. Each cause has its own log text, so a later
+/// look at the log can tell a lost permission from a changed or closed Muse.
+enum PauseCause: Equatable {
+    case accessibilityLost
+    case processMissing
+    case processTerminated
+    case bundleChanged(String?)
+    case pathChanged(String?)
+
+    /// What was read about the target process; `nil` fields could not be read.
+    struct Reading {
+        var trusted: Bool
+        var found: Bool
+        var terminated = false
+        var bundleID: String?
+        var path: String?
+    }
+
+    static func classify(_ reading: Reading, expectedBundleID: String, expectedPath: String) -> PauseCause? {
+        guard reading.trusted else { return .accessibilityLost }
+        guard reading.found else { return .processMissing }
+        guard !reading.terminated else { return .processTerminated }
+        guard reading.bundleID == expectedBundleID else { return .bundleChanged(reading.bundleID) }
+        guard reading.path == expectedPath else { return .pathChanged(reading.path) }
+        return nil
+    }
+
+    var message: String {
+        switch self {
+        case .accessibilityLost: "辅助功能权限读取为未授权"
+        case .processMissing: "找不到原来的 Muse 进程"
+        case .processTerminated: "Muse 进程已退出"
+        case .bundleChanged(let id): "Muse 进程的 bundle ID 不符（读到 \(id ?? "无")）"
+        case .pathChanged(let path): "Muse 进程的应用路径不符（读到 \(path ?? "无")）"
+        }
+    }
+}
+
 struct ScanStatusLog {
     private(set) var key: String?
     mutating func change(_ newKey: String, message: String) -> String? {
@@ -115,13 +153,17 @@ struct ScanStatusLog {
 
 /// What a scan round does before it reads anything.
 enum ScanPrecheck: Equatable {
-    case proceed, wait, pause
+    case proceed, wait(String), pause(PauseCause)
 
-    /// Only a lost Accessibility grant needs the user. A process that no longer matches has
-    /// usually just quit; the next tick waits for it and pauses if its path or ID changed.
-    static func decide(active: Bool, trusted: Bool, targetMatches: Bool) -> ScanPrecheck {
-        guard trusted else { return .pause }
-        return active && targetMatches ? .proceed : .wait
+    /// Muse having quit, or being about to (its details can no longer be read), does not need
+    /// the user: the next tick waits for it. A lost permission or a different app does.
+    static func decide(active: Bool, cause: PauseCause?) -> ScanPrecheck {
+        guard active else { return .wait("本轮扫描已取消") }
+        switch cause {
+        case nil: return .proceed
+        case .processMissing, .processTerminated, .bundleChanged(nil), .pathChanged(nil): return .wait(cause?.message ?? "")
+        case let cause?: return .pause(cause)
+        }
     }
 }
 

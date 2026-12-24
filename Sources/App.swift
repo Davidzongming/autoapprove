@@ -45,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private var museWindowHint: (pid: pid_t, bundleID: String, url: URL, window: AXUIElement)?
     private var lastMuseDiscovery: String?
     private var lastMuseNotes: [String] = []
+    private var scrollPolicy = MuseScrollPolicy()
+    private var lastScrollNotes: [String] = []
     private var activeAttempt: (ticket: ScanHealth.Ticket, candidate: Candidate, permit: RunPermit)?
     private var museActions: [MuseActionEvidence] = []
     private var lastRedlineCount = 0
@@ -440,6 +442,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         scanStatus.reset()
         lastMuseDiscovery = nil
         lastMuseNotes = []
+        scrollPolicy.restart()
+        lastScrollNotes = []
         running = true
         pauseNotice.started()
         startButton.isEnabled = false
@@ -574,6 +578,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         if let line = scanStatus.change(key, message: message) { appendLog(line) }
     }
 
+    /// Seconds since the last keyboard or pointer input of any kind, remote control
+    /// included. Reads a system counter only; it needs no extra permission.
+    nonisolated private static func idleSeconds() -> TimeInterval {
+        guard let any = CGEventType(rawValue: ~0) else { return 0 }
+        return min(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any),
+                   CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: any))
+    }
+
+    /// Scrolls at most one card per round. A card that may not be scrolled never blocks the ones after it.
+    private func scrollIfAllowed(_ cards: [MuseOffWindowCard], detector: Detector, target: TargetIdentity, pid: pid_t,
+                                 detectOnly: Bool, permit: RunPermit) async throws {
+        var notes: [String] = []
+        for card in cards {
+            let tag = "主聊批准：卡 \(card.fingerprint.prefix(12))"
+            switch scrollPolicy.decide(request: card.request, unique: card.unique, detectOnly: detectOnly,
+                                       idle: Self.idleSeconds(), now: ProcessInfo.processInfo.systemUptime) {
+            case .wait(let reason), .refuse(let reason):
+                notes.append("\(tag)：\(reason)")
+            case .scroll:
+                scrollPolicy.willScroll(card.request)
+                let result = try await AsyncDeadline.run(seconds: permit.remaining, onTimeout: { permit.cancel() }) {
+                    await detector.scrollMuse(card, target: target, pid: pid, permit: permit) {
+                        Self.idleSeconds() >= MuseScrollPolicy.idleSeconds
+                    }
+                }
+                appendLog("\(tag)：\(result)")
+                return
+            }
+        }
+        for note in notes where !lastScrollNotes.contains(note) { appendLog(note) }
+        lastScrollNotes = notes
+    }
+
     private func activeSpaceChanged() {
         guard running, permit?.isActive() == true else { return }
         spaceObservationGeneration &+= 1
@@ -649,6 +686,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                     lastMuseNotes = result.museNotes
                 }
                 auditMuseInspection(result.museEvidence)
+                if let requests = result.museEvidence?.requests {
+                    scrollPolicy.observe(present: requests.cards, now: ProcessInfo.processInfo.systemUptime)
+                }
                 gate.observeEmptyWindows(result.emptyWindows, cards: result.museEvidence?.requests)
                 switch result.outcome {
                 case .pauseRun(let reason): stop(reason: "已暂停：\(reason)")
@@ -656,6 +696,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                     gate.interrupted()
                     scanMessage("blocked:\(message)", message)
                     setState(message)
+                    if !result.museOffWindow.isEmpty {
+                        try await scrollIfAllowed(result.museOffWindow, detector: detector, target: target, pid: pid,
+                                                  detectOnly: detectOnly, permit: roundPermit)
+                    } else {
+                        lastScrollNotes = []
+                    }
                 case .absent(let message, let axConfirmed):
                     gate.absent(axConfirmed: axConfirmed)
                     scanMessage("absent:\(axConfirmed)", message)
@@ -714,6 +760,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                             gate.clicked(candidate.promptID, method: candidate.method)
                             gate.succeeded(candidate.promptID)
                             auditMuseDispatch(candidate, ticket: ticket, permit: roundPermit, acknowledged: true)
+                            if let card = candidate.museCard { scrollPolicy.pressed(card.requestKey) }
                             clickCount += 1
                             appendLog("已发送点击：\(choice.rawValue) · \(candidate.method.rawValue) · 本次启动累计 \(clickCount) 次")
                             setState("已发送点击，等待提示消失；累计 \(clickCount) 次")
