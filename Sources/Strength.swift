@@ -46,6 +46,8 @@ enum StrengthCategory: String, CaseIterable, CodingKey, Sendable {
 /// One strength per category. Whatever is missing, unknown or unreadable is strict.
 struct StrengthSettings: Hashable, Sendable {
     private var relaxed: Set<StrengthCategory> = []
+    /// Never press Always allow, whatever the card says. A standing grant can only be taken back in Muse.
+    var neverAlways = false
 
     subscript(_ category: StrengthCategory) -> Strength {
         get { relaxed.contains(category) ? .relaxed : .strict }
@@ -55,13 +57,21 @@ struct StrengthSettings: Hashable, Sendable {
     var relaxedCategories: [StrengthCategory] { StrengthCategory.allCases.filter(relaxed.contains) }
 
     var summary: String {
-        relaxed.isEmpty ? "全部严格" : "宽松：" + relaxedCategories.map(\.shortTitle).joined(separator: "、")
+        (relaxed.isEmpty ? "全部严格" : "宽松：" + relaxedCategories.map(\.shortTitle).joined(separator: "、"))
+            + (neverAlways ? "；始终允许已关闭" : "")
     }
 }
 
 extension StrengthSettings: Codable {
+    private enum OtherKeys: String, CodingKey { case alwaysAllow }
+
     init(from decoder: Decoder) throws {
         guard let values = try? decoder.container(keyedBy: StrengthCategory.self) else { return }
+        // Off when in doubt. Only a file from before this switch, which does not know the category
+        // that came with it either, keeps Always allow as it was.
+        if let others = try? decoder.container(keyedBy: OtherKeys.self), others.contains(.alwaysAllow) || values.contains(.unfamiliar) {
+            neverAlways = (try? others.decode(String.self, forKey: .alwaysAllow)) != "readOnly"
+        }
         for category in StrengthCategory.allCases {
             // Read as text first: a value of another type must not cost the other categories.
             if let text = try? values.decode(String.self, forKey: category), let strength = Strength(rawValue: text) {
@@ -73,5 +83,7 @@ extension StrengthSettings: Codable {
     func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: StrengthCategory.self)
         for category in StrengthCategory.allCases { try values.encode(self[category].rawValue, forKey: category) }
+        var others = encoder.container(keyedBy: OtherKeys.self)
+        try others.encode(neverAlways ? "never" : "readOnly", forKey: .alwaysAllow)
     }
 }

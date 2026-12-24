@@ -61,6 +61,9 @@ struct SettingsChangeMonitor {
         for category in StrengthCategory.allCases where old.strengths[category] != current.strengths[category] {
             changes.append(("类别强度 · \(category.title)", current.strengths[category].title))
         }
+        if old.strengths.neverAlways != current.strengths.neverAlways {
+            changes.append(("始终允许", current.strengths.neverAlways ? "从不点" : "只读请求可点"))
+        }
         for change in changes {
             if let index = pendingChanges.firstIndex(where: { $0.control == change.control }) {
                 pendingChanges[index] = change

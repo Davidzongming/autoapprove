@@ -269,6 +269,10 @@ struct FuzzChecks {
             tally.check("Every card is pressed, blocked or incomplete", result.cards.count + result.redline + result.incomplete == copies.count, "\(copies)")
             tally.check("Real actions are among the blocked cards", result.realActions <= result.redline, "\(copies)")
         }
+        var never = combinations[r.upTo(all)]
+        let usual = pressed(inspect(copies, never))
+        never.neverAlways = true
+        tally.check("With Always allow turned off it becomes the ordinary Allow, and nothing else changes", pressed(inspect(copies, never)) == (usual == .always ? .allow : usual), "\(copies)")
         let swapped = pressed(inspect(copies.reversed(), combinations[0]))
         tally.check("The order of two cards does not matter", swapped == presses[0], "\(copies)")
     }
@@ -612,6 +616,7 @@ struct FuzzChecks {
             case 2: new.detectOnly.toggle()
             case 3: new.buttonText = Words.garbage(&r)
             case 4: new.contextText = Words.garbage(&r)
+            case 5 where r.chance(20): new.strengths.neverAlways.toggle()
             default: let category = r.one(StrengthCategory.allCases); new.strengths[category] = r.one(Strength.allCases)
             }
         }

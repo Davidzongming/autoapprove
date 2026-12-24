@@ -199,6 +199,16 @@ struct StrengthChecks {
         check(pressed([["Share the document", "Call Anna"]], settings([.publishing])) == .nothing, "Unfamiliar text beside a relaxed category still waits")
         check(pressed([["Share the document and frobnicate it"]], settings([.publishing])) == .nothing && pressed([["分享文件并搞定它"]], settings([.publishing])) == .nothing, "also in the same sentence")
 
+        // The switch turns Always allow off and changes nothing else.
+        for text in [read, readEnglish, "允许Yo在Gmail中访问邮件？", "Allow access to mail.google.com?", "Share the file", "Call Anna", "Pay the bill", "View payment history"] {
+            for strengths in combinations {
+                var never = strengths
+                never.neverAlways = true
+                let before = pressed(text, strengths: strengths)
+                check(pressed(text, strengths: never) == (before == .always ? .allow : before), "Without Always allow: \(text) with \(strengths.summary)")
+            }
+        }
+
         // Access requests.
         for text in ["允许Yo在Gmail中访问邮件？", "Allow access to mail.google.com?", "Allow Yo to access your calendar?", "允许Yo访问日历？"] {
             check(pressed(text) == .allow, "An access request is asked again every time: \(text)")

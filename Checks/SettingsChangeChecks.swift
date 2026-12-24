@@ -121,6 +121,16 @@ struct SettingsChangeChecks {
         check(StrengthCategory.allCases.map(\.rawValue) == ["publishing", "namedPerson", "reading", "access", "unfamiliar"] && Strength.allCases.count == 2,
                      "A new category or strength needs a new ruling by the owner")
         check(StrengthSettings().summary == "全部严格" && relaxed.strengths.summary == "宽松：发布", "The window says which categories are relaxed")
+        // The switch for Always allow: on in files from before it existed, off when in doubt.
+        for (stored, off) in [(nil, false), ("{}", false), ("{\"alwaysAllow\":\"readOnly\"}", false), ("{\"alwaysAllow\":\"never\"}", true), ("{\"alwaysAllow\":true}", true), ("{\"alwaysAllow\":null}", true),
+                              ("{\"alwaysAllow\":\"ReadOnly\"}", true), ("{\"unfamiliar\":\"strict\",\"alwaysA?low\":\"never\"}", true), ("{\"access\":\"relaxed\"}", false)] as [(String?, Bool)] {
+            check(decoded(stored)?.strengths.neverAlways == off, "Always allow after loading \(stored ?? "an old file")")
+        }
+        var never = original
+        never.strengths.neverAlways = true
+        var neverMonitor = SettingsChangeMonitor(original)
+        check(neverMonitor.record(never, recognitionTitle: { "\($0)" }, now: 0)?.contains("始终允许 → 从不点") == true, "Turning it off stops the run and is logged")
+        check((try? JSONDecoder().decode(SettingsSnapshot.self, from: JSONEncoder().encode(never))) == never && never.strengths.summary == "全部严格；始终允许已关闭", "It survives saving, and the window says so")
         var separators = SettingsSnapshot(target: nil, recognitionMode: 0, detectOnly: true, buttonText: "", contextText: "")
         var separatorMonitor = SettingsChangeMonitor(separators)
         separators.buttonText = "a\u{2028}b\u{2029}c"

@@ -271,6 +271,7 @@ private final class Verdicts: @unchecked Sendable {
         let strengths: StrengthSettings
     }
     static let shared = Verdicts()
+    private static let off = "设置中已关闭始终允许"
     private let lock = NSLock()
     private var kept: [Key: Verdict] = [:]
 
@@ -281,7 +282,7 @@ private final class Verdicts: @unchecked Sendable {
         lock.unlock()
         if let known { return known }
         let ruling = CardRuling.judge(texts, question: question, connector: connector, strengths: strengths)
-        let verdict = ruling.stop != nil ? Verdict(ruling: ruling) : Verdict(
+        let verdict = ruling.stop != nil ? Verdict(ruling: ruling) : strengths.neverAlways ? Verdict(ruling: ruling, forbidden: Self.off, alwaysBlock: Self.off) : Verdict(
             ruling: ruling, forbidden: MuseAlwaysEligibility.forbidden(texts), alwaysBlock: MuseAlwaysEligibility.block(texts, question: question, connector: connector))
         lock.lock()
         defer { lock.unlock() }

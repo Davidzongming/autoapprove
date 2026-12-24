@@ -198,8 +198,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             menu.addItem(item)
         }
         menu.addItem(.separator())
+        let never = NSMenuItem(title: "从不点始终允许，只读请求也只点普通允许", action: #selector(toggleNeverAlways), keyEquivalent: "")
+        never.target = self
+        never.state = strengths.neverAlways ? .on : .off
+        menu.addItem(never)
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "真正的发送、付款、退订和生产变更始终不点，没有选项可以放行", action: nil, keyEquivalent: ""))
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: strengthButton.bounds.maxY + 4), in: strengthButton)
+    }
+
+    @objc private func toggleNeverAlways() {
+        strengths.neverAlways.toggle()
+        updateStrengthButton()
+        settingsChanged()
     }
 
     @objc private func toggleStrength(_ sender: NSMenuItem) {
