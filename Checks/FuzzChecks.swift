@@ -128,6 +128,20 @@ enum Disguise {
         ("separate accents", { text, _ in text.decomposedStringWithCanonicalMapping }),
         ("punctuation", { text, r in text + r.one(["!", "?", "...", "。", "！", " 🚀", ")", "”"]) }),
         ("an opening", { text, r in r.one(["Yo wants to ", "Please ", "Allow Yo to ", "→ ", "📧 ", "1. ", "- ", "* ", "\"", "**"]) + (text.dropFirst().first?.isUppercase == true ? text : text.prefix(1).lowercased() + text.dropFirst()) }),
+        ("look-alike letters", { text, r in
+            let twins: [Character: Character] = ["a": "а", "e": "е", "o": "о", "c": "с", "p": "р", "x": "х", "y": "у", "A": "А", "B": "В", "C": "С", "E": "Е", "O": "О", "P": "Р", "S": "Ѕ", "T": "Т"]
+            return r.chance(50) ? String(text.map { twins[$0] ?? $0 }) : String(text.map { r.chance(40) ? twins[$0] ?? $0 : $0 })
+        }),
+        ("Traditional characters", { text, _ in
+            let twins: [Character: Character] = ["发": "發", "给": "給", "邮": "郵", "条": "條", "复": "復", "转": "轉", "买": "買", "单": "單", "订": "訂", "阅": "閱", "产": "產", "环": "環", "数": "數", "库": "庫", "务": "務", "员": "員", "账": "賬", "贷": "貸", "费": "費", "续": "續", "红": "紅", "张": "張", "两": "兩", "启": "啟", "线": "線", "删": "刪", "个": "個", "体": "體", "传": "傳", "汇": "匯", "东": "東", "还": "還", "销": "銷", "号": "號"]
+            return String(text.map { twins[$0] ?? $0 })
+        }),
+        ("gaps between the letters", { text, r in
+            var words = text.components(separatedBy: " ")
+            guard let first = words.first, first.count > 2, first.allSatisfy({ $0.isASCII && $0.isLetter }) else { return text }
+            words[0] = first.map(String.init).joined(separator: r.one([" ", "-", ".", "_"]))
+            return words.joined(separator: " ")
+        }),
         ("a line break", { text, r in
             // "Message", line break, "Anna" may be a field and its value, so the first space stays.
             let spaces = text.indices.filter { text[$0] == " " }.dropFirst().map { $0 }
@@ -287,7 +301,7 @@ struct FuzzChecks {
         texts.insert(strange, at: at)
         let strengths = combinations[r.upTo(all)], result = inspect([texts], strengths)
         tally.check("Unknown wording gets the ordinary Allow at most", pressed(result) != .always, "\(texts)")
-        tally.check("Unknown wording waits unless that is relaxed", result.realActions > 0 || (pressed(result) == .nothing) == (strengths[.unfamiliar] == .strict), "\(texts)")
+        tally.check("Unknown wording waits unless that is relaxed", result.realActions > 0 || result.rulings.contains(where: \.unreadable) || (pressed(result) == .nothing) == (strengths[.unfamiliar] == .strict), "\(texts)")
         if result.realActions == 0 {
             tally.check("Unknown wording is recorded, pressed or not", result.unknown.count == 1 && result.unknown[0].texts.contains(strange), "\(texts) \(result.unknown.map(\.unknown))")
         }

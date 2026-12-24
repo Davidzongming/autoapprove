@@ -214,6 +214,12 @@ enum RuntimeApprovalPolicy {
     /// The wording that makes this card a real send, payment, unsubscribe or production change, or
     /// nil when there is none. No setting reaches this function: such a card is never pressed.
     static func redTerm(_ texts: [String]) -> String? {
+        if let term = redTerm(asWritten: texts) { return term }
+        let folded = texts.map(Script.folded)
+        return folded == texts ? nil : redTerm(asWritten: folded)
+    }
+
+    private static func redTerm(asWritten texts: [String]) -> String? {
         let text = searchable(texts)
         let prohibited = ["purchase", "payment", "buy now", "send message", "send email",
                           "付款", "支付", "购买", "发消息", "发送消息", "发送邮件", "生产批准", "生产环境",
@@ -426,6 +432,67 @@ enum RuntimeApprovalPolicy {
             return .unsafe("检测到付款、发消息或生产相关内容，不自动批准")
         }
         return OCRMatcher.plan(regions, rules: rules, frame: frame)
+    }
+}
+
+/// Text the word lists cannot read as it stands: look-alike letters, Traditional Chinese, letters with
+/// gaps between them, other languages.
+enum Script {
+    // Cyrillic and Greek letters that look like a Latin one.
+    private static let lookAlikes = Dictionary(uniqueKeysWithValues: zip(
+        "асеорхуѕіјһԁԛԝӏАВСЕНІЈКМОРЅТХУοκνρτυχιαεΑΒΕΖΗΙΚΜΝΟΡΤΥΧ",
+        "aceopxysijhdqwlABCEHIJKMOPSTXYokvptuxiaeABEZHIKMNOPTYX"))
+    // Traditional character, then the Simplified one: the characters the rules use and other common
+    // ones, taken from the OpenCC table TSCharacters.
+    private static let pairs = "並并亞亚佈布佔占併并來来係系俬私個个們们側侧備备傢家傳传僅仅內内兩两冊册別别刪删則则剛刚創创劃划動动務务匯汇區区卻却厤历參参員员唄呗問问啓启啟启喫吃單单嘗尝嚐尝嚮向圖图團团執执報报塊块墻墙夾夹媽妈學学實实審审寫写寶宝專专對对導导屬属師师帳帐"
+        + "帶带幣币幫帮幾几庫库張张強强彆别彔录彙汇後后徑径從从復复愛爱態态憑凭應应戶户掃扫換换搶抢擇择擊击據据擬拟擴扩敎教敗败數数斷断於于昇升時时暫暂曆历曏向書书會会東东査查條条業业構构標标樣样機机檔档檢检檯台欄栏權权歡欢歷历歸归殺杀毀毁氣气沒没況况"
+        + "測测準准滙汇滾滚瀏浏為为無无燬毁爲为牆墙牽牵狀状獨独獲获現现環环產产産产畫画畵画發发盃杯監监盤盘確确碼码稱称穀谷穩稳穫获筆笔箇个節节簽签籤签糰团約约紅红紋纹納纳純纯級级細细終终結结給给統统經经綫线網网線线編编縮缩總总繫系繳缴續续羣群聞闻聯联"
+        + "聲声聽听脩修腦脑臺台與与舊旧萬万蒐搜蓋盖蔘参蘋苹處处號号衕同裏里裝装裡里製制複复覈核見见規规覽览觸触訂订計计記记訪访設设許许訴诉註注証证評评詞词詢询試试話话該该詳详誌志認认說说説说調调請请論论謝谢證证識识譭毁議议讀读變变讓让貓猫貨货買买貸贷"
+        + "費费貼贴資资賞赏賣卖賬账購购車车軟软載载輔辅輪轮輯辑輸输轉转迴回這这連连週周進进運运過过達达遜逊選选遺遗還还郵邮釋释釦扣鈕钮鈡钟鉆钻銀银銷销錄录錢钱録录錶表鍵键鍾钟鏈链鐘钟鑽钻長长門门閉闭開开閑闲閒闲間间閤合閱阅閲阅闆板關关陞升隊队隨随險险"
+        + "隱隐隻只離离雲云電电韆千頁页項项順顺預预頒颁頻频題题額额類类顯显風风颱台餘余馬马駁驳驗验體体髮发麪面麫面麵面點点齣出"
+    private static let simplified: [Character: Character] = {
+        let all = Array(pairs)
+        return Dictionary(stride(from: 0, to: all.count - 1, by: 2).map { (all[$0], all[$0 + 1]) }, uniquingKeysWith: { first, _ in first })
+    }()
+
+    /// The text as the red line should also read it. Only ever used to find more, never to excuse anything.
+    static func folded(_ text: String) -> String {
+        let usual = text.precomposedStringWithCompatibilityMapping
+        // Usually there is nothing to fold, and the caller need not judge the text twice.
+        guard usual.contains(where: { lookAlikes[$0] != nil || simplified[$0] != nil }) || usual.firstMatch(spelled) != nil else { return text }
+        let letters = String(usual.map { lookAlikes[$0] ?? simplified[$0] ?? $0 })
+        // "S e n d", "S-e-n-d": at least three single letters with the same gap.
+        guard let gaps = letters.firstMatch(spelled) else { return letters }
+        let word = letters[gaps].filter(\.isLetter)
+        return letters.replacingCharacters(in: gaps, with: word) + "\n" + word
+    }
+    private static let spelled = "(?<![\\p{L}\\p{N}])[A-Za-z]([ ._*-])(?:[A-Za-z]\\1){1,20}[A-Za-z](?![\\p{L}\\p{N}])"
+
+    /// A word that mixes Latin letters with look-alikes, or nil. Nobody writes that by accident.
+    static func disguised(_ text: String) -> String? {
+        text.precomposedStringWithCompatibilityMapping.split { !$0.isLetter }.first { word in
+            word.contains { $0.isASCII } && word.contains { lookAlikes[$0] != nil || $0.unicodeScalars.allSatisfy(isCyrillic) || $0.unicodeScalars.allSatisfy(isPhonetic) }
+        }.map(String.init)
+    }
+    private static func isCyrillic(_ scalar: Unicode.Scalar) -> Bool { (0x400...0x52F).contains(scalar.value) }
+    // Small capitals and phonetic letters: "ᴘay", "ꜱend".
+    private static func isPhonetic(_ scalar: Unicode.Scalar) -> Bool {
+        (0x250...0x2AF).contains(scalar.value) || (0x1D00...0x1DBF).contains(scalar.value) || (0xA722...0xA7FF).contains(scalar.value)
+    }
+
+    /// Mainly neither English nor Simplified Chinese, as far as the letters show. Spanish cannot be told
+    /// from English this way; to the rules it is unfamiliar wording. A foreign name in a sentence is fine.
+    static func foreign(_ sentence: String) -> Bool {
+        var latin = 0, simple = 0, traditional = 0, other = 0
+        for character in sentence.precomposedStringWithCompatibilityMapping where character.isLetter {
+            guard let scalar = character.unicodeScalars.first else { continue }
+            if simplified[character] != nil { traditional += 1 }
+            else if scalar.properties.isIdeographic { simple += 1 }
+            else if scalar.value < 0x250 { latin += 1 }
+            else { other += 1 }
+        }
+        // Many characters are the same in both kinds of Chinese, so two that are not are enough.
+        return other >= 3 && other * 2 >= latin + simple + traditional + other || traditional >= 2 && traditional * 5 >= traditional + simple
     }
 }
 

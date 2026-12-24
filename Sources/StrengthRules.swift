@@ -8,8 +8,11 @@ struct CardRuling {
         let category: StrengthCategory?
         let strength: Strength
         let term: String
+        /// Text that cannot be read reliably; relaxing the category does not help.
+        var unreadable = false
 
         var note: String {
+            if unreadable { return "文字无法可靠识别（混用字母，或不是英文和简体中文） · “\(term)” · 任何强度都不点" }
             guard let category else { return "红线 · 命中“\(term)” · 任何强度都不点" }
             let effect = switch (category, strength) {
             case (.access, .strict): "不点始终允许"
@@ -61,11 +64,19 @@ struct CardRuling {
         if let term = accessTerm(texts) {
             ruling.limits.append(Finding(category: .access, strength: strengths[.access], term: term))
         }
+        // A word that mixes alphabets counts anywhere on the card, other languages only in what is asked.
+        if let word = texts.lazy.compactMap(Script.disguised).first {
+            ruling.unfamiliar = [word]
+            ruling.stop = Finding(category: .unfamiliar, strength: .strict, term: word, unreadable: true)
+            return ruling
+        }
         // Relaxed reading and named messages have already accounted for every sentence.
         guard !ruling.limits.contains(where: { [.reading, .namedPerson].contains($0.category) }) else { return ruling }
         ruling.unfamiliar = MuseAlwaysEligibility.unfamiliar(texts, question: question) { PublishingRules.term([$0], connector: connector) != nil }
         if let first = ruling.unfamiliar.first {
-            let finding = Finding(category: .unfamiliar, strength: strengths[.unfamiliar], term: String(first.prefix(30)))
+            let foreign = ruling.unfamiliar.first(where: Script.foreign)
+            let finding = Finding(category: .unfamiliar, strength: foreign == nil ? strengths[.unfamiliar] : .strict,
+                                  term: String((foreign ?? first).prefix(30)), unreadable: foreign != nil)
             if finding.strength == .strict { ruling.stop = finding } else { ruling.limits.append(finding) }
         }
         return ruling

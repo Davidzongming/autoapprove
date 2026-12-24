@@ -174,7 +174,7 @@ struct StrengthChecks {
         }
 
         // Unfamiliar wording waits by default; relaxed it gets the ordinary Allow, never Always allow.
-        for texts in [[read, "Call Anna"], ["允许Yo扩容集群？"], ["Allow Yo to frobnicate the list?"], [readEnglish, "Enviar el borrador a Ana"], [read, "發送草稿給王芳"], [readEnglish, "下書きを送信する"],
+        for texts in [[read, "Call Anna"], ["允许Yo扩容集群？"], ["Allow Yo to frobnicate the list?"], [readEnglish, "Enviar el borrador a Ana"],
                       ["Allow Yo to create a draft and surprise Anna?"], ["允许Yo操作你的电脑？", "打开网页并登录"], ["Allow Yo to use your computer to answer Anna?"],
                       [readEnglish, "Create a draft"], [readEnglish, "Transfer my savings to checking"], [read, "邀请李雷参加会议"], [readEnglish, "Book the hotel for two nights"]] {
             check(pressed([texts], StrengthSettings()) == .nothing, "Unfamiliar wording waits by default: \(texts)")
@@ -183,6 +183,10 @@ struct StrengthChecks {
             let result = inspect([texts], strengths: StrengthSettings())
             check(result.unknown.count == 1 && result.unknown[0].mayPress == "nothing" && result.realActions == 0, "The waiting card is recorded and does not stop scrolling: \(texts)")
             check(result.rulings.first.map { $0.note.contains("措辞未识别（严格）") } == true, "The log says why it waits: \(texts)")
+        }
+        // Other languages and mixed alphabets wait under every setting.
+        for text in ["發送草稿給王芳", "下書きを送信する", "Frоbnicate the list"] {
+            for strengths in combinations { check(pressed(read, text, strengths: strengths) == .nothing, "No setting releases it: \(text) with \(strengths.summary)") }
         }
         // What the rules know is not held up.
         for texts in [["Allow Yo to create a draft in Gmail?"], ["允许Yo在Gmail中创建草稿？", "Yo 想要创建一封草稿"], ["允许Yo删除草稿？"], ["Allow Yo to delete emails in Gmail?"], ["允许Yo操作你的电脑？"], ["Allow Yo to access your calendar?"],

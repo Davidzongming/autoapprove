@@ -156,7 +156,8 @@ enum MuseApprovalPolicy {
             result.requestKeys.insert(requestKey)
             if ApprovalRules.normalize(question).isEmpty { result.requestsReadable = false }
             let connector = connectorName(nodes[request].labels)
-            let ruling = CardRuling.judge(allText, question: question, connector: connector, strengths: strengths)
+            let verdict = Verdicts.shared.verdict(allText, question: question, connector: connector, strengths: strengths)
+            let ruling = verdict.ruling
             for finding in [ruling.stop].compactMap({ $0 }) + ruling.limits where !result.rulings.contains(finding) { result.rulings.append(finding) }
             // Without a Deny button the card is still loading, and so is its text.
             let loaded = subtree.contains { nodes[$0].role == "AXButton" && nodes[$0].labels.contains { ApprovalRules.equals($0, ApprovalRules.denyLabels) } }
@@ -186,7 +187,7 @@ enum MuseApprovalPolicy {
                 } else { result.waiting.append(entry) }
                 continue
             }
-            if standingBlocks[requestKey] == nil { standingBlocks[requestKey] = MuseAlwaysEligibility.forbidden(allText) ?? ruling.alwaysBlock }
+            if standingBlocks[requestKey] == nil { standingBlocks[requestKey] = verdict.forbidden ?? ruling.alwaysBlock }
             let buttons = subtree.filter { nodes[$0].role == "AXButton" }
             let allow = buttons.filter { nodes[$0].labels.contains { ApprovalRules.equals($0, ordinaryAllow) } }
             // Exact normalized match only: a broader label such as
@@ -233,8 +234,7 @@ enum MuseApprovalPolicy {
                 .joined(separator: " ")
             result.cards.append(MuseCard(container: request, allow: allow.first, always: always.first,
                                          opener: openers.count == 1 ? openers[0] : nil,
-                                         alwaysBlock: always.isEmpty ? nil : MuseAlwaysEligibility.block(
-                                            allText, question: question, connector: connector) ?? ruling.alwaysBlock,
+                                         alwaysBlock: always.isEmpty ? nil : verdict.alwaysBlock ?? ruling.alwaysBlock,
                                          requestKey: requestKey, fingerprint: digest,
                                          summary: String(summary.prefix(240))))
         }
@@ -252,6 +252,43 @@ enum MuseApprovalPolicy {
             if let reason = standingBlocks[result.cards[index].requestKey] { result.cards[index].alwaysBlock = reason }
         }
         return result
+    }
+}
+
+/// What the rules say about a text depends on nothing but the text and the settings, and a waiting card
+/// is read about once a second. So the last verdicts are kept instead of working them out again.
+private final class Verdicts: @unchecked Sendable {
+    struct Verdict {
+        let ruling: CardRuling
+        /// Why the wording rules out Always allow: on any copy of the request, and on this one.
+        var forbidden: String? = nil
+        var alwaysBlock: String? = nil
+    }
+    private struct Key: Hashable {
+        let texts: [String]
+        let question: String
+        let connector: String?
+        let strengths: StrengthSettings
+    }
+    static let shared = Verdicts()
+    private let lock = NSLock()
+    private var kept: [Key: Verdict] = [:]
+
+    func verdict(_ texts: [String], question: String, connector: String?, strengths: StrengthSettings) -> Verdict {
+        let key = Key(texts: texts, question: question, connector: connector, strengths: strengths)
+        lock.lock()
+        let known = kept[key]
+        lock.unlock()
+        if let known { return known }
+        let ruling = CardRuling.judge(texts, question: question, connector: connector, strengths: strengths)
+        let verdict = ruling.stop != nil ? Verdict(ruling: ruling) : Verdict(
+            ruling: ruling, forbidden: MuseAlwaysEligibility.forbidden(texts), alwaysBlock: MuseAlwaysEligibility.block(texts, question: question, connector: connector))
+        lock.lock()
+        defer { lock.unlock() }
+        // More cards than Muse ever shows at once.
+        if kept.count >= 64 { kept.removeAll() }
+        kept[key] = verdict
+        return verdict
     }
 }
 
@@ -670,6 +707,7 @@ enum MuseAlwaysEligibility {
             if value || isKnownLabel(text) { continue }
             guard text.count <= longest else { add(String(text.prefix(200))); continue }
             for sentence in sentences(text) where sentence.firstMatch(shown) == nil {
+                if Script.foreign(sentence) { add(sentence); continue }
                 if isComputerControl([sentence]) {
                     if sentence.firstMatch(computerTask) != nil { add(sentence) }
                 } else if placed(sentence) {

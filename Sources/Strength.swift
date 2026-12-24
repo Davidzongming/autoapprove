@@ -44,7 +44,7 @@ enum StrengthCategory: String, CaseIterable, CodingKey, Sendable {
 }
 
 /// One strength per category. Whatever is missing, unknown or unreadable is strict.
-struct StrengthSettings: Equatable, Sendable {
+struct StrengthSettings: Hashable, Sendable {
     private var relaxed: Set<StrengthCategory> = []
 
     subscript(_ category: StrengthCategory) -> Strength {

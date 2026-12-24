@@ -1520,6 +1520,37 @@ struct MuseCardsChecks {
             let mixed = twoCopies(sidebarExtra: "Send the draft")
             check(mixed.cards.isEmpty && mixed.redline > 0, "A red line on one copy leaves nothing to scroll")
         }
+        // A verdict is remembered for the same text and settings, and only for those.
+        do {
+            func press(_ text: String, _ strengths: StrengthSettings) -> Int {
+                MuseApprovalPolicy.inspect([MuseCardNode(parent: nil, role: "AXWindow", labels: []), MuseCardNode(parent: 0, role: "AXWebArea", labels: ["Hatch"]),
+                                            MuseCardNode(parent: 1, role: "AXGroup", labels: ["Gmail的批准请求"]), MuseCardNode(parent: 2, role: "AXStaticText", labels: [text]),
+                                            MuseCardNode(parent: 2, role: "AXButton", labels: ["此任务内允许"]), MuseCardNode(parent: 2, role: "AXButton", labels: ["拒绝"])], webArea: 1, strengths: strengths).cards.count
+            }
+            for _ in 0..<3 {
+                check(press("Allow Yo to call Anna?", ordinary) == 1 && press("Allow Yo to call Anna?", StrengthSettings()) == 0 && press("Allow Yo to pay Anna?", ordinary) == 0, "Settings and text are never mixed up")
+            }
+            for number in 0..<200 { check(press("Allow Yo to \(number % 2 == 0 ? "view" : "pay") invoice \(number)?", ordinary) == (number % 2 == 0 ? 1 : 0), "also with many cards") }
+        }
+        // Look-alike letters, Traditional Chinese and gaps between letters hide nothing from the red line.
+        for text in ["Ѕend the draft", "Sеnd the draft", "рау the bill", "S e n d the draft", "S-e-n-d the draft", "P a y the bill", "ΡΑΥ the bill", "發送草稿給王芳", "支付帳單", "轉發給客戶", "退訂郵件", "取消訂閱", "部署到生產環境"] {
+            check(!RuntimeApprovalPolicy.permits([text]) && !RuntimeApprovalPolicy.permits([readQuestion, text]), "Read as it looks: \(text)")
+        }
+        for text in ["Options a b c d", "Plan A - B - C", "Seite über Köln", "Read the page for Müller", "查看陳先生的文件", "読む", "Find emails from Анна", "Δt and μm values"] {
+            check(RuntimeApprovalPolicy.permits([text]) && Script.disguised(text) == nil, "Nothing hidden here: \(text)")
+        }
+        // Mixed alphabets and other languages are left alone, also when unfamiliar wording is relaxed.
+        for texts in [[readQuestion, "Frоb the list"], [readQuestion, "ꜰrob the list"], [readQuestion, "下書きを確認する"], [readQuestion, "메일을 확인하기"], [readQuestion, "Проверить почту"], [readQuestion, "查看這個郵件"],
+                      ["允許Yo搜尋郵件？"]] {
+            var all = StrengthSettings()
+            for category in StrengthCategory.allCases { all[category] = .relaxed }
+            let ruling = CardRuling.judge(texts, question: texts[0], connector: "Gmail", strengths: all)
+            check(ruling.stop?.unreadable == true && ruling.stop?.category == .unfamiliar && !ruling.unfamiliar.isEmpty && ruling.stop?.note.contains("任何强度都不点") == true, "Left alone and recorded: \(texts)")
+        }
+        for texts in [[readQuestion, "Find emails from Анна Петрова"], ["Allow Yo to search the web?", "Search", "下書きを確認する"], ["允许Yo查看陳麗的邮件附件？"], ["Allow Yo to read the page about Köln?"]] {
+            check(CardRuling.judge(texts, question: texts[0], connector: "Gmail", strengths: StrengthSettings()).stop?.unreadable != true, "A foreign name or a typed value is fine: \(texts)")
+        }
+
         // Cards that wait for the user: a count and one notification each, without the text of the card.
         do {
             let strict = StrengthSettings()
