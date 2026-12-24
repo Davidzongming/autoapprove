@@ -523,8 +523,8 @@ enum MessageRecipient {
         var pieces = texts.flatMap { $0.components(separatedBy: .newlines) }
         for (label, next) in zip(pieces, pieces.dropFirst()) {
             let words = tokens(label), first = tokens(next).first
-            if let first, let last = words.last, base.contains(last.lower), words.count > 1, !buttons.contains(first.lower),
-               verbLeads.contains(words[words.count - 2].lower) { pieces.append(label + " " + next) }
+            guard let first, let last = words.last, !buttons.contains(first.lower) else { continue }
+            if telling.contains(last.lower) || base.contains(last.lower) && words.count > 1 && verbLeads.contains(words[words.count - 2].lower) { pieces.append(label + " " + next) }
         }
         pieces += pieces.filter { $0.unicodeScalars.contains { $0.properties.generalCategory == .format } }.map { piece in
             piece.unicodeScalars.map { $0.properties.generalCategory == .format ? " " : String($0) }.joined()
@@ -554,7 +554,8 @@ enum MessageRecipient {
         guard index + 1 < clause.count else { return nil }
         var next = clause[index + 1]
         if telling.contains(verb) {
-            return (next.capital || people.contains(next.lower) || (next.lower == "the" && verb.first != "t")) && !readLeads.contains(before)
+            let named = next.capital || next.han && next.text.firstMatch(chineseNoun) == nil
+            return (named || people.contains(next.lower) || (next.lower == "the" && verb.first != "t")) && !readLeads.contains(before)
                 && !RuntimeApprovalPolicy.nounLeads.contains(before) ? Use(verb: verb, doubtful: false) : nil
         }
         if otherBase.contains(verb) {
@@ -658,7 +659,13 @@ enum OtherWording {
             if line.replacingMatches(readsLive, with: " · ")
                 .firstMatch(live + "\\b") != nil { return "live system" }
         }
-        let lines = texts.flatMap { $0.components(separatedBy: .newlines) }
+        // As it is read: full-width letters and signs in their usual form, no invisible marks, and a
+        // sentence that is broken into lines also as one line.
+        let lines = texts.flatMap { text -> [String] in
+            let usual = String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.properties.generalCategory != .format })).precomposedStringWithCompatibilityMapping
+            let lines = usual.components(separatedBy: .newlines).map { $0.replacingMatches("\\s+", with: " ") }
+            return lines.count > 1 ? lines + [lines.joined(separator: " ")] : lines
+        }
         return lines.lazy.compactMap(spends).first ?? lines.lazy.compactMap(handsOver).first
     }
 

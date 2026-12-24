@@ -485,6 +485,14 @@ struct MuseCardsChecks {
                      "Allow Yo to write Anna an email?", "Text 555-1234", "Allow Yo to get this message to Anna?", "Get the file to all users"] {
             check(!RuntimeApprovalPolicy.permits([text]), "This reaches somebody too: \(text)")
         }
+        // Found by FuzzChecks: Chinese names after "notify", full-width and wrapped amounts, a line break before the name.
+        for text in ["Notify 王芳", "Inform 李雷 about it", "Notify\u{A0}王芳", "Notify\n王芳", "Notify\nAnna", "Yo wants to tell 王芳 about it"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "This tells somebody: \(text.debugDescription)")
+        }
+        for text in ["Ｗｉｒｅ ＄２０ ｔｏ Ｊｏｓé", "Transfer ＄20 to 王芳", "Move \u{2068}$1,500\u{2069} to savings", "Mo\u{200B}ve $20 to savings", "Wire\n$20 to Bob", "Ｇｉｖｅ Ｂｏｂ ＄２０", "Wire\u{A0}500\u{A0}to Bob"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "This moves money: \(text.debugDescription)")
+        }
+        check(RuntimeApprovalPolicy.permits(["Message\nHello there", "Email\nAnna Smith", "Notify 设置", "Move 5 files to Archive"]), "A field with its value sends nothing")
         for text in ["允许Yo开通付费会员？", "Allow Yo to transfer 500 to Bob?", "Allow Yo to subscribe to Pro?", "Allow Yo to get the premium plan?", "允许Yo查看航班并订票？", "允许Yo查看并买入股票？",
                      "Allow Yo to view the invoice and wire 500 to Bob?", "Allow Yo to view the live site and restart it?", "允许Yo查看线上日志并重启？", "Allow Yo to read emails and unsub?"] {
             check(!RuntimeApprovalPolicy.permits([text]), "A payment, unsubscribe or production change: \(text)")
@@ -1467,6 +1475,9 @@ struct MuseCardsChecks {
             let mixed = twoCopies(sidebarExtra: "Send the draft")
             check(mixed.cards.isEmpty && mixed.redline > 0, "A red line on one copy leaves nothing to scroll")
         }
+        // Found by FuzzChecks: the Unicode line separator broke one log entry into two lines.
+        check(!gmailCard(question: readQuestion, description: "a\u{2028}b\u{85}c").0.cards[0].summary.contains { $0.isNewline }, "A card summary is one line")
+        check(RuntimeLog.oneLine("a\u{2028}b\nc\r\nd\u{85}e") == "a b c d e", "A log entry is one line")
         check(MuseScrollPolicy.scrollAction == "AXScrollToVisible", "The only extra action is the scroll request")
 
         // Wording no rule knows: the card keeps its ordinary Allow, and its full text is kept for review.
@@ -1541,7 +1552,7 @@ struct MuseCardsChecks {
             check(small.record(card, app: "", time: Date()) == .saved, "and used again once there is room")
             // A file damaged by hand or by a full disk, readable by others.
             var damaged = try! Data(contentsOf: file)
-            damaged.append(contentsOf: [0xFF, 0x0A]); damaged.append(Data("{\"cut".utf8))
+            damaged.append(contentsOf: [0xFF, 0x0A]); damaged.append(Data("{\"a".utf8) + [0xFF] + Data("pp\":\"\"}\n".utf8)); damaged.append(Data("{\"cut".utf8))
             try! damaged.write(to: file)
             try! FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
             let reopened = UnknownCardStore(url: file)
