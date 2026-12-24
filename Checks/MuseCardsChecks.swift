@@ -406,6 +406,16 @@ struct MuseCardsChecks {
                      "查看开发给出的摘要", "提高生产力", "sort in order to compare", "Read the email from the landlord", "Read the text message"] {
             check(RuntimeApprovalPolicy.permits([text]), "Not send, payment or production wording: \(text)")
         }
+        // 发 can start the next word: 市场调研|发给客户 is not 研发.
+        for text in ["把市场调研发给客户", "把操作指引发给客户", "把索引发给客户", "把指引发信给客户", "把报告分开发给三位客户", "把附件拆开发给大家",
+                     "把文件打开发给我", "把调研发出去", "触发信息给客户", "批发信息给客户", "把开发信息给客户", "把调研发到群里", "把指引发到群里",
+                     "把调研发一封邮件给客户", "把标签发到群里", "把这批发到群里", "开始发一封邮件", "把附件取出发到群里", "并发个短信给妈妈", "写回信"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "Sending is found behind another word: \(text)")
+        }
+        for text in ["查找从北京出发到上海的航班", "搜索上海出发至东京的机票价格", "查看出发到达时间", "搜索出发往北京的高铁", "搜索始发到上海的列车",
+                     "查看并发个数", "查看签发个人证件信息", "查看返回信息"] {
+            check(RuntimeApprovalPolicy.permits([text]), "Departures and similar words send nothing: \(text)")
+        }
         // Write requests that also carry a read verb must never get the standing grant.
         for text in ["查看收件箱并起草一封邮件", "查看邮件并清空垃圾箱", "查看邮件并加星标", "查看日程并预定会议室", "查看会议并改到周五",
                      "查看设置并启用转接", "查看文件并替换内容", "Allow Yo to draft emails and look at the inbox", "Read and change labels",

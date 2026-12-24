@@ -203,7 +203,7 @@ enum RuntimeApprovalPolicy {
     // fixed pairs such as 发送邮件, so a send verb on its own is matched here.
     // Specific words only: a bare 发 would also match the noun 发件人 (sender).
     static let sendTerms = ["发送", "发消息", "发邮件", "发短信", "寄出", "寄给", "群发", "转发",
-                            "回复", "回信", "答复"]
+                            "回复", "答复"]
     // Whole English words, with their regular inflections.
     static let sendWords = ["send", "sent", "resend", "resent", "reply", "replies", "replied", "forward", "respond"]
 
@@ -219,13 +219,21 @@ enum RuntimeApprovalPolicy {
     private static let sendPattern = "(发|寄)(了|过)?\(quantity)(封|条|个|份|则|张|篇|些)|回(了|过)?\(quantity)(封|条)"
         + "|发(出|给|信|到|往|至|回|我|你|您|他|她|文件|图片|照片|附件|通知|邀请|私信|微信)|回(邮件|消息|短信)"
     // Compounds whose last character is 发 or 回 but which send nothing (开发, 触发, 返回).
-    // 公开发 means "send publicly", so its 开发 is not such a compound.
-    private static let compounds = "(?<!公)开发|研发|触发|引发|激发|启发|爆发|突发|批发|颁发|沙发|返回|撤回|找回|取回|收回|退回|召回|驳回"
+    // The character in front decides: 调研|发到群里, 分开|发 and 标签|发 do send. In doubt it is sending.
+    private static let compounds = "(?<![公分拆打展离避])开发|(?<![调教科钻])研发|(?<!接)触发|(?<![指索牵吸导])引发"
+        + "|激发|启发|爆发|突发|(?<![一这那两整大每几])批发|颁发|沙发|(?<!开)始发|(?<![标书])签发|并发(?=个数|数|量)"
+        + "|(?<![取拿导找列挑选调写做输提抽截转划画整])出发|返回|撤回|找回|取回|收回|退回|召回|驳回"
+    // 发出, 发给, 发信 and 回信 always count, except in these phrases when nothing after them is given to anyone.
+    private static let certainTerms = ["发出", "发给", "发信", "回信"]
+    private static let harmless = "((?<![公分拆打展离避])开发|(?<![调教科钻])研发)(信息|给出)(?![^,.!?;。]*给)"
+        + "|(返回|撤回|找回|取回|收回|退回|召回|驳回)信"
 
     /// The send wording found on the card, or nil when there is none.
     static func sendTerm(_ texts: [String]) -> String? {
         let text = searchable(texts)
         if let term = sendTerms.first(where: { text.contains(ApprovalRules.normalize($0)) }) { return term }
+        let certain = text.replacingOccurrences(of: harmless, with: "·", options: .regularExpression)
+        if let term = certainTerms.first(where: certain.contains) { return term }
         let plain = text.replacingOccurrences(of: compounds, with: "·", options: .regularExpression)
         if let match = plain.range(of: sendPattern, options: .regularExpression) { return String(plain[match]) }
         let forms = Set(sendWords.flatMap(inflections))
