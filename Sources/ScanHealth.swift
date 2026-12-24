@@ -168,6 +168,7 @@ enum RuntimeApprovalPolicy {
                           "生产服务器", "生产数据库", "生产系统", "生产集群", "生产库", "部署到生产"]
         return !prohibited.contains { text.contains(ApprovalRules.normalize($0)) }
             && !words(texts).contains(where: isProhibited) && !mentions(purchasePhrases, in: words(texts))
+            && !sentences(texts).contains(where: checksOut)
             && text.range(of: "买了?\(quantity)(张|件|个|份|台|本)", options: .regularExpression) == nil
             && sendTerm(texts) == nil
     }
@@ -177,7 +178,7 @@ enum RuntimeApprovalPolicy {
     // Past forms such as "paid" describe a record ("search paid invoices"), not a payment.
     static let prohibitedWords: Set<String> = ["pay", "pays", "paying", "buy", "buys", "buying", "purchasing",
                                                "unsubscribing", "prod"]
-    // Matched inside one word: "check out the events" and "reproduction" are neither.
+    // Matched inside one word: "reproduction" is not "production".
     private static func isProhibited(_ word: String) -> Bool {
         prohibitedWords.contains(word) || word.contains("checkout")
             || word.replacingOccurrences(of: "reproduction", with: "").contains("production")
@@ -186,6 +187,33 @@ enum RuntimeApprovalPolicy {
         (["place", "places", "placing", "submit", "submits", "submitting"], ["order", "orders", "the order", "an order", "your order", "my order"]),
         (["transfer", "transfers", "transferring", "wire", "wires", "wiring"], ["money", "funds", "the money", "the funds"]),
     ]
+
+    /// "check out" means paying unless it is followed by something to look at
+    /// ("check out the latest events") that is not a cart or an order.
+    private static func checksOut(_ tokens: [String]) -> Bool {
+        tokens.indices.dropLast().contains { index in
+            guard ["check", "checks", "checking"].contains(tokens[index]), tokens[index + 1] == "out" else { return false }
+            let next = tokens.dropFirst(index + 2).prefix(6)
+            let looking: Set<String> = ["the", "this", "these", "those", "that", "what", "how", "why", "whether", "some", "which"]
+            let bought: Set<String> = ["cart", "carts", "basket", "bag", "order", "orders", "item", "items", "purchase", "purchases"]
+            return !looking.contains(next.first ?? "") || next.contains(where: bought.contains)
+                || (index >= 2 && tokens[index - 1] == "to" && ["proceed", "continue", "ready", "go"].contains(tokens[index - 2]))
+        }
+    }
+
+    /// The words of each sentence or clause. A label is a unit of its own; when it goes on in
+    /// lower case it may also continue the one before, so both readings are returned.
+    private static func sentences(_ texts: [String]) -> [[String]] {
+        let pieces = texts.flatMap { $0.components(separatedBy: .newlines) }
+        var joined = ""
+        for piece in pieces {
+            let first = piece.unicodeScalars.first { $0.properties.generalCategory != .format && $0 != " " }
+            joined += (first.map { ("a"..."z").contains($0) } == true ? " " : "\n") + piece
+        }
+        return (pieces + joined.components(separatedBy: .newlines)).flatMap {
+            $0.components(separatedBy: CharacterSet(charactersIn: ".!?。！？;；,，、…"))
+        }.map { words([$0]) }
+    }
 
     /// True when a verb is directly followed by one of its objects.
     private static func mentions(_ phrases: [(verbs: Set<String>, objects: Set<String>)], in tokens: [String]) -> Bool {

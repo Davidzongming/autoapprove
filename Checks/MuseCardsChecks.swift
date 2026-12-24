@@ -416,6 +416,13 @@ struct MuseCardsChecks {
                      "查看并发个数", "查看签发个人证件信息", "查看返回信息"] {
             check(RuntimeApprovalPolicy.permits([text]), "Departures and similar words send nothing: \(text)")
         }
+        for text in ["Proceed to check out", "Check out your shopping cart", "Click Check out on Amazon", "Check out now", "Check out",
+                     "Check out the cart", "Go to check out the order", "Checking out with PayPal", "Search flights, then check out"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "Checking out is paying: \(text)")
+        }
+        check(!RuntimeApprovalPolicy.permits(["Check out", "The shop opens at nine"]), "A checkout button is not joined with the next label")
+        check(RuntimeApprovalPolicy.permits(["Check out what is on this week", "Check out the shop's opening hours"]),
+              "Checking out something to look at is not paying")
         // Write requests that also carry a read verb must never get the standing grant.
         for text in ["查看收件箱并起草一封邮件", "查看邮件并清空垃圾箱", "查看邮件并加星标", "查看日程并预定会议室", "查看会议并改到周五",
                      "查看设置并启用转接", "查看文件并替换内容", "Allow Yo to draft emails and look at the inbox", "Read and change labels",
