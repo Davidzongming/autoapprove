@@ -568,23 +568,37 @@ enum MuseAlwaysEligibility {
     private static let things = "(?:emails?|mail|messages|files?|documents?|docs?|events?|threads?|notes?|pages?|calendars?|contacts?|attachments?|labels?|dates?|times?|subjects?|senders?|amounts?|totals?"
         + "|folders?|spreadsheets?|sheets|slides|comments?|remarks|issues?|pull requests|reviews|reminders?|tasks?|meetings?|channels?|conversations?|contents?|details|metadata|info|information|data"
         + "|availability|schedules?|bookings|reservations|news|prices|weather|locations?|repositories|repos|branches|commits|lists?|results?|history|profiles?|users|links?|summary|summaries|reports?|items|photos|status)\\b"
+    // After "and", singulars such as contact, file and comment may be verbs: "find and contact Anna".
+    private static let moreThings = "(?:emails|messages|files|documents|docs|events|threads|notes|pages|calendars?|contacts|attachments|labels|dates|times|subjects|senders|amounts|totals"
+        + "|folders|spreadsheets|sheets|slides|comments|remarks|issues|pull requests|reviews|reminders|tasks|meetings|channels|conversations|contents|details|metadata|info|information|data"
+        + "|availability|bookings|reservations|news|prices|weather|locations|repositories|repos|branches|commits|lists|results|history|profiles|users|links|summaries|reports|items|photos|status"
+        + "|email(?=\\s+(?:and|or)\\b))\\b"
     private static let dates = "(?:today|yesterday|tomorrow|last|this|next|january|february|march|april|may|june|july|august|september|october|november|december"
         + "|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b"
     private static let which = "(?:(?:the|a|an|my|your|our|their|its|all|any|other|related|recent|latest|newest|upcoming|unread|new|today's|google|gmail|calendar|email|stock)\\s+)"
     private static let joints = "(?i:\\b(?:and|then|or|plus|while|before|after|by|so|via|also)\\b)|[,;&+()\\[\\]–—|]|\\s[-/]\\s|:\\s"
     private static let apps = "(?:Gmail|Outlook|Slack|Notion|Dropbox|Drive|GitHub|Google\\s+(?:Calendar|Drive|Docs|Sheets|Slides)|Calendar)(?=\\s*(?:$|,|(?:and|or|for|from|in)\\b))"
     private static let toLeads = "(?i:access|related|similar|reactions?|connected|linked|due|respect|regard)"
-    private static let chineseThings = "(?:最近的?|最新的?|未读的?|相关的?|其他|所有|全部|你的|您的|我的|来自|关于|包括)*(?:邮件|附件|文件夹|文件|文档|日历|日程|会议|提醒|消息|信息|联系人|标签|内容|详情|日期|时间|金额|主题|发件人|收件人|标题"
-        + "|评论|页面|频道|任务|链接|数据|笔记|表格|照片|列表|天气|新闻|记录|历史|状态|结果|报告|安排)"
-    private static let chineseJoints = "并|然后|随后|接着|之后|以后|后(?!台|续|面|端)|再|同时|顺便|以便|(?<!未|原|本|近|以|往)来(?!自|源|往|信)|(?<!过)去(?!年)|和|与(?!会)|(?<!涉|普)及(?!时)|[、,，;；:：（()）—]"
-    // Names of rows in the details, and values such as "gmail", users.messages.list, in:inbox, 1.
-    private static let row = "^(?:[^\\s\\p{Han}]+|(?:[^\\s\\p{Han}]+[:=][^\\s\\p{Han}]+\\s*)+|(?i:max(?:imum)?)\\s+\\w+|(?i:GET)\\s+/\\S*"
-        + "|主机|方法|路径|政策|策略|连接器|操作|动作|参数|详情|任务|账号|账户|发件人|收件人|主题|标题|数量|日期|时间|最多[\\p{Han}]{1,4})$"
+    private static let chineseThings = "(?:最近的?|最新的?|未读的?|相关的?|其他|所有|全部|你的|您的|我的|来自|关于|包括)*(?:邮件|附件|文件夹|文件|文档|日历|日程|会议|消息|信息|联系人|内容|详情|日期|时间|金额|主题|发件人|收件人|标题"
+        + "|页面|频道|数据|笔记|表格|照片|列表|天气|新闻|历史|状态|结果"
+        // Verbs too, unless nothing follows them.
+        + "|(?:提醒|标签|评论|任务|链接|记录|报告|安排)(?=$|的|[和与及、]))"
+    // After these only a verb can follow, after the others also a noun.
+    private static let chineseVerbJoints = "并|然后|随后|接着|之后|以后|后(?!台|续|面|端)|再|同时|顺便|以便|(?<!未|原|本|近|以|往)来(?!自|源|往|信)|(?<!过)去(?!年)|[，,；;：（()）—]|:(?=\\s|\\p{Han})"
+    private static let chineseNounJoints = "和|与(?!会)|(?<!涉|普)及(?!时)|、"
+    // Rows of the details: names, plain values, search operators, and API methods that read.
+    private static let row = "^(?:[0-9][0-9.,:-]*|(?!(?i:body|amount|text|message|recipient)[:=])[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+(?:\\s+[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+)*"
+        + "|(?i:max(?:imum)?)\\s+\\w+|(?i:page size|host|method|path|policy|action|search|query|connector|account|limit|details|scope|type|service|name|subject|label|labels|date|folder|calendar)"
+        + "|(?i:gmail|outlook|slack|notion|google|google drive|google calendar|drive|dropbox|github|primary|inbox|me|true|false|none)"
+        + "|(?i:GET)\\s+/\\S*|(?i:https?://)\\S+|/?[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*[./](?:list|get|search|history|read|query|fetch|find|info|com|org|net|ai|io)(?:[A-Z][A-Za-z]*)?"
+        + "|主机|方法|路径|政策|策略|连接器|操作|动作|参数|详情|任务|账号|账户|发件人|收件人|主题|标题|搜索|数量|日期|时间|最多[\\p{Han}]{1,4})$"
+    // "Host: api.notion.com" in one text.
+    private static let rowName = "^(?i:host|method|path|policy|action|主机|方法|路径|政策|操作)\\s*[:：]\\s*(?=\\S)"
     // The title of the chat a task comes from says nothing about the permission.
     private static let origin = "^此任务来自(?:旁聊|侧聊)(?:“[^”]*”)?$|^(?i:this task comes from a side chat)(?:\\s*[“\"][^”\"]*[”\"])?$"
     private static let extraWords = ["restart", "reboot", "terminate", "kill", "stop", "deploy", "upgrade", "downgrade", "wire", "ping", "notify", "whatsapp", "venmo", "zelle", "destroy", "purge",
-                                     "erase", "wipe", "drop", "reset", "rotate", "shut", "quit", "unsub", "nuke", "rollback", "call", "scale"]
-    private static let extraChinese = "重启|停止|终止|部署(?!日志|状态|记录|文档|历史)|升级|回滚(?!日志|记录|历史)|订票|买入|卖出|开通|销毁|留言给|打电话|呼叫|搞定|[把给替向](?!我|你|您)"
+                                     "erase", "wipe", "drop", "reset", "rotate", "shut", "quit", "unsub", "nuke", "rollback", "call", "scale", "phone", "approve", "rsvp"]
+    private static let extraChinese = "重启|停止|终止|部署(?!日志|状态|记录|文档|历史)|升级|回滚(?!日志|记录|历史)|订票|买入|卖出|开通|销毁|留言给|打电话|呼叫|搞定|还款(?!记录|提醒|日|计划|通知|邮件|明细)|缴纳|代扣|(?<!可)联系(?!人|方式|信息)|私聊(?!记录|列表)|杀(?!毒)|[扩缩]容|申请|外卖(?!订单|记录|平台)|(?:通知|提醒)(?=[他她它\\p{Han}])(?!邮件|设置|中心|列表|记录|事项|历史|内容|消息|和|与|及|的|里|中|时间)|[把给替向](?!我|你|您)"
     static let longest = 4_000
 
     /// An action in words the write list does not know, or nil.
@@ -604,9 +618,10 @@ enum MuseAlwaysEligibility {
         return sentences.lazy.map(plain).filter { !$0.isEmpty }.compactMap(beyondReading).first
     }
 
-    private static func beyondReading(_ sentence: String) -> String? {
-        if sentence.firstMatch(origin) != nil { return nil }
-        if let term = extra(sentence) { return term }
+    private static func beyondReading(_ label: String) -> String? {
+        if label.firstMatch(origin) != nil { return nil }
+        if let term = extra(label) { return term }
+        let sentence = label.replacingMatches(rowName, with: "")
         if sentence.firstMatch(row) != nil { return nil }
         guard startsWithRead(sentence) else { return String(sentence.prefix(20)) }
         // "Anna and Bob", "Drive, Slack": one more name after a name is one more thing to read.
@@ -614,12 +629,15 @@ enum MuseAlwaysEligibility {
             .replacingMatches("(?<=[\\p{L}])\\s*(?:,|(?:,\\s*)?\\b(?:and|or)\\b)\\s*" + apps, with: "")
             .replacingMatches("(\\b(?:from|in|for|with)\\s+\\p{Lu}\\p{Ll}+)\\s+(?:and|or)\\s+\\p{Lu}\\p{Ll}+$", with: "$1")
         func found(_ pattern: String) -> String? { line.firstMatch(pattern).map { String(line[$0]).trimmingCharacters(in: .whitespaces) } }
-        return found("(?:" + joints + ")\\s*(?!\\s|$|" + joints + "|(?i:" + reading + "\\b(?!\\s+in\\b)|" + which + "|" + things + "|" + dates + ")|(?<=,\\s|,)[0-9]|(?<=before |after )[0-9]|\\p{Han})\\S+")
+        // The rest of a sentence that stops at "and" is in the next label.
+        return found("(?i:\\b(?:and|then|or|plus|to|by|please))$|(?:并|和|然后|再|与)$")
+            ?? found("(?:" + joints + ")\\s*(?!\\s|$|" + joints + "|(?i:" + reading + "\\b(?!\\s+in\\b)|" + which + "|" + moreThings + "|" + dates + ")|(?<=,\\s|,)[0-9]|(?<=before |after )[0-9]|\\p{Han})\\S+")
             ?? found("(?<!\\b" + toLeads + "\\s)(?i:\\bto)\\s+(?!(?i:" + reading + "\\b|" + dates + "|me\\b|you\\b|us\\b)|[0-9])\\S+")
             ?? found("(?i:\\b(?:get(?:s|ting)?|list(?=\\s+(?:my|your|a|an|the)\\b))\\s+(?!" + which + "{0,4}" + things + "(?!.*\\b(?:out|down|off|over|away|back)\\b))\\S+)")
             ?? found("(?i:\\bfetch)\\s+\\p{Lu}\\p{L}+\\s+(?i:an?|the)\\b")
-            ?? found("获取(?!\\s*[A-Za-z ]{0,20}[中里上]?的?" + "(?:后台|最近的?|最新的?)?\\s*" + chineseThings + ")\\S{0,6}")
-            ?? found("(?:" + chineseJoints + ")\\s*(?!\\s|$|" + chineseJoints + "|" + readingChinese + "|" + chineseThings + "|[A-Za-z0-9])\\S{1,6}")
+            ?? found("获取(?!\\s*[A-Za-z ]{0,20}[中里上]?的?(?:后台|最近的?|最新的?)?\\s*" + chineseThings + ")\\S{0,6}")
+            ?? found("(?:" + chineseVerbJoints + ")\\s*(?!\\s|$|" + chineseVerbJoints + "|" + readingChinese + "|来自|关于|包括)\\S{1,6}")
+            ?? found("(?:" + chineseNounJoints + ")\\s*(?!\\s|$|" + chineseNounJoints + "|" + readingChinese + "|" + chineseThings + "|[A-Za-z0-9])\\S{1,6}")
     }
 
     /// The first write or sensitive word, or nil.

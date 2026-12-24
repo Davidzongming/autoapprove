@@ -526,6 +526,25 @@ struct MuseCardsChecks {
                 check(card.cards.count == 1 && card.cards[0].alwaysBlock == nil, "An everyday read keeps Always allow: \(text) \(card.cards.first?.alwaysBlock ?? "blocked")")
             }
         }
+        // Trigger: nouns that are also verbs after "and", Chinese without a joining word, and details that contradict the question.
+        for texts in [["Allow Yo to find and contact Anna?"], ["Allow Yo to find a plumber and contact them?"], ["允许Yo查看日程并提醒王芳？"], ["允许Yo查看邮件并报告老板？"],
+                      ["Allow Yo to read the PR and comment on it?"], ["允许Yo读取帖子并评论？"], ["允许Yo查看日程并安排会议？"], ["Allow Yo to read the email and file a claim?"],
+                      ["Allow Yo to view the calendar and task Anna?"], ["允许Yo查看账单还款500元？"], ["允许Yo查看账单缴纳水费？"], ["允许Yo查看账单代扣500元？"], ["允许Yo查看房源联系房东？"],
+                      ["允许Yo查看日程通知王芳？"], ["允许Yo查看微信私聊王芳？"], ["允许Yo查看线上日志杀进程？"], ["允许Yo查看日志扩容集群？"], ["允许Yo查看订单申请退款？"], ["允许Yo查看菜单点外卖？"],
+                      [readQuestion, "charges.capture"], [readQuestion, "invoices.finalize"], [readQuestion, "sms.dispatch"], [readQuestion, "trades.sell"], [readQuestion, "instances.start"],
+                      [readQuestion, "/v1/pods/evict"], [readQuestion, "RSVP"], [readQuestion, "Approve"], [readQuestion, "body=hi"], [readQuestion, "Action: Approve"],
+                      ["Allow Yo to look up Anna and", "contact", "her"], ["Allow Yo to look up Anna and", "phone", "her"], ["Allow Yo to search", "Gmail", "and", "RSVP"], ["允许Yo查看文件并", "Anna"], ["允许Yo查看文件并ping Anna？"], ["允许Yo查看文件后Slack王芳？"]] {
+            check(Eligible.block(texts, question: texts[0]) != nil || !RuntimeApprovalPolicy.permits(texts), "Not a plain read: \(texts)")
+        }
+        for texts in [[readQuestion, "Host: api.notion.com"], [readQuestion, "Page size", "10"], [readQuestion, "conversations.history"], [readQuestion, "GET /gmail/v1/users/me/messages"],
+                      [readQuestion, "from:anna newer_than:7d"], [readQuestion, "Host", "gmail.googleapis.com"], ["允许Yo查看退款政策？"], ["允许Yo查看联系人和提醒？"]] {
+            check(Eligible.block(texts, question: texts[0]) == nil, "A plain read with its details: \(texts) \(Eligible.block(texts, question: texts[0]) ?? "")")
+        }
+        // Trigger: a link with many parameters made one pattern try every way to split it.
+        let link = Date()
+        for text in ["https://mail.example.com/search?q=lease&from=anna&to=bob&after=2026&label=inbox&max=10&page=2&a=1&b=2&c=3&d=4 see more", String(repeating: "a=:b", count: 12) + " x y",
+                     String(repeating: "a:", count: 60) + " x", String(repeating: "a.b/", count: 60) + " x"] { _ = gmailCard(question: readQuestion, description: text) }
+        check(Date().timeIntervalSince(link) < 5, "A long link does not stall a scan")
         // Trigger: a chain of joining words made one pattern take seconds.
         let started = Date()
         for filler in ["并再然后", "and ", "Read the report, ", "a (b) "] { _ = gmailCard(question: "Read " + String(repeating: filler, count: 20_000 / filler.count), description: "x") }
