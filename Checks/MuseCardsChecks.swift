@@ -506,6 +506,8 @@ struct MuseCardsChecks {
                 check(card.cards.count == 1 && card.cards[0].alwaysBlock == nil, "A plain read keeps Always allow: \(text) \(card.cards.first?.alwaysBlock ?? "blocked")")
             }
         }
+        check(gmailCard(question: "Frobnicate the list", description: "x").0.cards.first?.alwaysBlock?.contains("读取开头") == true,
+              "A question that does not start by reading never gets Always allow")
         // Paying, unsubscribing and production in other words.
         for text in ["允许Yo付费？", "付钱", "付定金", "付500元", "付清余额", "充值", "续费", "交房租", "发红包给王芳", "买单", "刷卡", "结清余额", "还信用卡", "打赏主播", "汇500元", "转500元给王芳",
                      "Allow Yo to wire $500 to Bob?", "transfer $500 to Bob", "Venmo Bob $20", "Reimburse Bob", "Refund the customer", "Charge the card", "Tip the driver",
