@@ -35,13 +35,20 @@ final class DeadlineCompletion<Value>: @unchecked Sendable {
 }
 
 enum AsyncDeadline {
+    /// `onFinish` receives the operation's value before the caller does, and also when the
+    /// deadline has already passed and the caller will never see it.
     static func run<Value>(seconds: TimeInterval, onTimeout: @escaping @Sendable () -> Void = {},
+                           onFinish: @escaping (Value) async -> Void = { _ in },
                            operation: @escaping () async throws -> Value) async throws -> Value {
         try await withCheckedThrowingContinuation { continuation in
             let completion = DeadlineCompletion<Value>(continuation)
             completion.arm(after: seconds, timeout: onTimeout)
             Task {
-                do { completion.resolve(.success(try await operation())) }
+                do {
+                    let value = try await operation()
+                    await onFinish(value)
+                    completion.resolve(.success(value))
+                }
                 catch { completion.resolve(.failure(error)) }
             }
         }

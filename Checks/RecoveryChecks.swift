@@ -141,6 +141,21 @@ struct RecoveryChecks {
             }
             check(false, "Missing completion must time out")
         } catch is ScanTimeout { check(Date().timeIntervalSince(start) < 1, "Round deadline returns without awaiting stalled task") }
+        // The audit lines of a press must be delivered whether or not the caller is still waiting.
+        let delivered = LineCollector()
+        let onTime = try await AsyncDeadline.run(seconds: 5, onFinish: { (value: String) in await delivered.add(value) }) { "on time" }
+        let firstLines = await delivered.lines
+        check(onTime == "on time" && firstLines == ["on time"], "A result is delivered once, before the caller continues")
+        do {
+            _ = try await AsyncDeadline.run(seconds: 0.02, onFinish: { (value: String) in await delivered.add(value) }) {
+                try await Task.sleep(nanoseconds: 80_000_000)
+                return "late"
+            }
+            check(false, "The caller must see the timeout")
+        } catch is ScanTimeout { }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        let allLines = await delivered.lines
+        check(allLines == ["on time", "late"], "A result that arrives after the deadline is still delivered for the audit log")
         let cancelled = RunPermit()
         let late = DeadlineProbe()
         do {
@@ -155,6 +170,10 @@ struct RecoveryChecks {
         check(!sent, "Late completion cannot send input or overwrite timed-out result")
         print("Passed \(count) recovery/health/policy checks")
     }
+}
+actor LineCollector {
+    var lines: [String] = []
+    func add(_ line: String) { lines.append(line) }
 }
 actor DeadlineProbe {
     var sent = false

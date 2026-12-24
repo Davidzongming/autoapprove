@@ -669,15 +669,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                         gate.clicked(candidate.promptID, method: candidate.method)
                         activeAttempt = (ticket, candidate, roundPermit)
                         scanHealth.phase("点前复核/发送动作", ticket: ticket)
-                        let report = try await AsyncDeadline.run(seconds: roundPermit.remaining, onTimeout: { roundPermit.cancel() }) {
+                        // Audit lines are logged on every path: an unsent Always Allow, a run paused
+                        // while the press was in flight, and a press that returns after the deadline.
+                        let report = try await AsyncDeadline.run(seconds: roundPermit.remaining, onTimeout: { roundPermit.cancel() },
+                                                                 onFinish: { [weak self] (report: ApprovalReport) in
+                            await self?.appendLogs(report.logs)
+                        }) {
                             await detector.performMuse(candidate, permit: roundPermit)
                         }
                         guard running, permit.isActive(), scanHealth.accepts(ticket) else { return }
                         guard roundPermit.isActive() else { throw ScanTimeout() }
                         let attempt = (ticket, candidate, roundPermit)
                         activeAttempt = nil
-                        // Audit lines are logged on every path, including an unsent Always Allow.
-                        for line in report.logs { appendLog(line) }
                         if let skipped = report.skippedFrame {
                             recoverAttempt(attempt, reason: skipped.message)
                             setState(skipped.message)
@@ -761,6 +764,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         } else {
             statusBadge.update(dryRun.state == .on ? .recognizing : .clicking)
         }
+    }
+
+    private func appendLogs(_ messages: [String]) {
+        for message in messages { appendLog(message) }
     }
 
     private func appendLog(_ message: String) {
