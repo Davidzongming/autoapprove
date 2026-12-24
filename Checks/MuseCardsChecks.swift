@@ -434,6 +434,12 @@ struct MuseCardsChecks {
                       ["Let her email the landlord"], ["By emailing the landlord"], ["Allow Yo to email", "the landlord"], ["Read the lease", "Email the landlord"]] {
             check(!RuntimeApprovalPolicy.permits(texts), "Writing to someone is sending: \(texts)")
         }
+        for text in ["View\u{200B}delete threads", "Gmail\u{200E}delete threads", "View \u{2068}Gmail\u{2069}delete threads"] {
+            check(Eligible.block([text])?.contains("写入类") == true, "An invisible character does not hide the next word: \(text.debugDescription)")
+        }
+        for text in ["pro\u{2063}duction", "View\u{200B}send draft", "pro\u{2068}duction"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "Invisible characters are read both ways: \(text.debugDescription)")
+        }
         // Write requests that also carry a read verb must never get the standing grant.
         for text in ["查看收件箱并起草一封邮件", "查看邮件并清空垃圾箱", "查看邮件并加星标", "查看日程并预定会议室", "查看会议并改到周五",
                      "查看设置并启用转接", "查看文件并替换内容", "Allow Yo to draft emails and look at the inbox", "Read and change labels",

@@ -287,16 +287,25 @@ enum RuntimeApprovalPolicy {
     }
 
     /// Lowercased ASCII words; camelCase and dotted API names are split.
+    /// An invisible character may sit inside a word or between two, so when there is one the
+    /// text is also read with all of them removed and with all of them as spaces.
     static func words(_ texts: [String]) -> [String] {
+        let joined = texts.joined(separator: " ")
+        // Bidi isolates usually separate words: Muse puts them around names.
+        let main = split(joined.unicodeScalars.filter { !invisible.contains($0) })
+        guard joined.unicodeScalars.contains(where: { $0.properties.generalCategory == .format }) else { return main }
+        let removed = split(joined.unicodeScalars.filter { $0.properties.generalCategory != .format })
+        let spaced = split(joined.unicodeScalars.map { $0.properties.generalCategory == .format ? " " : $0 })
+        return main + [removed, spaced].filter { $0 != main }.flatMap { [""] + $0 }
+    }
+
+    private static func split(_ plain: [Unicode.Scalar]) -> [String] {
         var out: [String] = []
         var current = ""
         var previousLower = false
         // "SMTPSend" is also read as "smtp send". The extra words follow the original ones, set
         // apart by an empty word so that they never form a phrase with them.
         var extra: [String] = []
-        // Full-width letters read as ASCII, and invisible characters do not split a word.
-        // Bidi isolates do: Muse puts them around names, next to other words.
-        let plain = texts.joined(separator: " ").unicodeScalars.filter { !invisible.contains($0) }
         func finish() {
             guard !current.isEmpty else { return }
             out.append(current.lowercased())
@@ -306,6 +315,7 @@ enum RuntimeApprovalPolicy {
             }
             current = ""
         }
+        // Full-width letters read as ASCII.
         for scalar in String(String.UnicodeScalarView(plain)).precomposedStringWithCompatibilityMapping.unicodeScalars {
             let letter = scalar.isASCII && CharacterSet.letters.contains(scalar)
             let upper = letter && CharacterSet.uppercaseLetters.contains(scalar)
