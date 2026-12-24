@@ -50,7 +50,7 @@ The fourth reviewer compared the old and new code on the same inputs and found 1
 | R2 | Critical | "Proceed to check out" was no longer red-lined and could get Always allow | Fixed `e877a71` |
 | R3 | High | "Read your email?" followed by a label starting with "The" was red-lined | Fixed `f958696` |
 | R4 | Medium | 从北京出发到上海 was red-lined as sending | Fixed with R1 |
-| R5 | Medium | Best Buy and 生产库存 were red-lined. So are "pay stubs", 转账记录 and "prod-dashboard" | First two fixed `0285f63`; the rest is open question 6 |
+| R5 | Medium | Best Buy and 生产库存 were red-lined. So are "pay stubs", 转账记录 and "prod-dashboard" | First two fixed `0285f63`; the rest stays blocked, see ruling 6 |
 | R6 | Medium | Back-to-back requests with the same question but different text share one budget of six presses | Kept, see choices |
 | R7 | Low to medium | An invisible character between two words hid the second one from the Always allow check | Fixed `94974e6` |
 | R8 | Low to medium | Fix 5 missed the connector name when it was spelled with invisible characters | Fixed `1cd6b84` |
@@ -92,31 +92,68 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 
 ## Choices made without asking
 
-- "email", "message" and "text" count as sending only before the, him, her, them, us, me or everyone. "Read the email from Anna" stays allowed, but "message Anna" passes the red line.
+- "email", "message" and "text" count as sending only before the, him, her, them, us, me or everyone. "Read the email from Anna" stays allowed, but "message Anna" passes the red line. Changes in the next build, see ruling 4.
 - "paid" and "bought" are not red-line words, because "search paid invoices" is a read.
-- Publishing and posting (发布, post, share) rule out Always allow but are not a red line.
+- Publishing and posting (发布, post, share) rule out Always allow but are not a red line. Changes in the next build, see ruling 1.
 - Two requests with the same label and question share one hold and one budget, because nothing reliable tells them apart. If Muse shows many such requests without a pause, the app stops after six presses and waits until the request has been gone for two reads. In the captured cards the text was identical anyway, so this limit already applied to them.
 - The card fingerprint is unchanged, so old and new log lines can be compared.
 - A bare word such as 出发 or 开发 before 到 or 信息 is treated as harmless only in fixed phrases. In doubt the text counts as sending.
 - "Check out" never gets Always allow, even where it only means looking at something.
 - The version number, README release status and release files were left alone. The README has a section on the unreleased changes.
-- A changed setting still shows the 已自行暂停 warning while the app is running, since it was not clear whether that is intended.
+- A changed setting still shows the 已自行暂停 warning while the app is running, since it was not clear whether that is intended. Confirmed, see ruling 3.
 
-## Open questions
+## Questions, all resolved
 
-1. Should publishing and posting be a red line?
-2. "Allow access to …" counts as read-only and can get Always allow. Is that what you want?
-3. Should the app show 已自行暂停 when it stopped because you changed a setting?
-4. Should names count as recipients ("message Anna")? It would also block some harmless cards.
-5. When a real red-line card appears, can you save its text? It would show whether the word lists match what Muse writes.
-6. Should reading about payments and production stay blocked ("pay stubs", 转账记录, "prod-dashboard")? 付款 always worked this way, and blocking is the safe side.
+The owner ruled on all six on December 24, 2026:
+
+- The red-line and Always allow choices become options in the planned strength settings per category. The default is the strict setting: not allowed.
+- Everything else follows the recommendation in this file.
+
+**Nothing in this section is implemented on this branch.** The last column shows where today's code differs.
+
+| # | Question | Ruling | Code on this branch |
+| --- | --- | --- | --- |
+| 1 | Should publishing and posting be a red line? | **Resolved: option.** By default these cards are not pressed | **Looser than the ruling:** gets the ordinary Allow, never Always allow |
+| 2 | Should "Allow access to …" count as read-only and get Always allow? | **Resolved: option.** By default it never gets Always allow | **Looser than the ruling:** can get Always allow |
+| 3 | Should 已自行暂停 appear when a changed setting stopped the app? | **Resolved: keep it.** Not covered by the options, and this file left the behaviour as it was | Matches |
+| 4 | Should names count as recipients ("message Anna")? | **Resolved: option.** By default they count, so the card is not pressed | **Looser than the ruling:** passes the red line |
+| 5 | Can the text of a real red-line card be saved? | **Resolved: yes, through feature 1 below,** in a local file. Until then, save the text by hand if such a card appears | Not recorded |
+| 6 | Should reading about payments and production stay blocked? | **Resolved: option.** By default it stays blocked | Matches |
+
+## Design note: strength options in the next build
+
+**What an option does.** Each category gets a strength, which sets the most the app may press on a matching card. Strict is the default; relaxed applies only after the user has chosen it.
+
+| Category | Strict (default) | Relaxed |
+| --- | --- | --- |
+| Publishing and posting (发布, post, share) | Nothing | Ordinary Allow, never Always allow |
+| Writing to a named person ("message Anna") | Nothing | Names are ignored, as today. "message the landlord" stays blocked |
+| Only reading about payments or production ("pay stubs", 转账记录) | Nothing | Ordinary Allow, never Always allow |
+| Access requests ("Allow access to …", 访问) | Ordinary Allow, never Always allow | Always allow, if everything else on the card is read-only |
+
+**Two readings of the ruling to check before building**
+
+- For access requests, "not allowed" is taken to mean that Always allow is not allowed. The ordinary Allow stays, because the question was only about Always allow.
+- Actually sending, paying, unsubscribing or changing production gets no relaxed setting. The questions did not ask for one, and it is the app's main protection.
+
+**Rules the build must keep**
+
+1. **Strict whenever in doubt.** A missing, unknown or unreadable value means strict. Settings saved by an older version have no strengths; they must still load, with every category strict.
+2. **The strictest match wins,** across all categories and all copies of a request. A relaxed category never lifts another block. Computer control still never gets Always allow.
+3. **One set of strengths per press.** The scan and the check right before the press use the same values. Changing a strength stops the run, like any other setting, so an old plan cannot be pressed.
+4. **Visible and logged.** The window shows which categories are relaxed. The log names the category, the strength and the matched word (feature 1).
+5. **Tested before use.** Every category needs checks in Chinese and English for both strengths, and for old and damaged settings files. Compare old and new rules over generated texts again: with everything strict, nothing may be allowed that this branch blocks.
+
+**What the user will notice.** With the defaults, more cards wait than on this branch: publishing and posting, and messages to named people. Access requests get asked again instead of a standing grant. The notification in feature 2 therefore becomes more useful. Recognising names may also block harmless cards such as "read message Anna wrote"; those need their own checks.
+
+**Order.** First combine build 23 with this branch and review it. Then add the options as a separate change, using the category names from the planned settings. That plan is not in this repository, so the names above are placeholders.
 
 ## Five features to consider next
 
-None of these are built. They are in the order I would do them.
+None of these are built. They are in the order I would do them. The strength options were decided later and are described in the design note above.
 
 1. **Record why a card was left alone.** Keep the matched word and the card text for red-lined and skipped cards, in a local file only you can read. Today a blocked card leaves almost no trace, so neither missed nor false blocks can be corrected. Small.
 2. **Tell the user when a card needs them.** Show a macOS notification and a menu bar count when a red-lined or skipped card is waiting. Otherwise Muse can wait for hours without anyone noticing. Small.
 3. **Run the checks on a Mac for every push.** A GitHub Actions macOS job with `check.sh` and an unsigned build would cover what could not be tested here. Small to medium; the signing step needs a test mode.
-4. **Rules the user can edit.** Extra red-line words, and a choice per connector: never press, ordinary Allow only, or Always allow for reads. The word lists are fixed in code today. Medium.
+4. **Rules the user can edit.** Extra red-line words, and a choice per connector: never press, ordinary Allow only, or Always allow for reads. The word lists are fixed in code today. Medium. The strength options in the design note cover the choice per category; own words and the choice per connector would come on top.
 5. **Replay real cards as tests.** Turn saved card samples, with private text removed, into check fixtures. New rules could then be tried on every card seen so far before they go live. Medium; builds on number 1.
