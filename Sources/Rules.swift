@@ -436,7 +436,9 @@ struct DetectionGate {
     private var absentCount = 0
     private var axAbsentCount = 0
     private var latched: [PromptWindowIdentity: WindowHold] = [:]
-    private var absenceDoubted: [PromptWindowIdentity: TimeInterval] = [:]
+    private var absenceDoubted: [PromptWindowIdentity: (since: TimeInterval, until: TimeInterval)] = [:]
+    // Muse may update its tree a moment after a scroll.
+    private static let scrollSettles: TimeInterval = 5
     // Called only for a complete, compliant prompt returned by inspection.
     mutating func observe(_ key: String, promptID: PromptWindowIdentity, contentKey: String? = nil,
                           now: TimeInterval = ProcessInfo.processInfo.systemUptime,
@@ -662,13 +664,15 @@ struct DetectionGate {
     /// handled before may now be missing without being gone. Until it is seen again, or for as long
     /// as a quarantine lasts, its absence proves nothing.
     mutating func scrolled(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        for key in Set(latched.keys).union(reclicks.keys) { absenceDoubted[key] = now + Self.cooldown }
+        for key in Set(latched.keys).union(reclicks.keys) where absenceDoubted[key] == nil {
+            absenceDoubted[key] = (now, now + Self.cooldown)
+        }
     }
 
     mutating func observeEmptyWindows(_ evidence: [PromptWindowIdentity], cards: CardPresence? = nil,
                                       now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        absenceDoubted = absenceDoubted.filter { key, until in
-            now < until && !(cards.map { $0.window.accessibilityID == key.accessibilityID && key.cardFingerprint.map($0.cards.contains) == true } ?? false)
+        absenceDoubted = absenceDoubted.filter { key, doubt in
+            now < doubt.until && !(now - doubt.since >= Self.scrollSettles && cards.map { $0.window.accessibilityID == key.accessibilityID && key.cardFingerprint.map($0.cards.contains) == true } == true)
         }
         func isGone(_ key: PromptWindowIdentity, _ method: DetectionMethod) -> Bool {
             if absenceDoubted[key] != nil { return false }
@@ -703,8 +707,8 @@ struct DetectionGate {
         previous = nil; observations = 0; absentCount += 1
         axAbsentCount = axConfirmed ? axAbsentCount + 1 : 0
         if axAbsentCount >= 2 {
-            latched.removeAll()
-            reclicks.removeAll()
+            latched = latched.filter { absenceDoubted[$0.key] != nil }
+            reclicks = reclicks.filter { absenceDoubted[$0.key] != nil }
         } else if absentCount >= 2 {
             // OCR cannot confirm that an AX prompt in another Space disappeared.
             latched = latched.filter { $0.value.method == .accessibility }

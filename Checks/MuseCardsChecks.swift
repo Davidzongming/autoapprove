@@ -779,6 +779,22 @@ struct MuseCardsChecks {
             check(scrolled.isSkipping(key), "After the app scrolled, a card that left the tree keeps its quarantine")
             scrolled.observeEmptyWindows([window], cards: nil, now: 301); scrolled.observeEmptyWindows([window], cards: nil, now: 302)
             check(scrolled.isSkipping(key), "Nor does a window without any card release it")
+            // Trigger: B was answered too, so nothing is pending and the scan reports an empty chat.
+            var empty = scrolled
+            for now in [310.0, 311, 312] { empty.observeEmptyWindows([window], cards: nil, now: now); empty.absent() }
+            check(empty.isSkipping(key), "An empty chat after a scroll releases nothing either")
+            for now in [602.0, 603] { empty.observeEmptyWindows([window], cards: nil, now: now); empty.absent() }
+            check(!empty.isSkipping(key), "and does once the doubt is over")
+            // Trigger: Muse updates its tree a moment after the scroll, so A is still listed once.
+            var late = quarantined()
+            late.scrolled(now: 2)
+            reads(&late, ["A", "B"], [3])
+            reads(&late, ["B"], [4, 5, 6])
+            check(late.isSkipping(key), "A sighting right after the scroll does not end the doubt")
+            var twice = quarantined()
+            twice.scrolled(now: 2); twice.scrolled(now: 500)
+            reads(&twice, ["B"], [602, 603])
+            check(!twice.isSkipping(key), "A second scroll does not extend the doubt")
             var returned = scrolled
             reads(&returned, ["A", "B"], [303])
             reads(&returned, ["B"], [304])
