@@ -283,10 +283,18 @@ enum MuseAlwaysEligibility {
     static let writeTerms = ["发送", "发邮件", "发信", "发消息", "发布", "转发", "发出", "发给", "群发",
                              "写", "邮件草稿", "回复", "撰写", "创建", "新建", "删除", "移除", "修改", "编辑", "更新",
                              "更改", "上传", "移动", "归档", "退订", "订阅", "标记", "管理", "重命名", "分享", "共享", "提交",
-                             "付款", "支付", "购买", "下单", "预订", "预约", "取消", "邀请", "保存", "添加", "敏感"]
+                             "付款", "支付", "购买", "下单", "预订", "预约", "取消", "邀请", "保存", "添加", "敏感",
+                             "起草", "草拟", "清空", "清除", "清理", "替换", "更换", "调整", "预定", "改到", "改为", "改成", "改期",
+                             "设置", "安装", "卸载", "执行", "运行", "星标", "加入", "启用", "停用", "禁用", "开启", "关闭", "导入",
+                             "复制", "恢复", "撤销", "转账", "授权", "登录", "注册", "接受", "点击", "合并", "屏蔽"]
     // Whole English words, with their regular inflections.
     static let writeWords = ["send", "write", "edit", "mark", "move", "reply", "share", "post", "pay", "buy", "add", "save",
-                             "order", "trash", "sent", "wrote", "written", "paid", "bought", "replies", "replied"]
+                             "order", "trash", "sent", "wrote", "written", "paid", "bought", "replies", "replied",
+                             "change", "replace", "book", "reserve", "empty", "clear", "install", "run", "execute", "copy", "copies",
+                             "import", "patch", "put", "set", "star", "make", "accept", "decline", "enable", "disable", "transfer",
+                             "restore", "click", "fill", "join", "sign", "merge", "grant", "apply"]
+    // Exact forms: the noun "drafts" also names what a read request lists.
+    static let writeForms: Set<String> = ["draft", "drafting", "drafted"]
     // Long stems, matched at the start of a word.
     static let writeStems = ["creat", "delet", "remov", "modif", "updat", "unsubscrib", "subscrib", "manag", "archiv",
                              "forward", "upload", "publish", "submit", "purchas", "schedul", "cancel", "invit", "insert",
@@ -309,13 +317,21 @@ enum MuseAlwaysEligibility {
         return tokens.first { token in forms.contains(token) || stems.contains { token.hasPrefix($0) } }
     }
 
+    /// "reschedule" and "untrash" change something just like "schedule" and "trash".
+    private static func unprefixed(_ token: String) -> String {
+        for prefix in ["re", "un"] where token.hasPrefix(prefix) { return String(token.dropFirst(prefix.count)) }
+        return token
+    }
+
     /// Returns the reason Always Allow must not be pressed, or nil when it may be.
     static func block(_ texts: [String], rules: ApprovalRules = ApprovalRules()) -> String? {
         var text = RuntimeApprovalPolicy.searchable(texts)
         for phrase in neutral { text = text.replacingOccurrences(of: ApprovalRules.normalize(phrase), with: " ") }
         let tokens = words(texts)
         if let term = writeTerms.first(where: { text.contains(ApprovalRules.normalize($0)) })
-            ?? matches(tokens, words: writeWords, stems: writeStems) {
+            ?? tokens.first(where: writeForms.contains)
+            ?? matches(tokens, words: writeWords, stems: writeStems)
+            ?? matches(tokens.map(unprefixed), words: writeWords, stems: writeStems) {
             return "写入类或敏感请求（\(term)）"
         }
         // Checked before the read verbs: "view the page" on a Computer control card

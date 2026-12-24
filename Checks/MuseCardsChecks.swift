@@ -389,6 +389,17 @@ struct MuseCardsChecks {
                      "提高生产力", "sort in order to compare", "Read the email from the landlord", "Read the text message"] {
             check(RuntimeApprovalPolicy.permits([text]), "Not send, payment or production wording: \(text)")
         }
+        // Write requests that also carry a read verb must never get the standing grant.
+        for text in ["查看收件箱并起草一封邮件", "查看邮件并清空垃圾箱", "查看邮件并加星标", "查看日程并预定会议室", "查看会议并改到周五",
+                     "查看设置并启用转接", "查看文件并替换内容", "Allow Yo to draft emails and look at the inbox", "Read and change labels",
+                     "Find the meeting and reschedule it", "Find and book a table", "Read the file and replace its contents",
+                     "List the trash and empty it", "Find and install the extension", "Read the page and click Confirm",
+                     "Search calendar.events.patch", "Search users.messages.untrash", "View files.copy", "Read it and rewrite it"] {
+            check(Eligible.block([text])?.contains("写入类") == true, "Write wording blocks Always: \(text)")
+        }
+        for text in ["Read the request and its result", "View unread emails", "Search users.drafts.list", "查看未读邮件"] {
+            check(Eligible.block([text]) == nil, "Still read-only: \(text)")
+        }
         // Sidebar Computer control card, as captured live at 13:42:31.
         nodes = []
         let liveWindow = add(nil, "AXWindow", "Muse")
