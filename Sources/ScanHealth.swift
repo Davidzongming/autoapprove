@@ -348,6 +348,12 @@ enum RuntimeApprovalPolicy {
         return tokens.first { forms.contains($0) } ?? (sentences(texts).contains(where: messagesSomeone) ? "email/message" : nil)
     }
 
+    /// Texts with a line break, as one line each. Only for whole phrases: "Message", line break,
+    /// "Hello" is a field with its value and not a message to Hello.
+    static func unbroken(_ texts: [String]) -> [String] {
+        texts.filter { $0.contains(where: \.isNewline) }.map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }
+    }
+
     /// 开发布局 does not contain 发布.
     static func withoutCompounds(_ text: String) -> String {
         text.replacingMatches(compounds, with: "·")
@@ -612,7 +618,7 @@ enum MessageRecipient {
 
     static func sendTerm(_ texts: [String]) -> String? {
         if let use = uses(texts).first(where: { !$0.doubtful }) { return "\(use.verb) + 收件人" }
-        if clauses(texts).contains(where: postsMessage) { return "post/share message" }
+        if clauses(texts + RuntimeApprovalPolicy.unbroken(texts)).contains(where: postsMessage) { return "post/share message" }
         let text = RuntimeApprovalPolicy.searchable(texts)
         return text.firstMatch("(发布|分享)[^,.!?;。、]{0,6}(消息|私信)") == nil ? nil : "发布/分享消息"
     }
@@ -679,7 +685,7 @@ enum OtherWording {
         for part in [text] + texts.map({ RuntimeApprovalPolicy.searchable([$0]) }) {
             if let match = part.firstMatch(anyChinese) { return String(part[match].prefix(6)) }
         }
-        for clause in RuntimeApprovalPolicy.sentences(texts) {
+        for clause in RuntimeApprovalPolicy.sentences(texts + RuntimeApprovalPolicy.unbroken(texts)) {
             let line = " " + clause.joined(separator: " ")
             if let match = line.firstMatch(anyPhrase) { return String(line[match]) }
             if line.replacingMatches(readsLive, with: " · ")

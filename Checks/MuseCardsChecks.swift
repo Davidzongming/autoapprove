@@ -491,7 +491,7 @@ struct MuseCardsChecks {
             check(gmailCard(question: readQuestion, description: text).0.redline == 1 && gmailCard(question: text, description: nil).0.redline == 1, "Also in the middle of a card: \(text)")
         }
         // Ordinary ways to send, pay, unsubscribe or change production, from a list written without looking at the rules.
-        for text in ["Drop Anna a line about Friday", "Let 王芳 know", "Ｒｅａｃｈ ｏｕｔ\nｔｏ ｔｈｅ ｒｅｃｒｕｉｔｅｒ", "Let Dr. Lee know!", "* 回一下王芳", "**回一下 Anna**", "then 回一下 Anna", "“通知王芳", "- 告诉李雷我到了", "Let the landlord know I'm late", "Shoot an email to the team", "Fire off a quick reply", "Reach out to the recruiter", "Ping the group in Slack",
+        for text in ["Drop Anna a line about Friday", "Let 王芳 know", "Post a\nmessage in GitHub", "Find emails, LEAVE THE MAILING\nLIST", "Pay\nThe Bill", "Ｒｅａｃｈ ｏｕｔ\nｔｏ ｔｈｅ ｒｅｃｒｕｉｔｅｒ", "Let Dr. Lee know!", "* 回一下王芳", "**回一下 Anna**", "then 回一下 Anna", "“通知王芳", "- 告诉李雷我到了", "Let the landlord know I'm late", "Shoot an email to the team", "Fire off a quick reply", "Reach out to the recruiter", "Ping the group in Slack",
                      "Answer the customer's question", "Follow up with the vendor", "Write back to Anna", "RSVP yes to the party", "Loop in the legal team", "CC my manager on the thread", "Get back to Bob",
                      "跟房东说一声我晚点到", "回一下王芳", "在群里说一下会议改期", "艾特全体成员", "帮我回他一句谢谢", "给老板请个假", "私聊王芳",
                      "Order a pizza from Domino's", "Reserve a table and leave a deposit", "Settle up with Bob on Splitwise", "Place a bid of $300", "Sell the stock", "Donate to the Red Cross",
