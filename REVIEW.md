@@ -6,7 +6,7 @@ Work is on branch `claude/hopeful-lovelace-stggkd`, starting from `main` at 0.7.
 
 ## How it was done
 
-Three read-only reviewers each took one area: card rules, live Accessibility code with the press gate, and app state with scripts. Their findings were merged, checked again and ranked. Each confirmed bug then got a failing check, a fix, a run of all checks that work on Linux, and its own commit. Exceptions are marked in the table. A fourth reviewer who had not seen the earlier findings then read the whole diff.
+Three read-only reviewers each took one area: card rules, live Accessibility code with the press gate, and app state with scripts. Their findings were merged, checked again and ranked. Each confirmed bug then got a failing check, a fix, a run of all checks that work on Linux, and its own commit. Exceptions are marked in the table. A fourth reviewer who had not seen the earlier findings then read the whole diff, and I fixed what they confirmed.
 
 ## Bugs fixed
 
@@ -21,7 +21,7 @@ Critical means a wrong press on a sensitive card, high a wrong standing grant or
 | 5 | High | A read verb in the task description or connector name ("Google Search") was enough for Always allow | `88916ea` |
 | 6 | High | Opening a card's details gave it a new identity, which dropped its hold, its quarantine and its click budget | `7afc9ee` |
 | 7 | Medium | A card that was gone stayed in the gate while any other card was pending, so the same request later could be held back | `86cc2f2` |
-| 8 | Medium | Harmless words blocked cards ("reproduction", 开发给) | `ea55598` |
+| 8 | Medium | Harmless words blocked cards ("reproduction", 开发信息) | `ea55598` |
 | 9 | Medium | Always allow audit lines were missing from the main log when the run ended during the press | `612a5ae` |
 | 10 | Medium | The warning that the app had paused itself disappeared too early | `e9a9a58` |
 | 11 | Medium | The task description was missing from logged card summaries | `503295c` |
@@ -42,7 +42,23 @@ Critical means a wrong press on a sensitive card, high a wrong standing grant or
 
 ## Independent review of the diff
 
-In progress. Its results will be added here.
+The fourth reviewer compared the old and new code on the same inputs and found 11 problems. Two were serious: fixes 1 and 8 above had opened holes that the original code did not have.
+
+| # | Severity | What the review found | Result |
+| --- | --- | --- | --- |
+| R1 | Critical | 市场调研发给客户 and 分开发给… were no longer red-lined | Fixed `2b65926` |
+| R2 | Critical | "Proceed to check out" was no longer red-lined and could get Always allow | Fixed `e877a71` |
+| R3 | High | "Read your email?" followed by a label starting with "The" was red-lined | Fixed `f958696` |
+| R4 | Medium | 从北京出发到上海 was red-lined as sending | Fixed with R1 |
+| R5 | Medium | Best Buy and 生产库存 were red-lined. So are "pay stubs", 转账记录 and "prod-dashboard" | First two fixed `0285f63`; the rest is open question 6 |
+| R6 | Medium | Back-to-back requests with the same question but different text share one budget of six presses | Kept, see choices |
+| R7 | Low to medium | An invisible character between two words hid the second one from the Always allow check | Fixed `94974e6` |
+| R8 | Low to medium | Fix 5 missed the connector name when it was spelled with invisible characters | Fixed `1cd6b84` |
+| R9 | Low | One unreadable dropdown sample stopped the old settings from being imported | Fixed `d7b0d62` |
+| R10 | Low | A failed Always press was forgotten once the details were opened | Fixed `e675f30` |
+| R11 | Low | "recreation" and "remarks" counted as write verbs | Fixed with R5 |
+
+Each of these fixes also has a check that fails without it. I then compared the old and new red-line rules on about 45,000 generated texts. That found one more hole, "preproduction", fixed in `c15989d`. What the new rules allow and the old ones did not is now limited to "check out the/this/what …" without a cart or order, "reproduction", 开发信息 and similar fixed phrases, and unnatural spellings such as "recheck out". None of the texts gained Always allow. These last fixes had no second independent review.
 
 ## Test results
 
@@ -59,6 +75,7 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 ## Not tested
 
 - Anything on macOS: `build.sh` and `check.sh` with Apple's compiler, signing, and `CaptureChecks`, which needs ScreenCaptureKit.
+- Your local build 23. Its two commits are not on GitHub and were not part of this audit.
 - Anything against the real Muse app: finding the window, reading cards, pressing.
 - The changes in `App.swift` and `MuseMainAX.swift`. Where possible the decision was moved into plain functions that are checked; the code that calls them is only type-checked.
 - Whether real red-line cards use the words that were added. The log does not keep the text of blocked cards, so the word lists are based on ordinary usage.
@@ -78,8 +95,10 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 - "email", "message" and "text" count as sending only before the, him, her, them, us, me or everyone. "Read the email from Anna" stays allowed, but "message Anna" passes the red line.
 - "paid" and "bought" are not red-line words, because "search paid invoices" is a read.
 - Publishing and posting (发布, post, share) rule out Always allow but are not a red line.
-- Two requests with the same label and question share one hold and one budget, because nothing else tells them apart.
+- Two requests with the same label and question share one hold and one budget, because nothing reliable tells them apart. If Muse shows many such requests without a pause, the app stops after six presses and waits until the request has been gone for two reads. In the captured cards the text was identical anyway, so this limit already applied to them.
 - The card fingerprint is unchanged, so old and new log lines can be compared.
+- A bare word such as 出发 or 开发 before 到 or 信息 is treated as harmless only in fixed phrases. In doubt the text counts as sending.
+- "Check out" never gets Always allow, even where it only means looking at something.
 - The version number, README release status and release files were left alone. The README has a section on the unreleased changes.
 - A changed setting still shows the 已自行暂停 warning while the app is running, since it was not clear whether that is intended.
 
@@ -89,7 +108,8 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 2. "Allow access to …" counts as read-only and can get Always allow. Is that what you want?
 3. Should the app show 已自行暂停 when it stopped because you changed a setting?
 4. Should names count as recipients ("message Anna")? It would also block some harmless cards.
-5. Can you save the text of a real red-line card? It would show whether the word lists match what Muse writes.
+5. When a real red-line card appears, can you save its text? It would show whether the word lists match what Muse writes.
+6. Should reading about payments and production stay blocked ("pay stubs", 转账记录, "prod-dashboard")? 付款 always worked this way, and blocking is the safe side.
 
 ## Five features to consider next
 
