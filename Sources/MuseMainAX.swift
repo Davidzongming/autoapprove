@@ -764,6 +764,38 @@ enum AlwaysAllowState {
     }
 }
 
+extension ScanReport {
+    /// The same positions as in the result, so an index in an effect names the live card.
+    init(_ result: InspectionResult) {
+        let outcome: Outcome = switch result.outcome {
+        case .found(let candidates):
+            .found(candidates.map {
+                Card(key: $0.key, promptID: $0.promptID, contentKey: $0.contentKey, method: $0.method, plan: $0.plan.description,
+                     request: $0.museCard?.requestKey ?? "", fingerprint: $0.museCard?.fingerprint ?? "", summary: $0.museCard?.summary ?? "")
+            })
+        case .absent(let message, let axConfirmed): .absent(message, axConfirmed: axConfirmed)
+        case .blocked(let message): .blocked(message)
+        case .pauseRun(let reason): .pause(reason)
+        }
+        self.init(outcome: outcome, emptyWindows: result.emptyWindows,
+                  evidence: result.museEvidence.map {
+                      Evidence(window: $0.window, presentFingerprints: $0.presentFingerprints, redlineCount: $0.redlineCount, complete: $0.complete,
+                               requests: $0.requests, waiting: $0.waiting)
+                  }, discovery: result.museDiscovery, notes: result.museNotes,
+                  offWindow: result.museOffWindow.map { OffWindow(request: $0.request, fingerprint: $0.fingerprint, promptID: $0.promptID, unique: $0.unique) })
+    }
+}
+
+extension PressOutcome {
+    init?(_ report: ApprovalReport) {
+        if let skipped = report.skippedFrame { self = .unsent(skipped.message) }
+        else if case .pauseRun(let reason) = report.abort { self = .pause(reason) }
+        else if case .skipCard(let reason) = report.abort { self = .uncertain(reason) }
+        else if let choice = report.choice { self = .sent(choice: choice.rawValue) }
+        else { return nil }
+    }
+}
+
 extension Detector {
     func inspectMuse(pid: pid_t, target: TargetIdentity, permit: RunPermit, strengths: StrengthSettings,
                      windowHint: AXUIElement? = nil) -> InspectionResult {

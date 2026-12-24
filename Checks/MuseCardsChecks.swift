@@ -568,7 +568,7 @@ struct MuseCardsChecks {
             }
         }
         for text in ["允许Yo查看邮件列表？", "允许Yo查看日程安排？", "允许Yo读取文件内容？", "允许Yo查看文件夹里的文件？", "允许Yo查看日历中的会议？", "允许Yo查看邮件是否已读？", "允许Yo查看联系人信息？", "允许Yo查看页面标题？",
-                     "List job postings", "Allow Yo to list upcoming flights?", "Allow Yo to find and list job postings?", "Allow Yo to read emails from Anna?", "Allow Yo to view the page titles?", "Allow Yo to find messages containing invoices?", "Allow Yo to view the report for Q3?",
+                     "允许Yo搜索最后一封邮件？", "允许Yo查看今后的日程？", "List job postings", "Allow Yo to list upcoming flights?", "Allow Yo to find and list job postings?", "Allow Yo to read emails from Anna?", "Allow Yo to view the page titles?", "Allow Yo to find messages containing invoices?", "Allow Yo to view the report for Q3?",
                      "Allow Yo to read emails sent last week?", "Allow Yo to list events happening today?", "Yo wants to find emails that mention Paris", "Allow Yo to view files named plan?"] {
             check(!RuntimeApprovalPolicy.permits([text]) || gmailCard(question: text, description: nil).0.cards.first.map { $0.alwaysBlock == nil } != false, "The object goes on: \(text) \(gmailCard(question: text, description: nil).0.cards.first?.alwaysBlock ?? "")")
         }
@@ -1533,15 +1533,15 @@ struct MuseCardsChecks {
                 && waiting(["Share the file"]).map(\.category) == [.publishing] && waiting(["Share the file"]).map(\.connector) == ["Gmail"], "The reason and the connector are known")
             let pay = waiting([readQuestion, "Pay Bob $20 for the secret gift"])[0], call = waiting(["Allow Yo to call Anna?"], label: "Slack的批准请求")[0]
             var notice = WaitingNotice()
-            check(notice.observe([pay], now: 0) == nil && notice.count == 1 && notice.badge == " 1", "A card counts at once and is announced a little later")
+            check(notice.observe([pay], now: 0) == nil && notice.count == 1 && WaitingNotice.badge(notice.count) == " 1", "A card counts at once and is announced a little later")
             check(notice.observe([pay], now: 9) == nil, "The user may be answering it")
             let message = notice.observe([pay], now: 10)
             check(message?.title == "Gmail 的请求在等你" && message?.body.contains("付款") == true, "After ten seconds there is one notification")
             check(["Bob", "20", "gift"].allSatisfy { message.map { $0.title + $0.body }?.contains($0) == false }, "It does not repeat the text of the card")
             check(notice.observe([pay], now: 60) == nil && notice.observe([pay], now: 4_000) == nil, "One notification per card")
-            check(notice.observe([pay, call], now: 4_001) == nil && notice.observe([pay, call], now: 4_011)?.title == "Slack 的请求在等你" && notice.badge == " 2", "A second card has its own")
+            check(notice.observe([pay, call], now: 4_001) == nil && notice.observe([pay, call], now: 4_011)?.title == "Slack 的请求在等你" && WaitingNotice.badge(notice.count) == " 2", "A second card has its own")
             check(notice.observe([], now: 4_012) == nil && notice.count == 2, "One read without it does not make a card gone")
-            check(notice.observe([], now: 4_042) == nil && notice.count == 0 && notice.badge.isEmpty, "It is gone after half a minute")
+            check(notice.observe([], now: 4_042) == nil && notice.count == 0 && WaitingNotice.badge(notice.count).isEmpty, "It is gone after half a minute")
             check(notice.observe([pay], now: 4_100) == nil && notice.observe([pay], now: 4_110) != nil, "A card that comes back is a new one")
             var busy = WaitingNotice()
             _ = busy.observe([pay], now: 0); _ = busy.observe([pay], now: 10)

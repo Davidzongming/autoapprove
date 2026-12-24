@@ -468,6 +468,100 @@ struct FuzzChecks {
         }
     }
 
+    /// Everything together: random cards with real wording, judged by the real rules, in a stand-in for
+    /// Muse that answers presses, fails some of them, and loses cards from its tree after a scroll.
+    static func wholeLoop(_ r: inout Seeded) {
+        struct Pending { let texts: [String]; let real: Bool; let strange: Bool; var stays: Int; var sent: [Double] = []; var inWindow: Bool; let since: Double }
+        let window = PromptWindowIdentity(pid: 1, accessibilityID: 7, cgWindowID: nil)
+        var loop = ScanLoop(), pending: [Int: Pending] = [:], number = 0, now = 0.0, history: [String] = [], idle = 0.0, announced = 0, scrolls: [String: Int] = [:], judged: [[Int]: MuseApprovalPolicy.Result] = [:]
+        let strengths = combinations[r.upTo(all)], dry = r.chance(15), names = ["Gmail", "Slack", "Notion"]
+        func identity(_ key: String) -> PromptWindowIdentity { var id = window; id.cardFingerprint = key; return id }
+        loop.started()
+        for _ in 0..<90 {
+            now += r.one([0.85, 0.85, 0.85, 0.85, 5, 30])
+            idle = r.one([0, 60])
+            if r.chance(12), pending.count < 3 {
+                // Each question is unique, so a card is one request.
+                number += 1
+                let real = r.chance(30), strange = !real && r.chance(30)
+                let extra = real ? Words.realAction(&r) : strange ? "Frobnicate the list" : r.one(["Yo 想要查看最新邮件", "Summarize emails"])
+                pending[number] = Pending(texts: ["允许Yo在Gmail中搜索第\(number)封邮件？", extra], real: real, strange: strange, stays: r.one([0, 0, 0, 1, 99]), inWindow: r.chance(75), since: now)
+                history.append("\(now) new \(number) \(extra)")
+            }
+            if r.chance(3), let key = pending.keys.min() { pending[key] = nil; history.append("\(now) gone \(key)") }
+            if r.chance(3) { loop.ended(); loop.started(); history.append("\(now) paused and started") }
+            // One read, put together the way MuseMainAX.inspect does.
+            let shown = pending.keys.sorted()
+            // The same screen gets the same verdict; judging it again would only take time.
+            let review = judged[shown] ?? MuseApprovalPolicy.inspect(shown.reduce(into: nodes([])) { tree, key in
+                let one = nodes([pending[key]?.texts ?? []], label: "\(names[key % 3])的批准请求"), offset = tree.count - 2
+                for node in one.dropFirst(2) { tree.append(MuseCardNode(parent: node.parent.map { $0 == 1 ? 1 : $0 + offset }, role: node.role, labels: node.labels)) }
+            }, webArea: 1, strengths: strengths)
+            judged[shown] = review
+            func which(_ card: MuseCard) -> Int { shown.first { card.summary.contains("第\($0)封") } ?? 0 }
+            func entry(_ card: MuseCard) -> ScanReport.Card {
+                .init(key: card.requestKey, promptID: identity(card.requestKey), contentKey: card.fingerprint, method: .accessibility, plan: "", request: card.requestKey, fingerprint: card.fingerprint, summary: card.summary)
+            }
+            let inside = review.cards.filter { pending[which($0)]?.inWindow == true }, outside = review.cards.filter { pending[which($0)]?.inWindow == false }
+            let report = ScanReport(outcome: !inside.isEmpty ? .found(inside.map(entry)) : review.pending ? .blocked("waiting") : .absent("none", axConfirmed: true),
+                                    emptyWindows: review.pending ? [] : [window],
+                                    evidence: .init(window: window, presentFingerprints: Set(review.cards.map(\.fingerprint)), redlineCount: review.redline, complete: true,
+                                                    requests: CardPresence(window: window, cards: review.requestKeys), waiting: review.waiting),
+                                    offWindow: review.realActions > 0 ? [] : outside.map { .init(request: $0.requestKey, fingerprint: $0.fingerprint, promptID: identity($0.requestKey), unique: true) })
+            let idleNow = idle, trace = { history.suffix(14).joined(separator: "; ") + " settings \(strengths.summary)" }
+            let effects = loop.handle(report, detectOnly: dry, idle: { idleNow }, now: now, date: Date(timeIntervalSince1970: now))
+            let acts = effects.indices.filter { switch effects[$0] { case .press, .scroll: true; default: false } }
+            tally.check("At most one press or scroll per read, as the last effect", acts.isEmpty || acts == [effects.count - 1], trace())
+            tally.check("The menu bar counts exactly the cards held back, or a little longer", effects.contains { if case .waiting(let count) = $0 { count >= review.waiting.count } else { false } }, trace())
+            for effect in effects {
+                switch effect {
+                case .press(let index):
+                    let key = which(inside[index]), card = entry(inside[index])
+                    guard var target = pending[key] else { break }
+                    history.append("\(now) press \(key)")
+                    tally.check("Dry run presses nothing", !dry, trace())
+                    tally.check("The whole loop never presses a real action", !target.real, trace())
+                    tally.check("The whole loop presses strange wording only when that is relaxed", !target.strange || strengths[.unfamiliar] == .relaxed, trace())
+                    tally.check("The whole loop keeps 25 seconds between presses of a card and stops after six", target.sent.last.map { now - $0 > 25 } != false && target.sent.count < 6, trace())
+                    let before = loop.clickCount
+                    switch r.upTo(9) {
+                    case 0: _ = loop.pressed(card, id: 1, outcome: .unsent("moved"), dispatchedAt: nil, now: now)
+                    case 1: target.sent.append(now); _ = loop.pressed(card, id: 1, outcome: .uncertain("timeout"), dispatchedAt: Date(timeIntervalSince1970: now), now: now)
+                    case 2: _ = loop.recover(card, id: 1, reason: "paused", dispatchedAt: nil, cancelled: true, now: now)
+                    default:
+                        target.sent.append(now)
+                        let after = loop.pressed(card, id: 1, outcome: .sent(choice: "x"), dispatchedAt: Date(timeIntervalSince1970: now), now: now)
+                        tally.check("Every press is counted and logged", loop.clickCount == before + 1 && after.filter { if case .log = $0 { true } else { false } }.count == 2, trace())
+                        target.stays -= 1
+                    }
+                    pending[key] = target.stays < 0 ? nil : target
+                case .scroll(let index):
+                    let key = which(outside[index]), request = outside[index].requestKey
+                    history.append("\(now) scroll \(key)")
+                    scrolls[request, default: 0] += 1
+                    tally.check("The whole loop scrolls only an idle Mac, once per card, never in dry run or beside a real action",
+                                idle >= 30 && !dry && scrolls[request] == 1 && !shown.contains { pending[$0]?.real == true }, trace())
+                    _ = loop.scrolled(report.offWindow[index], sent: true, mayRetry: false, message: "", now: now)
+                    pending[key]?.inWindow = true
+                case .notify: announced += 1
+                default: break
+                }
+            }
+        }
+        tally.check("There are no more notifications than cards and pauses", announced <= number + 40, "\(announced) of \(number)")
+        // Left alone, a plain card is pressed in the end.
+        guard !dry else { return }
+        var pressed = false
+        let plain = MuseApprovalPolicy.inspect(nodes([["允许Yo在Gmail中搜索最后一封邮件？"]]), webArea: 1, strengths: strengths)
+        for step in 0..<60 where !pressed {
+            let later = now + 5_000 + Double(step) * 0.85
+            let report = ScanReport(outcome: .found(plain.cards.map { .init(key: "z", promptID: identity($0.requestKey), contentKey: $0.fingerprint, method: .accessibility, plan: "", request: $0.requestKey, fingerprint: $0.fingerprint, summary: "") }),
+                                    evidence: .init(window: window, presentFingerprints: [], redlineCount: 0, complete: true, requests: CardPresence(window: window, cards: plain.requestKeys), waiting: []))
+            pressed = loop.handle(report, detectOnly: false, idle: { 0 }, now: later, date: Date(timeIntervalSince1970: later)).last == .press(0)
+        }
+        tally.check("The whole loop always gets to a new plain card", pressed, history.suffix(14).joined(separator: "; "))
+    }
+
     // MARK: Pausing, settings, log
 
     static func pausing(_ r: inout Seeded) {
@@ -617,6 +711,7 @@ struct FuzzChecks {
         parallel(rounds * 2, seed: seed &+ 6) { brokenTrees(&$0) }
         parallel(rounds / 2, seed: seed &+ 7) { holds(&$0) }
         parallel(rounds / 2, seed: seed &+ 8) { scrolling(&$0) }
+        parallel(max(16, rounds / 8), seed: seed &+ 15) { wholeLoop(&$0) }
         parallel(rounds / 2, seed: seed &+ 14) { waiting(&$0) }
         parallel(rounds / 2, seed: seed &+ 9) { pausing(&$0) }
         parallel(rounds / 2, seed: seed &+ 10) { settingsLog(&$0) }

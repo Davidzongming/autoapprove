@@ -623,7 +623,7 @@ enum MuseAlwaysEligibility {
         // Verbs too, unless nothing follows them.
         + "|(?:提醒|标签|评论|任务|链接|记录|报告|安排)(?=$|的|[和与及、]))"
     // After these only a verb can follow, after the others also a noun.
-    private static let chineseVerbJoints = "并|然后|随后|接着|之后|以后|后(?!台|续|面|端)|再|同时|顺便|以便|(?<!未|原|本|近|以|往)来(?!自|源|往|信)|(?<!过)去(?!年)|[，,；;：（()）—]|:(?=\\s|\\p{Han})"
+    private static let chineseVerbJoints = "并|然后|随后|接着|之后|以后|(?<![最今前背])后(?!台|续|面|端)|再|同时|顺便|以便|(?<!未|原|本|近|以|往)来(?!自|源|往|信)|(?<!过)去(?!年)|[，,；;：（()）—]|:(?=\\s|\\p{Han})"
     private static let chineseNounJoints = "和|与(?!会)|(?<!涉|普)及(?!时)|、"
     // Rows of the details: names, plain values, search operators, and API methods that read.
     private static let row = "^(?:[0-9][0-9.,:-]*|(?!.*\\b(?i:body|amount|text|message|recipient|to(?!:me\\b))[:=])[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+(?:\\s+[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+)*"

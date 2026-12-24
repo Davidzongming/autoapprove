@@ -70,5 +70,5 @@ struct WaitingNotice {
     }
 
     /// Beside the menu bar symbol; empty when nothing waits.
-    var badge: String { count == 0 ? "" : " \(count)" }
+    static func badge(_ count: Int) -> String { count == 0 ? "" : " \(count)" }
 }

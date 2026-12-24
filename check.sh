@@ -13,7 +13,7 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACH
     Sources/Rules.swift Sources/ScanHealth.swift Checks/WorkflowChecks.swift -o .build/workflow-check
 .build/workflow-check
 xcrun swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos15.2" \
-    -module-cache-path "$MODULE_CACHE" Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/MuseMainAX.swift Sources/Detector.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Checks/CaptureChecks.swift \
+    -module-cache-path "$MODULE_CACHE" Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/MuseMainAX.swift Sources/Detector.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Sources/ScanLoop.swift Checks/CaptureChecks.swift \
     -o .build/capture-check
 .build/capture-check
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
@@ -29,14 +29,17 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACH
     Sources/Rules.swift Sources/ScanHealth.swift Checks/RecoveryChecks.swift -o .build/recovery-check
 .build/recovery-check
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
-    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Checks/MuseCardsChecks.swift -o .build/muse-cards-check
+    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Sources/ScanLoop.swift Checks/MuseCardsChecks.swift -o .build/muse-cards-check
 .build/muse-cards-check
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
-    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Checks/StrengthChecks.swift -o .build/strength-check
+    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Sources/ScanLoop.swift Checks/StrengthChecks.swift -o .build/strength-check
 .build/strength-check
+xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
+    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Sources/ScanLoop.swift Checks/ScanLoopChecks.swift -o .build/scan-loop-check
+.build/scan-loop-check
 # Random cards. FUZZ_SEED and FUZZ_ROUNDS choose other ones and more of them.
 xcrun swiftc -swift-version 5 -O -parse-as-library -module-cache-path "$MODULE_CACHE" \
-    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Sources/SettingsChange.swift Sources/RunState.swift Checks/FuzzChecks.swift -o .build/fuzz-check
+    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Sources/ScanLoop.swift Sources/SettingsChange.swift Sources/RunState.swift Checks/FuzzChecks.swift -o .build/fuzz-check
 .build/fuzz-check
 # The app itself, exactly as build.sh compiles it: no check program includes App.swift.
 APP_SOURCES="$(grep -oE 'Sources/[A-Za-z]+\.swift' build.sh)"
@@ -54,9 +57,9 @@ echo 'PASS: 1 capture path is read-only (no AX action in MuseCaptureStore)'
 # Scrolling must only ever ask for AXScrollToVisible: one action call, never a press, neither in
 # the scroll function itself nor in the two that lead to it.
 scroll="$(awk '/static func scrollIntoView/,/^    }$/' Sources/MuseMainAX.swift)"
-callers="$(awk '/func scrollMuse/,/^    }$/' Sources/MuseMainAX.swift; awk '/func scrollIfAllowed/,/^    }$/' Sources/App.swift; awk '/func finishScroll/,/^    }$/' Sources/App.swift)"
+callers="$(awk '/func scrollMuse/,/^    }$/' Sources/MuseMainAX.swift; awk '/private func scroll\(/,/^    }$/' Sources/App.swift; awk '/func finishScroll/,/^    }$/' Sources/App.swift)"
 scroll_fail() { echo "FAIL: $1" >&2; exit 1; }
-[ "$(printf '%s\n' "$callers" | grep -cE 'func (scrollMuse|scrollIfAllowed|finishScroll)')" -eq 3 ] || scroll_fail 'the scroll functions were renamed; update check.sh'
+[ "$(printf '%s\n' "$callers" | grep -cE 'func (scrollMuse|scroll|finishScroll)\(')" -eq 3 ] || scroll_fail 'the scroll functions were renamed; update check.sh'
 [ "$(printf '%s\n' "$scroll" | grep -oE 'PerformAction' | wc -l)" -eq 1 ] || scroll_fail 'scrollIntoView must contain exactly one action'
 printf '%s\n' "$scroll" | grep -q 'AXUIElementPerformAction(button, MuseScrollPolicy.scrollAction as CFString)' || scroll_fail 'the one action must be the scroll'
 if printf '%s\n' "$callers" | grep -n 'PerformAction' ||
@@ -92,7 +95,7 @@ else
 fi
 if [[ -n "$IMAGE" ]]; then
     xcrun swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos15.2" \
-        -module-cache-path "$MODULE_CACHE" Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/MuseMainAX.swift Sources/Detector.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Checks/ImageCheck.swift \
+        -module-cache-path "$MODULE_CACHE" Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/MuseMainAX.swift Sources/Detector.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Sources/ScanLoop.swift Checks/ImageCheck.swift \
         -o .build/image-check
     .build/image-check "$IMAGE"
 fi

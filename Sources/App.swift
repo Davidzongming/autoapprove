@@ -42,26 +42,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private var pauseNotice = PauseNotice()
     private let stateStore = ClickerStateStore()
     private var scanHealth = ScanHealth()
-    private var scanStatus = ScanStatusLog()
     private var spaceObservationGeneration: UInt64 = 0
     private var spaceScanPending = false
     private var museWindowHint: (pid: pid_t, bundleID: String, url: URL, window: AXUIElement)?
-    private var lastMuseDiscovery: String?
-    private var lastMuseNotes: [String] = []
-    private var scrollPolicy = MuseScrollPolicy()
+    // Every decision between reading Muse and pressing or scrolling.
+    private var loop = ScanLoop()
     private var scrollPID: pid_t?
-    private var lastScrollNotes: [String] = []
-    private var activeAttempt: (ticket: ScanHealth.Ticket, candidate: Candidate, permit: RunPermit)?
-    private var museActions: [MuseActionEvidence] = []
-    private var lastRedlineCount = 0
-    private var waitingNotice = WaitingNotice()
+    private var activeAttempt: (ticket: ScanHealth.Ticket, card: ScanReport.Card, permit: RunPermit)?
     private let waitingNotifier = WaitingNotifier()
     private var permit: RunPermit?
-    private var gate = DetectionGate()
-    private var candidateLog = CandidateLog()
     private var settingsChanges: SettingsChangeMonitor?
     private var settingsLogTimer: Timer?
-    private var clickCount = 0
     private var hotKey: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
     private var workspaceObservers: [NSObjectProtocol] = []
@@ -482,13 +473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         permit?.cancel()
         permit = RunPermit()
         // Pause, real settings changes and sleep retain card holds/budgets; only fresh observations restart.
-        gate.interrupted()
-        candidateLog.reset()
-        scanStatus.reset()
-        lastMuseDiscovery = nil
-        lastMuseNotes = []
-        scrollPolicy.restart()
-        lastScrollNotes = []
+        loop.started()
         running = true
         pauseNotice.started()
         startButton.isEnabled = false
@@ -518,9 +503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         permit = nil
         running = false
         spaceScanPending = false
-        gate.interrupted()
-        candidateLog.reset()
-        scanStatus.reset()
+        loop.ended()
         startButton.isEnabled = !lifecycle.suspended
         stopButton.isEnabled = lifecycle.requestedMode != .paused
         // Nobody watches the cards now, so an old notification would mislead.
@@ -542,7 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         let wasRunning = running
         lifecycle.suspend(cause)
         endScanning(reason: wasRunning ? reason : stateLabel.stringValue)
-        gate.suspend()
+        loop.suspended()
         if wasRunning { appendLog(reason) }
     }
 
@@ -566,74 +549,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         scanHealth.invalidate()
     }
 
-    private func recoverAttempt(_ attempt: (ticket: ScanHealth.Ticket, candidate: Candidate, permit: RunPermit), reason: String,
+    private func recoverAttempt(_ attempt: (ticket: ScanHealth.Ticket, card: ScanReport.Card, permit: RunPermit), reason: String,
                                 cancelled: Bool = false) {
-        let candidate = attempt.candidate
-        if attempt.permit.inputMayHaveBeenSent {
-            gate.skipCard(candidate.promptID, method: candidate.method)
-            auditMuseDispatch(candidate, ticket: attempt.ticket, permit: attempt.permit, acknowledged: false)
-            appendLog("动作已发送或结果不确定，冷却 600 秒后核验：\(reason)")
-        } else if cancelled {
-            gate.cancelled(candidate.promptID)
-            appendLog("\(reason)；点前动作未发送，不计入重验次数")
-        } else {
-            let recovery = gate.preflightFailed(candidate.promptID, method: candidate.method)
-            appendLog("\(reason)；\(recovery)")
-        }
+        carryOut(loop.recover(attempt.card, id: attempt.ticket.sequence, reason: reason, dispatchedAt: attempt.permit.inputDispatchTime,
+                              cancelled: cancelled, now: ProcessInfo.processInfo.systemUptime))
     }
 
-    private func auditMuseDispatch(_ candidate: Candidate, ticket: ScanHealth.Ticket, permit: RunPermit, acknowledged: Bool) {
-        guard let card = candidate.museCard, let time = permit.inputDispatchTime else { return }
-        let stamp = ISO8601DateFormatter()
-        stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let outcome = acknowledged ? "AXPress 返回成功" : "AXPress 调用结果未确认"
-        appendLog("主聊批准动作 #\(ticket.sequence) · \(stamp.string(from: time)) · \(outcome) · 指纹 \(card.fingerprint.prefix(12)) · \(card.summary)")
-        if acknowledged {
-            museActions.removeAll { $0.prompt == candidate.promptID }
-            museActions.append(MuseActionEvidence(id: ticket.sequence, prompt: candidate.promptID,
-                fingerprint: card.fingerprint, sentAt: time))
-        }
-    }
-
-    /// The count beside the menu bar symbol, and one notification per card that waits for the user.
-    private func showWaiting(_ evidence: MuseScanEvidence?) {
-        guard let evidence, evidence.requests != nil else { return }
-        let message = waitingNotice.observe(evidence.waiting, now: ProcessInfo.processInfo.systemUptime)
-        statusItem.button?.title = waitingNotice.badge
-        statusItem.button?.toolTip = "AutoApprove · \(lifecycle.requestedMode.label)中" + (waitingNotice.count == 0 ? "" : " · \(waitingNotice.count) 个请求在等你")
-        if let message { waitingNotifier.show(message) }
-        if waitingNotice.count == 0 { waitingNotifier.clear() }
-    }
-
-    private func auditMuseInspection(_ evidence: MuseScanEvidence?) {
-        if let evidence, evidence.redlineCount != lastRedlineCount {
-            if evidence.redlineCount > 0 {
-                appendLog("主聊批准：\(evidence.redlineCount) 张待批卡命中红线或严格类别，不发送点击")
+    /// Carries out everything but a press or a scroll, which need the live card.
+    private func carryOut(_ effects: [ScanLoop.Effect]) {
+        for effect in effects {
+            switch effect {
+            case .log(let line): appendLog(line)
+            case .state(let text): setState(text)
+            case .waiting(let count): showWaiting(count)
+            case .notify(let message): waitingNotifier.show(message)
+            case .stop(let reason): stop(reason: reason)
+            case .press, .scroll: break
             }
-            lastRedlineCount = evidence.redlineCount
         }
-        var retained: [MuseActionEvidence] = []
-        for var action in museActions {
-            if Date().timeIntervalSince(action.sentAt) > 30 {
-                appendLog("主聊批准动作 #\(action.id)：30 秒内未确认同指纹消失")
-                continue
-            }
-            if let evidence, evidence.complete, let requests = evidence.requests {
-                if action.observe(window: evidence.window, present: evidence.presentFingerprints, requests: requests.cards) {
-                    appendLog("主聊批准动作 #\(action.id)：同一主聊窗口两次复查未再发现指纹 \(action.fingerprint.prefix(12))")
-                    continue
-                }
-            } else {
-                action.interrupt()
-            }
-            retained.append(action)
-        }
-        museActions = retained
     }
 
-    private func scanMessage(_ key: String, _ message: String) {
-        if let line = scanStatus.change(key, message: message) { appendLog(line) }
+    /// The count beside the menu bar symbol.
+    private func showWaiting(_ count: Int) {
+        statusItem.button?.title = WaitingNotice.badge(count)
+        statusItem.button?.toolTip = "AutoApprove · \(lifecycle.requestedMode.label)中" + (count == 0 ? "" : " · \(count) 个请求在等你")
+        if count == 0 { waitingNotifier.clear() }
     }
+
+    private func scanMessage(_ key: String, _ message: String) { carryOut(loop.status(key, message)) }
 
     /// Seconds since the last keyboard or pointer input of any kind, remote control
     /// included. Reads a system counter only; it needs no extra permission.
@@ -643,46 +586,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                    CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: any))
     }
 
-    /// Scrolls at most one card per round. A card that may not be scrolled never blocks the ones after it.
-    private func scrollIfAllowed(_ cards: [MuseOffWindowCard], detector: Detector, target: TargetIdentity, pid: pid_t,
-                                 detectOnly: Bool, permit: RunPermit) async throws {
-        var notes: [String] = []
-        for card in cards {
-            let tag = "主聊批准：卡 \(card.fingerprint.prefix(12))"
-            switch scrollPolicy.decide(request: card.request, unique: card.unique, detectOnly: detectOnly,
-                                       couldPress: gate.couldPress(card.promptID), idle: Self.idleSeconds(), now: ProcessInfo.processInfo.systemUptime) {
-            case .wait(let reason), .refuse(let reason):
-                notes.append("\(tag)：\(reason)")
-            case .scroll:
-                scrollPolicy.willScroll(card.request)
-                // Logged by onFinish, so a scroll that returns after the deadline still leaves a line.
-                _ = try await AsyncDeadline.run(seconds: permit.remaining, onTimeout: { permit.cancel() },
-                                                onFinish: { [weak self] (result: MuseScrollResult) in
-                    await self?.finishScroll(card.request, tag: tag, result: result)
-                }) {
-                    await detector.scrollMuse(card, target: target, pid: pid, permit: permit) {
-                        Self.idleSeconds() >= MuseScrollPolicy.idleSeconds
-                    }
-                }
-                return
+    private func scroll(_ card: MuseOffWindowCard, entry: ScanReport.OffWindow, detector: Detector, target: TargetIdentity, pid: pid_t,
+                        permit: RunPermit) async throws {
+        // Logged by onFinish, so a scroll that returns after the deadline still leaves a line.
+        _ = try await AsyncDeadline.run(seconds: permit.remaining, onTimeout: { permit.cancel() },
+                                        onFinish: { [weak self] (result: MuseScrollResult) in
+            await self?.finishScroll(entry, result: result)
+        }) {
+            await detector.scrollMuse(card, target: target, pid: pid, permit: permit) {
+                Self.idleSeconds() >= MuseScrollPolicy.idleSeconds
             }
         }
-        for note in notes where !lastScrollNotes.contains(note) { appendLog(note) }
-        lastScrollNotes = notes
     }
 
-    private func finishScroll(_ request: String, tag: String, result: MuseScrollResult) {
-        if result.sent { gate.scrolled() }
-        if !result.sent && result.mayRetry { scrollPolicy.notSent(request) }
-        appendLog("\(tag)：\(result.message)")
+    private func finishScroll(_ entry: ScanReport.OffWindow, result: MuseScrollResult) {
+        carryOut(loop.scrolled(entry, sent: result.sent, mayRetry: result.mayRetry, message: result.message, now: ProcessInfo.processInfo.systemUptime))
     }
 
     private func activeSpaceChanged() {
         guard running, permit?.isActive() == true else { return }
         spaceObservationGeneration &+= 1
-        gate.interrupted()
-        candidateLog.reset()
-        for index in museActions.indices { museActions[index].interrupt() }
+        loop.spaceChanged()
         if !spaceScanPending {
             let next = scanHealth.busy ? "本轮结束后立即重新探测 Muse AX 窗口" : "立即重新探测 Muse AX 窗口"
             appendLog("收到桌面 Space 切换通知；\(next)")
@@ -704,7 +628,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == targetURL
         }) else {
             museWindowHint = nil
-            gate.interrupted()
+            loop.interrupted()
             let elsewhere = copies.compactMap { $0.bundleURL?.path }.first
             scanMessage("waiting-app:\(elsewhere ?? "")", elsewhere.map { "Muse 正从另一个路径运行（\($0)），继续等待所选路径" }
                 ?? "目标应用未运行，继续等待所选路径")
@@ -718,7 +642,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             museWindowHint = nil
         }
         // A restarted Muse shows its old cards again; none of them may pass for new.
-        if scrollPID != pid { scrollPolicy.restart(); lastScrollNotes = []; scrollPID = pid }
+        if scrollPID != pid { loop.museRestarted(); scrollPID = pid }
         let windowHint = museWindowHint?.window
         let roundPermit = RunPermit(parent: permit, deadline: now + ScanHealth.roundTimeout)
         // A stalled AX/Vision operation must not hold a shared detector actor hostage.
@@ -747,100 +671,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                 if let root = result.museEvidence?.windowRoot {
                     museWindowHint = (pid, targetBundleID, targetURL, root)
                 }
-                if result.museDiscovery != lastMuseDiscovery {
-                    if let discovery = result.museDiscovery { appendLog(discovery) }
-                    lastMuseDiscovery = result.museDiscovery
-                }
-                if result.museNotes != lastMuseNotes {
-                    for note in result.museNotes where !lastMuseNotes.contains(note) { appendLog("主聊批准：\(note)") }
-                    lastMuseNotes = result.museNotes
-                }
-                auditMuseInspection(result.museEvidence)
-                showWaiting(result.museEvidence)
-                if let requests = result.museEvidence?.requests {
-                    scrollPolicy.observe(present: requests.cards, now: ProcessInfo.processInfo.systemUptime)
-                }
-                gate.observeEmptyWindows(result.emptyWindows, cards: result.museEvidence?.requests)
-                switch result.outcome {
-                case .pauseRun(let reason): stop(reason: "已暂停：\(reason)")
-                case .blocked(let message):
-                    gate.interrupted()
-                    scanMessage("blocked:\(message)", message)
-                    setState(message)
-                    try await scrollIfAllowed(result.museOffWindow, detector: detector, target: target, pid: pid,
-                                              detectOnly: detectOnly, permit: roundPermit)
-                case .absent(let message, let axConfirmed):
-                    gate.absent(axConfirmed: axConfirmed)
-                    lastScrollNotes = []
-                    scanMessage("absent:\(axConfirmed)", message)
-                    candidateLog.reset()
-                    setState(message)
-                case .found(let candidates):
-                    guard let candidate = gate.nextCandidate(candidates, window: { $0.promptID }) else {
-                        gate.interrupted()
-                        let message = gate.waitingSummary
-                        scanMessage("held:\(message)", "扫描仍在运行：候选全部等待；\(message)")
-                        setState(message)
-                        // A held card must not keep the ones outside the window waiting too, unless its turn is seconds away.
-                        guard !candidates.contains(where: { gate.retriesSoon($0.promptID) }) else { return }
-                        try await scrollIfAllowed(result.museOffWindow, detector: detector, target: target, pid: pid,
-                                                  detectOnly: detectOnly, permit: roundPermit)
-                        return
+                let report = ScanReport(result)
+                let effects = loop.handle(report, detectOnly: detectOnly, idle: Self.idleSeconds, now: ProcessInfo.processInfo.systemUptime, date: Date())
+                carryOut(effects)
+                switch effects.last {
+                case .scroll(let index):
+                    try await scroll(result.museOffWindow[index], entry: report.offWindow[index], detector: detector, target: target, pid: pid, permit: roundPermit)
+                case .press(let index):
+                    guard case .found(let candidates) = result.outcome, case .found(let cards) = report.outcome else { return }
+                    let candidate = candidates[index], card = cards[index]
+                    activeAttempt = (ticket, card, roundPermit)
+                    scanHealth.phase("点前复核/发送动作", ticket: ticket)
+                    // Audit lines are logged on every path: an unsent Always Allow, a run paused
+                    // while the press was in flight, and a press that returns after the deadline.
+                    let press = try await AsyncDeadline.run(seconds: roundPermit.remaining, onTimeout: { roundPermit.cancel() },
+                                                            onFinish: { [weak self] (report: ApprovalReport) in
+                        await self?.appendLogs(report.logs)
+                    }) {
+                        await detector.performMuse(candidate, permit: roundPermit)
                     }
-                    scanMessage("found", "扫描命中待批卡；分别取得两次稳定观测")
-                    let ready = gate.observe(candidate.key, promptID: candidate.promptID, contentKey: candidate.contentKey,
-                        onReclickLimit: {
-                            appendLog("已达同卡重点击上限（首次＋5 次）：停止发送点击；600 秒后仅核验")
-                        }, onCooldownProbe: {
-                            appendLog("冷却期满：重新核验当前提示，保留已用点击预算；达限卡仍不发送点击")
-                        }, onTimeoutRelease: {
-                            appendLog("门闩超时释放：当前完整合规提示已重新验证，仍须两次稳定观测及点前复核")
-                        })
-                    let location = "Muse 主聊天"
-                    if candidateLog.isNew(candidate.key, current: candidates.map(\.key)) {
-                        appendLog("\(candidate.method.rawValue) · \(location) · \(candidate.plan.description)")
+                    guard running, permit.isActive(), scanHealth.accepts(ticket) else { return }
+                    guard roundPermit.isActive() else { throw ScanTimeout() }
+                    activeAttempt = nil
+                    if let outcome = PressOutcome(press) {
+                        carryOut(loop.pressed(card, id: ticket.sequence, outcome: outcome, dispatchedAt: roundPermit.inputDispatchTime,
+                                              now: ProcessInfo.processInfo.systemUptime))
                     }
-                    if detectOnly {
-                        setState("仅识别 · \(location) · \(candidate.plan.description)")
-                    } else if ready {
-                        gate.clicked(candidate.promptID, method: candidate.method)
-                        activeAttempt = (ticket, candidate, roundPermit)
-                        scanHealth.phase("点前复核/发送动作", ticket: ticket)
-                        // Audit lines are logged on every path: an unsent Always Allow, a run paused
-                        // while the press was in flight, and a press that returns after the deadline.
-                        let report = try await AsyncDeadline.run(seconds: roundPermit.remaining, onTimeout: { roundPermit.cancel() },
-                                                                 onFinish: { [weak self] (report: ApprovalReport) in
-                            await self?.appendLogs(report.logs)
-                        }) {
-                            await detector.performMuse(candidate, permit: roundPermit)
-                        }
-                        guard running, permit.isActive(), scanHealth.accepts(ticket) else { return }
-                        guard roundPermit.isActive() else { throw ScanTimeout() }
-                        let attempt = (ticket, candidate, roundPermit)
-                        activeAttempt = nil
-                        if let skipped = report.skippedFrame {
-                            recoverAttempt(attempt, reason: skipped.message)
-                            setState(skipped.message)
-                            return
-                        }
-                        if case .pauseRun(let reason) = report.abort {
-                            recoverAttempt(attempt, reason: reason)
-                            stop(reason: "已暂停：\(reason)")
-                        } else if case .skipCard(let reason) = report.abort {
-                            recoverAttempt(attempt, reason: reason)
-                            setState("点击结果不确定，继续扫描其他卡")
-                        } else if let choice = report.choice {
-                            gate.clicked(candidate.promptID, method: candidate.method)
-                            gate.succeeded(candidate.promptID)
-                            auditMuseDispatch(candidate, ticket: ticket, permit: roundPermit, acknowledged: true)
-                            if let card = candidate.museCard { scrollPolicy.pressed(card.requestKey) }
-                            clickCount += 1
-                            appendLog("已发送点击：\(choice.rawValue) · \(candidate.method.rawValue) · 本次启动累计 \(clickCount) 次")
-                            setState("已发送点击，等待提示消失；累计 \(clickCount) 次")
-                        }
-                    } else {
-                        setState("检测到授权提示；等待稳定、冷却核验或提示消失")
-                    }
+                default: break
                 }
             } catch {
                 guard scanHealth.accepts(ticket) else { return }
@@ -849,7 +706,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                     recoverAttempt(attempt, reason: error.localizedDescription)
                     activeAttempt = nil
                 }
-                gate.interrupted()
+                loop.interrupted()
                 appendLog("扫描轮次截止/失败：\(ticket.generation)/\(ticket.sequence)，阶段 \(scanHealth.active?.phase ?? "未知")：\(error.localizedDescription)；旧代次结果不再接收")
                 scanMessage("scan-timeout", "扫描占用已释放，下次 tick 将开启新轮次")
             }
