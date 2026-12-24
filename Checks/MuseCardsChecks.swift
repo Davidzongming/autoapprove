@@ -471,6 +471,36 @@ struct MuseCardsChecks {
                       ["Read text files"], ["Find the text Anna highlighted"], ["Gmail message list"], ["users.messages.list"], ["Unread message count"]] {
             check(RuntimeApprovalPolicy.permits(texts), "No message is written here: \(texts)")
         }
+        // The verb is certain after "Allow Yo to", also when a noun such as "summary" follows.
+        for text in ["Allow Yo to email summary to Anna?", "Email list to Bob", "Allow Yo to email search results to Anna?", "Email summaries to the team",
+                     "Allow Yo to email details to Anna?", "Email files to Anna", "Allow Yo to text 13800138000?", "Allow Yo to email 5 customers?",
+                     "Allow Yo to WhatsApp Anna?", "Allow Yo to email\n\u{2068}Anna\u{2069}?", "Allow Yo to\u{200B}email Anna?", "Email Анна", "Message (Anna)",
+                     "Message <Anna>", "Message: Anna about it", "Yo wants to text +15551234567", "Yo wants to notify Bob", "Notify the landlord", "Tell him about it",
+                     "Allow Yo to contact Anna?", "Allow Yo to access the file to email Anna?", "允许Yo私信王芳？", "允许Yo给王芳发 email？", "允许Yo给王芳写信？", "写一封信给王芳", "通知房东", "告诉客户结果"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "This reaches somebody: \(text.debugDescription)")
+        }
+        check(!RuntimeApprovalPolicy.permits(["Allow Yo to email", "anna"]), "A lower-case name in its own label is still the recipient")
+        // Paying, unsubscribing and production in other words.
+        for text in ["允许Yo付费？", "付钱", "付定金", "付500元", "付清余额", "充值", "续费", "交房租", "发红包给王芳", "买单", "刷卡", "结清余额", "还信用卡", "打赏主播", "汇500元", "转500元给王芳",
+                     "Allow Yo to wire $500 to Bob?", "transfer $500 to Bob", "Venmo Bob $20", "Reimburse Bob", "Refund the customer", "Charge the card", "Tip the driver",
+                     "Renew the subscription", "Settle the bill", "Remit the balance", "Donate 20 dollars", "Withdraw €50", "Payout to Bob $500", "Top up the card",
+                     "opt out of the newsletter", "Opting out of emails", "Allow Yo to leave the mailing list?", "不再接收邮件", "停止订阅", "退出邮件列表",
+                     "roll back the live site", "Deploy to live", "Update the live database", "重启线上服务", "修改线上数据库", "清理正式环境", "发版", "Deploy the app", "Redeploy it", "部署应用", "把新版本上线"] {
+            check(gmailCard(question: readQuestion, description: text).0.redline == 1, "It blocks a card that asks to read: \(text)")
+            check(!RuntimeApprovalPolicy.permits([text]), "A payment, unsubscribe or production change in other words: \(text)")
+        }
+        for text in ["查看付费内容", "Find the refund policy", "Search for a refund from Amazon", "Read the tip of the day", "View the live site", "Search live events", "查看私信", "查看通知",
+                     "查看通知设置", "联系人列表", "离线上传", "Find the charge on my card", "Read the withdrawal rules", "Deploy the app to staging", "部署到测试环境", "查看部署记录", "查看上线时间", "Read the deploy logs", "View the wire format", "Transfer window news", "支持充电桩查询",
+                     "Read the notes to tell which is newest", "Tell me the result", "Notify me when it is done", "查看转发量统计".replacingOccurrences(of: "转发", with: "阅读")] {
+            check(RuntimeApprovalPolicy.permits([text]), "This changes and sends nothing: \(text)")
+        }
+        // Names of fields, connectors and API methods are not recipients.
+        for texts in [["允许Yo查看 iMessage 聊天记录？"], ["允许Yo搜索iMessage对话？"], ["允许Yo读取 iMessage 信息？"], ["Allow Yo to search iMessage Chats?"],
+                      ["Allow Yo to search Gmail?", "Email Query"], ["Message Date"], ["Message Sender"], ["Message Text"], ["Text Contains: invoice"], ["Get Email Receipts"],
+                      ["Search Email Invoices"], ["emailQuery"], ["textQuery"], ["messageText"], ["emailsPerPage"], ["messagesGet"], ["Allow Yo to read Gmail messages December 1 to 5?"],
+                      ["允许Yo查看 Slack message 频道？"], ["Allow Yo to view Message Center?"], ["Allow Yo to use Text Edit?"], ["Email Triage"], ["Allow access to email Anna uses"]] {
+            check(RuntimeApprovalPolicy.permits(texts), "A field or an app is not a person: \(texts)")
+        }
         // Posting a message is sending it.
         for text in ["Post a message in Slack", "Post this message to #general", "chat.postMessage", "Yo wants to post the weekly message", "share a message with Anna",
                      "Posting messages to the channel", "发布一条消息到频道", "在 Slack 中发布消息", "分享这条消息给王芳"] {
