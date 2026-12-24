@@ -173,6 +173,28 @@ struct StrengthChecks {
             check(pressed(text, strengths: everything) == .nothing && pressed(read, text, strengths: everything) == .nothing, "The read verb must belong to the record: \(text)")
         }
 
+        // Unfamiliar wording waits by default; relaxed it gets the ordinary Allow, never Always allow.
+        for texts in [[read, "Call Anna"], ["允许Yo扩容集群？"], ["Allow Yo to frobnicate the list?"], [readEnglish, "Enviar el borrador a Ana"], [read, "發送草稿給王芳"], [readEnglish, "下書きを送信する"],
+                      ["Allow Yo to create a draft and surprise Anna?"], ["允许Yo操作你的电脑？", "打开网页并登录"], ["Allow Yo to use your computer to answer Anna?"],
+                      [readEnglish, "Create a draft"], [readEnglish, "Transfer my savings to checking"], [read, "邀请李雷参加会议"], [readEnglish, "Book the hotel for two nights"]] {
+            check(pressed([texts], StrengthSettings()) == .nothing, "Unfamiliar wording waits by default: \(texts)")
+            check(pressed([texts], settings([.unfamiliar])) == .allow, "Relaxed it gets the ordinary Allow only: \(texts) \(pressed([texts], settings([.unfamiliar])))")
+            check(pressed([texts], settings([.publishing, .namedPerson, .reading, .access])) == .nothing, "Other categories do not release it: \(texts)")
+            let result = inspect([texts], strengths: StrengthSettings())
+            check(result.unknown.count == 1 && result.unknown[0].mayPress == "nothing" && result.realActions == 0, "The waiting card is recorded and does not stop scrolling: \(texts)")
+            check(result.rulings.first.map { $0.note.contains("措辞未识别（严格）") } == true, "The log says why it waits: \(texts)")
+        }
+        // What the rules know is not held up.
+        for texts in [["Allow Yo to create a draft in Gmail?"], ["允许Yo在Gmail中创建草稿？", "Yo 想要创建一封草稿"], ["允许Yo删除草稿？"], ["Allow Yo to delete emails in Gmail?"], ["允许Yo操作你的电脑？"], ["Allow Yo to access your calendar?"],
+                      ["Allow Yo to add a label to 3 emails?"], ["Allow Yo to create and edit files?"]] {
+            check(pressed([texts], StrengthSettings()) == .allow, "Familiar wording gets the ordinary Allow by default: \(texts)")
+        }
+        // One relaxed category is enough for its own cards.
+        check(pressed([["允许Yo发帖？"]], settings([.publishing])) == .allow && pressed([["Read messages Anna wrote"]], settings([.namedPerson])) == .allow
+            && pressed([["View payment history"]], settings([.reading])) == .allow, "Relaxed cards need no second tick")
+        check(pressed([["Share the document", "Call Anna"]], settings([.publishing])) == .nothing, "Unfamiliar text beside a relaxed category still waits")
+        check(pressed([["Share the document and frobnicate it"]], settings([.publishing])) == .nothing && pressed([["分享文件并搞定它"]], settings([.publishing])) == .nothing, "also in the same sentence")
+
         // Access requests.
         for text in ["允许Yo在Gmail中访问邮件？", "Allow access to mail.google.com?", "Allow Yo to access your calendar?", "允许Yo访问日历？"] {
             check(pressed(text) == .allow, "An access request is asked again every time: \(text)")
@@ -197,7 +219,7 @@ struct StrengthChecks {
             check(pressed(copies, StrengthSettings()) == .allow && pressed(copies, settings([.access])) == .always, "Access wording on one copy covers the other")
         }
 
-        // Real actions: blocked under all sixteen settings, as the question, as the description, next to
+        // Real actions: blocked under every setting, as the question, as the description, next to
         // wording of every category, and on either copy.
         let actions = [
             // sending
@@ -226,8 +248,11 @@ struct StrengthChecks {
         // Each combination of settings on its own thread; a failure stops the program like any other check.
         DispatchQueue.concurrentPerform(iterations: combinations.count) { index in
             let strengths = combinations[index]
+            // Every setting sees every action alone and beside a read; the longer list of neighbours
+            // once per setting of the other four categories.
+            let short = strengths[.unfamiliar] == .relaxed
             for action in actions {
-                let requests = companions.map { $0 + [action] } + [[action, read]]
+                let requests = companions.prefix(short ? 2 : companions.count).map { $0 + [action] } + [[action, read]]
                 for request in requests {
                     precondition(pressed([request], strengths) == .nothing, "A real action is never pressed: \(request) with \(strengths.summary)")
                 }
@@ -236,7 +261,7 @@ struct StrengthChecks {
                 precondition(pressed([[read, action], [read]], strengths) == .nothing, "Nor when only the first copy shows it: \(action) with \(strengths.summary)")
             }
         }
-        count += combinations.count * actions.count * (companions.count + 4)
+        count += combinations.count / 2 * actions.count * (companions.count + 4 + 2 + 4)
 
         // The log says which category, strength and word decided.
         func notes(_ texts: String..., strengths: StrengthSettings = StrengthSettings()) -> String {
@@ -255,6 +280,6 @@ struct StrengthChecks {
             && inspect([["Share the file"]], strengths: StrengthSettings()).realActions == 0
             && inspect([["Share the file"]], strengths: StrengthSettings()).redline == 1, "A strict category is not counted as a real action")
         check(notes(read).isEmpty, "Nothing to explain on a plain read request")
-        print("PASS: \(count) strength checks: four categories, two languages, sixteen settings, real actions always blocked")
+        print("PASS: \(count) strength checks: five categories, two languages, all \(combinations.count) settings, real actions always blocked")
     }
 }

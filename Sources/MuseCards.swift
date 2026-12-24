@@ -75,7 +75,7 @@ enum MuseApprovalPolicy {
         var pending = false
         // Which category, strength and word decided, for the log.
         var rulings: [CardRuling.Finding] = []
-        // Requests that may be pressed although part of their wording is unknown, one per request.
+        // Requests with wording no rule knows, one per request; pressed only when that category is relaxed.
         var unknown: [UnknownCard] = []
         // Every request on screen, including red-lined and incomplete ones.
         var requestKeys: Set<String> = []
@@ -136,6 +136,8 @@ enum MuseApprovalPolicy {
             nodes[index].labels.contains { ApprovalRules.equals($0, review) }
         }
         var redKeys = Set<String>()
+        // Those of them held back by a red line or another category than unfamiliar wording.
+        var decidedKeys = Set<String>()
         // Requests with write or Computer control wording on at least one rendered copy.
         var standingBlocks: [String: String] = [:]
         for request in requests {
@@ -154,7 +156,24 @@ enum MuseApprovalPolicy {
             let connector = connectorName(nodes[request].labels)
             let ruling = CardRuling.judge(allText, question: question, connector: connector, strengths: strengths)
             for finding in [ruling.stop].compactMap({ $0 }) + ruling.limits where !result.rulings.contains(finding) { result.rulings.append(finding) }
+            // Without a Deny button the card is still loading, and so is its text.
+            let loaded = subtree.contains { nodes[$0].role == "AXButton" && nodes[$0].labels.contains { ApprovalRules.equals($0, ApprovalRules.denyLabels) } }
+            if loaded, !ruling.unfamiliar.isEmpty {
+                let allowed = ruling.stop == nil && subtree.contains { index in
+                    nodes[index].role == "AXButton" && nodes[index].labels.contains { ApprovalRules.equals($0, ordinaryAllow) }
+                }
+                // The second copy of a request may hide some of the text; other text is another request.
+                if let at = result.unknown.firstIndex(where: {
+                    $0.requestKey == requestKey && (Set($0.unknown).isSubset(of: ruling.unfamiliar) || Set(ruling.unfamiliar).isSubset(of: $0.unknown))
+                }) {
+                    result.unknown[at].add(unknown: ruling.unfamiliar, texts: allText, hasAllow: allowed)
+                } else {
+                    result.unknown.append(UnknownCard(connector: connector ?? "", question: question, unknown: ruling.unfamiliar, texts: allText,
+                                                      mayPress: allowed ? "allow" : "nothing", requestKey: requestKey))
+                }
+            }
             guard ruling.stop == nil else {
+                if ruling.stop?.category != .unfamiliar { decidedKeys.insert(requestKey) }
                 if ruling.stop?.category == nil { result.realActions += 1 }
                 result.redline += 1
                 redKeys.insert(requestKey)
@@ -205,18 +224,6 @@ enum MuseApprovalPolicy {
                 + Array(body.prefix(1)) + descriptions + Array(body.dropFirst()))
                 .map { $0.unicodeScalars.map { CharacterSet.controlCharacters.union(.newlines).contains($0) ? " " : String($0) }.joined() }
                 .joined(separator: " ")
-            let strange = MuseAlwaysEligibility.unknownWording(allText, question: question)
-            if !strange.isEmpty {
-                // The second copy of a request may hide some of the text; other text is another request.
-                if let at = result.unknown.firstIndex(where: {
-                    $0.requestKey == requestKey && (Set($0.unknown).isSubset(of: strange) || Set(strange).isSubset(of: $0.unknown))
-                }) {
-                    result.unknown[at].add(unknown: strange, texts: allText, hasAllow: !allow.isEmpty)
-                } else {
-                    result.unknown.append(UnknownCard(connector: connector ?? "", question: question, unknown: strange, texts: allText,
-                                                      mayPress: allow.isEmpty ? "nothing" : "allow", requestKey: requestKey))
-                }
-            }
             result.cards.append(MuseCard(container: request, allow: allow.first, always: always.first,
                                          opener: openers.count == 1 ? openers[0] : nil,
                                          alwaysBlock: always.isEmpty ? nil : MuseAlwaysEligibility.block(
@@ -229,7 +236,9 @@ enum MuseApprovalPolicy {
         let blocked = result.cards.filter { redKeys.contains($0.requestKey) }.count
         result.cards.removeAll { redKeys.contains($0.requestKey) }
         result.redline += blocked
-        result.unknown.removeAll { redKeys.contains($0.requestKey) }
+        // Only wording nobody has judged is worth a record.
+        result.unknown.removeAll { decidedKeys.contains($0.requestKey) }
+        for index in result.unknown.indices where redKeys.contains(result.unknown[index].requestKey) { result.unknown[index].mayPress = "nothing" }
         // The same holds for wording that rules out Always allow: one copy may show details
         // that the other copy hides.
         for index in result.cards.indices where result.cards[index].always != nil {
@@ -639,25 +648,32 @@ enum MuseAlwaysEligibility {
         return sentences(text).compactMap(beyondReading).first
     }
 
-    /// The sentences that no rule can place. A plain read is known, and so is an ordinary write such
-    /// as "create a draft", but not what follows it. On a Computer control card, and under a question
-    /// that only reads, everything else is worth reviewing. For the record only: nothing is decided here.
-    static func unknownWording(_ texts: [String], question: String) -> [String] {
+    /// The sentences no rule can place. A plain read is known, and so is an ordinary write such as
+    /// "create a draft", but not what follows it, and not a write under a question that only reads:
+    /// the question names less than the card will do. On a Computer control card every task is unfamiliar, because the card allows more
+    /// than it says. `placed` names wording another rule has already judged.
+    static func unfamiliar(_ texts: [String], question: String, placed: (String) -> Bool = { _ in false }) -> [String] {
         let anyTask = isComputerControl(texts), onlyReads = writes([question]) == nil && startsWithRead(plain(question))
-        var seen = Set<String>(), found: [String] = [], value = false
+        var out: [String] = [], value = false
+        func add(_ sentence: String) { if !out.contains(sentence) { out.append(sentence) } }
         for text in texts {
             // "Title", "Search" and the like: what stands behind them was typed, not asked for.
             if value { value = false; continue }
             value = plain(text).firstMatch(typed) != nil
             if value || isKnownLabel(text) { continue }
-            guard text.count <= longest else { found.append(String(text.prefix(200))); continue }
+            guard text.count <= longest else { add(String(text.prefix(200))); continue }
             for sentence in sentences(text) where sentence.firstMatch(shown) == nil {
-                let known = isComputerControl([sentence]) ? sentence.firstMatch(computerTask) == nil
-                    : extra(sentence) == nil && (beyondReading(sentence) == nil || writes([sentence]) != nil && !anyTask && !onlyReads && !goesOn(sentence))
-                if !known { found.append(sentence) }
+                if isComputerControl([sentence]) {
+                    if sentence.firstMatch(computerTask) != nil { add(sentence) }
+                } else if placed(sentence) {
+                    if pieces(sentence).contains(where: { !placed($0) && !isOrdinary($0) }) { add(sentence) }
+                } else if extra(sentence) != nil || beyondReading(sentence) != nil {
+                    let ordinaryWrite = extra(sentence) == nil && writes([sentence]) != nil && !anyTask && !onlyReads && !goesOn(sentence)
+                    if !ordinaryWrite { add(sentence) }
+                }
             }
         }
-        return found.filter { seen.insert($0).inserted }
+        return out
     }
 
     private static let typed = "^(?i:to|cc|bcc|search|query|title|subject|location|body|description|notes?|summary|message id|calendar id|event id|file id|thread id|page id|time ?zone|start|end)\\s*[:：]?$"
@@ -669,11 +685,22 @@ enum MuseAlwaysEligibility {
 
     /// "Create a draft and phone Anna", "use Chrome to book the flight": more than one ordinary write.
     private static func goesOn(_ sentence: String) -> Bool {
-        let line = sentence.replacingMatches(subject, with: "")
-        return line.firstMatch("^(?i:use)\\b.*\\b(?i:to)\\s") != nil
-            || line.firstMatch("(?:" + joints + ")\\s*(?!\\s|$|" + joints + "|(?i:" + reading + "\\b|" + which + "|" + moreThings + "|" + dates + ")|" + plainWrites + "|[0-9]|\\p{Han})\\S") != nil
-            || line.firstMatch("\\p{Han}") != nil && line.firstMatch("(?:" + chineseVerbJoints + "|和)\\s*(?!\\s|$|" + readingChinese + "|" + chineseThings + "|" + plainWrites + ")\\S") != nil
+        sentence.replacingMatches(subject, with: "").firstMatch("^(?i:use)\\b.*\\b(?i:to)\\s") != nil || pieces(sentence).dropFirst().contains { !goesWith($0) }
     }
+
+    /// The parts between "and", commas and the like.
+    private static func pieces(_ sentence: String) -> [String] {
+        let line = sentence.replacingMatches(subject, with: "")
+        let joints = line.firstMatch("\\p{Han}") == nil ? self.joints : self.joints + "|" + chineseVerbJoints + "|和"
+        return line.replacingMatches(joints, with: "\n").components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// What may follow the first write: another ordinary one, a read, or more of its object.
+    private static func goesWith(_ piece: String) -> Bool {
+        piece.firstMatch("^(?:(?i:" + reading + "\\b|" + which + "|" + moreThings + "|" + dates + ")|" + readingChinese + "|" + chineseThings + "|" + plainWrites + "|[0-9])") != nil
+    }
+
+    private static func isOrdinary(_ piece: String) -> Bool { extra(piece) == nil && (goesWith(piece) || beyondReading(piece) == nil || writes([piece]) != nil) }
 
     private static func isKnownLabel(_ text: String) -> Bool {
         MuseApprovalPolicy.requestLabel(text) || ApprovalRules.equals(text, ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + MuseApprovalPolicy.ordinaryAllow + ["更多允许选项"])

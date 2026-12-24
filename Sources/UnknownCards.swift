@@ -1,6 +1,6 @@
 import Foundation
 
-/// A request that gets the ordinary Allow although part of its wording is unknown to the rules.
+/// A request with wording the rules do not know. It waits, or gets the ordinary Allow when that is relaxed.
 /// Its full text is kept so that the wording can be reviewed and the rules improved from real cards.
 struct UnknownCard: Codable, Equatable {
     var time: Date? = nil
@@ -11,7 +11,7 @@ struct UnknownCard: Codable, Equatable {
     var unknown: [String]
     /// Everything the card showed, as it was.
     var texts: [String]
-    /// "allow" or, when the card has no ordinary Allow button, "nothing".
+    /// "allow", or "nothing" when the card waits or has no ordinary Allow button.
     var mayPress: String
     var requestKey = ""
 

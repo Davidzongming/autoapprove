@@ -10,7 +10,10 @@ struct MuseCardsChecks {
             count += 1
         }
 
-        var relaxedAccess = StrengthSettings()
+        // Most checks here are about something else than unfamiliar wording, which waits by default.
+        var ordinary = StrengthSettings()
+        ordinary[.unfamiliar] = .relaxed
+        var relaxedAccess = ordinary
         relaxedAccess[.access] = .relaxed
         var nodes: [MuseCardNode] = []
         @discardableResult
@@ -46,7 +49,7 @@ struct MuseCardsChecks {
         add(historyRequest, "AXButton", "此任务内允许")
         add(historyRequest, "AXButton", "拒绝")
 
-        let result = MuseApprovalPolicy.inspect(nodes, webArea: web)
+        let result = MuseApprovalPolicy.inspect(nodes, webArea: web, strengths: ordinary)
         check(result.cards.count == 2, "Two independent approvals in one window must both become candidates")
         check(result.cards.map(\.allow) == [firstAllow, secondAllow], "Only the two own-container action buttons are selected")
         check(result.redline == 1, "Hard block applies to the full content of the individual card")
@@ -58,13 +61,13 @@ struct MuseCardsChecks {
         let original = nodes
         let unchanged = result.cards[0].fingerprint
         add(transcript, "AXStaticText", "new chat text outside the card")
-        check(MuseApprovalPolicy.inspect(nodes, webArea: web).cards.first?.fingerprint == unchanged, "Other transcript changes do not reset card stability")
+        check(MuseApprovalPolicy.inspect(nodes, webArea: web, strengths: ordinary).cards.first?.fingerprint == unchanged, "Other transcript changes do not reset card stability")
         nodes = original
         add(first, "AXStaticText", "Different request scope")
-        check(MuseApprovalPolicy.inspect(nodes, webArea: web).cards.first?.fingerprint != unchanged, "Card content replacement forces a new stable pair")
+        check(MuseApprovalPolicy.inspect(nodes, webArea: web, strengths: ordinary).cards.first?.fingerprint != unchanged, "Card content replacement forces a new stable pair")
         nodes = original
         add(footer, "AXButton", "Allow for this task")
-        let ambiguous = MuseApprovalPolicy.inspect(nodes, webArea: web)
+        let ambiguous = MuseApprovalPolicy.inspect(nodes, webArea: web, strengths: ordinary)
         check(ambiguous.cards.map(\.allow) == [secondAllow] && ambiguous.incomplete == 1,
               "Ambiguity inside one card does not suppress the independent normal card")
 
@@ -76,10 +79,10 @@ struct MuseCardsChecks {
         let b = add(page, "AXGroup", "Approval request for Computer control")
         add(b, "AXButton", "Allow for this task")
         add(b, "AXButton", "Deny")
-        check(MuseApprovalPolicy.inspect(nodes, webArea: page).cards.isEmpty, "A's description never pairs with B's buttons")
+        check(MuseApprovalPolicy.inspect(nodes, webArea: page, strengths: ordinary).cards.isEmpty, "A's description never pairs with B's buttons")
         let directAlways = add(a, "AXButton", "Always Allow")
         add(a, "AXButton", "Deny")
-        let alwaysOnly = MuseApprovalPolicy.inspect(nodes, webArea: page)
+        let alwaysOnly = MuseApprovalPolicy.inspect(nodes, webArea: page, strengths: ordinary)
         check(alwaysOnly.cards.count == 1 && alwaysOnly.cards[0].always == directAlways && alwaysOnly.cards[0].allow == nil
             && alwaysOnly.cards[0].container == a, "A card with Always Allow + Deny is valid and records its Always button")
 
@@ -94,7 +97,7 @@ struct MuseCardsChecks {
             let c = add(p, "AXGroup", "Approval request for Computer control")
             add(c, "AXStaticText", question ?? explanation)
             build(c)
-            return MuseApprovalPolicy.inspect(nodes, webArea: p)
+            return MuseApprovalPolicy.inspect(nodes, webArea: p, strengths: ordinary)
         }
         let plain = card { c in add(c, "AXButton", "Allow for this task"); add(c, "AXButton", "Deny") }
         for label in ["Always allow", "Always Allow", "始终允许", " always  ALLOW "] {
@@ -172,7 +175,7 @@ struct MuseCardsChecks {
         func webKitLike(_ source: [MuseCardNode]) -> [MuseCardNode] {
             source.map { MuseCardNode(parent: $0.parent, role: $0.role, labels: $0.labels, expanded: false, hasPopup: false) }
         }
-        let live = MuseApprovalPolicy.inspect(webKitLike(original), webArea: web)
+        let live = MuseApprovalPolicy.inspect(webKitLike(original), webArea: web, strengths: ordinary)
         check(live.cards.map(\.fingerprint) == result.cards.map(\.fingerprint) && live.cards.map(\.allow) == result.cards.map(\.allow)
             && live.redline == result.redline && live.incomplete == result.incomplete,
               "A tree where every node reports expanded=false gives the 0.7.1 cards and fingerprints")
@@ -188,7 +191,7 @@ struct MuseCardsChecks {
         let plainLive = card { c in
             add(c, "AXButton", "Allow for this task", expanded: false); add(c, "AXButton", "Deny", expanded: false)
         }
-        check(MuseApprovalPolicy.inspect(webKitLike(nodes), webArea: 1).cards.first?.fingerprint == legacyPlain
+        check(MuseApprovalPolicy.inspect(webKitLike(nodes), webArea: 1, strengths: ordinary).cards.first?.fingerprint == legacyPlain
             && plainLive.cards[0].fingerprint == legacyPlain && plainLive.cards[0].opener == nil,
               "The same card with expanded=false on every node still matches the 0.7.1 algorithm")
         for (value, expected) in [(true as Any?, true), (false, false), (1, true), (0, false), ("menu", true), ("listbox", true),
@@ -249,7 +252,7 @@ struct MuseCardsChecks {
             for label in ["此任务内允许", "始终允许", "拒绝"] {
                 let g = add(c, "AXGroup", expanded: false); add(g, "AXButton", label, expanded: false)
             }
-            return (MuseApprovalPolicy.inspect(nodes, webArea: page), page)
+            return (MuseApprovalPolicy.inspect(nodes, webArea: page, strengths: ordinary), page)
         }
         func planned(_ card: MuseCard) -> MuseAlwaysPlanner.Decision {
             MuseAlwaysPlanner.decide(hasAlways: card.always != nil, alwaysIssue: nil, hasAllow: card.allow != nil,
@@ -486,7 +489,7 @@ struct MuseCardsChecks {
             check(!RuntimeApprovalPolicy.permits([text]), "This reaches somebody too: \(text)")
         }
         // Trigger: these were only recognised as the first text of a card, and a card starts with its label.
-        func inspectStrict(_ texts: [String]) -> Int { CardRuling.judge(texts, question: texts[0], connector: "Gmail", strengths: StrengthSettings()).stop == nil ? 0 : 1 }
+        func inspectStrict(_ texts: [String]) -> Int { CardRuling.judge(texts, question: texts[0], connector: "Gmail", strengths: ordinary).stop == nil ? 0 : 1 }
         for text in ["通知王芳", "告诉李雷我到了", "联系房东", "请通知王芳", "并通知王芳"] {
             check(gmailCard(question: readQuestion, description: text).0.redline == 1 && gmailCard(question: text, description: nil).0.redline == 1, "Also in the middle of a card: \(text)")
         }
@@ -690,7 +693,7 @@ struct MuseCardsChecks {
         let liveAllow = add(liveAllowGroup, "AXButton", "此任务内允许", expanded: false)
         let liveDenyGroup = add(liveFooter, "AXGroup", expanded: false)
         add(liveDenyGroup, "AXButton", "拒绝", expanded: false)
-        let liveResult = MuseApprovalPolicy.inspect(nodes, webArea: livePage)
+        let liveResult = MuseApprovalPolicy.inspect(nodes, webArea: livePage, strengths: ordinary)
         check(liveResult.cards.count == 1 && liveResult.cards[0].allow == liveAllow && liveResult.cards[0].always == nil
             && liveResult.cards[0].opener == nil && liveResult.redline == 0 && planned(liveResult.cards[0]) == .task(note: nil),
               "Live sidebar Computer control card is unchanged: ordinary Allow, silently")
@@ -837,7 +840,7 @@ struct MuseCardsChecks {
                 request("Gmail的批准请求", "允许Yo在Gmail中发邮件？")
                 if card { request("Computer control的批准请求", "Yo wants to use Computer control") }
                 if unreadable { request("Computer control的批准请求", "") }
-                return MuseApprovalPolicy.inspect(nodes, webArea: p)
+                return MuseApprovalPolicy.inspect(nodes, webArea: p, strengths: ordinary)
             }
             var gate = DetectionGate()
             func absent(unreadable: Bool = false) {
@@ -1211,7 +1214,7 @@ struct MuseCardsChecks {
         for text in ["payment", "send message", "production approval", "付款", "发消息", "生产批准"] {
             nodes = original
             add(first, "AXStaticText", text)
-            let strict = MuseApprovalPolicy.inspect(nodes, webArea: web)
+            let strict = MuseApprovalPolicy.inspect(nodes, webArea: web, strengths: ordinary)
             check(strict.cards.map(\.allow) == [secondAllow] && strict.redline == 2,
                   "Existing redline remains hard blocked: \(text)")
         }
@@ -1469,7 +1472,7 @@ struct MuseCardsChecks {
                     add(card, "AXButton", "拒绝")
                 }
             }
-            return (MuseApprovalPolicy.inspect(nodes, webArea: web), nodes)
+            return (MuseApprovalPolicy.inspect(nodes, webArea: web, strengths: ordinary), nodes)
         }
         func chosenPlace(_ fixture: (MuseApprovalPolicy.Result, [MuseCardNode])) -> String? {
             guard let id = fixture.0.cards.first?.requestKey,
@@ -1485,7 +1488,7 @@ struct MuseCardsChecks {
             for (card, label) in [(chat, "此任务内允许"), (side, "始终允许")] {
                 add(card, "AXStaticText", "Read the name of the active application"); add(card, "AXButton", label); add(card, "AXButton", "拒绝")
             }
-            check(chosenPlace((MuseApprovalPolicy.inspect(nodes, webArea: web), nodes)) == "chat", "Only a copy with an ordinary Allow is scrolled to")
+            check(chosenPlace((MuseApprovalPolicy.inspect(nodes, webArea: web, strengths: ordinary), nodes)) == "chat", "Only a copy with an ordinary Allow is scrolled to")
         }
         check(chosenPlace(scrollFixture(sidebar: 0, chat: 2)) == nil && chosenPlace(scrollFixture(sidebar: 2, chat: 1)) == nil,
               "Two same-text cards in one place are ambiguous")
@@ -1553,7 +1556,7 @@ struct MuseCardsChecks {
                 check(found?.unknown.contains { $0.contains(term) } == true, "A known word does not hide the rest: \(question) \(description ?? "") \(found?.unknown ?? [])")
             }
             // Rows, times and typed values are no actions.
-            func rows(_ texts: [String]) -> [String] { Eligible.unknownWording([readQuestion] + texts, question: readQuestion) }
+            func rows(_ texts: [String]) -> [String] { Eligible.unfamiliar([readQuestion] + texts, question: readQuestion) }
             check(rows(["To", "bob@example.com", "Search", "lease renewal", "Message ID", "18f", "Time zone", "Europe/Berlin time", "Calendar ID", "风险", "刚刚", "2 minutes ago", "just now", "等待批准", "Title", "Lunch with Bob",
                         "Location", "Cafe near the park", "正文", "明天见"]).isEmpty, "Rows of the details are not recorded: \(rows(["Search", "lease renewal", "Message ID", "18f", "Time zone", "Europe/Berlin time", "Calendar ID", "风险", "刚刚", "2 minutes ago", "just now", "等待批准", "Title", "Lunch with Bob", "Location", "Cafe near the park", "正文", "明天见"]))")
             check(rows(["Action", "Call Anna"]) == ["Call Anna"] && rows(["操作", "呼叫王芳"]) == ["呼叫王芳"], "but the action row is")

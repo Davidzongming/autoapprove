@@ -118,7 +118,7 @@ struct SettingsChangeChecks {
             check(copy == snapshot && copy?.strengths.relaxedCategories == chosen, "Strengths survive saving and loading: \(chosen)")
         }
         // The settings offer nothing that could stand for a real action.
-        check(StrengthCategory.allCases.map(\.rawValue) == ["publishing", "namedPerson", "reading", "access"] && Strength.allCases.count == 2,
+        check(StrengthCategory.allCases.map(\.rawValue) == ["publishing", "namedPerson", "reading", "access", "unfamiliar"] && Strength.allCases.count == 2,
                      "A new category or strength needs a new ruling by the owner")
         check(StrengthSettings().summary == "全部严格" && relaxed.strengths.summary == "宽松：发布", "The window says which categories are relaxed")
         var separators = SettingsSnapshot(target: nil, recognitionMode: 0, detectOnly: true, buttonText: "", contextText: "")

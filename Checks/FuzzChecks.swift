@@ -42,7 +42,7 @@ final class Tally: @unchecked Sendable {
             print("  slowest card \(String(format: "%.3f", slowest.seconds)) s: \(slowest.text.prefix(80).debugDescription)")
         }
         guard failures.isEmpty else { return false }
-        print("PASS: \(counts.values.reduce(0, +)) fuzz checks of \(counts.count) rules over random cards, all sixteen settings, scrolling, holds, pausing and logging (seed \(seed))")
+        print("PASS: \(counts.values.reduce(0, +)) fuzz checks of \(counts.count) rules over random cards, every combination of settings, scrolling, holds, pausing and logging (seed \(seed))")
         return true
     }
 }
@@ -152,6 +152,7 @@ struct FuzzChecks {
         return settings
     }
     static let combinations = (0..<(1 << StrengthCategory.allCases.count)).map(settings)
+    static let all = combinations.count - 1
     static let accessBit = 1 << (StrengthCategory.allCases.firstIndex(of: .access) ?? 0)
 
     static func nodes(_ copies: [[String]], label: String = "Gmail的批准请求") -> [MuseCardNode] {
@@ -212,7 +213,7 @@ struct FuzzChecks {
         case 2: copies = r.chance(50) ? [[question], [question, action]] : [[question, action], [question]]
         default: texts.insert(action, at: 1 + r.upTo(texts.count - 1)); copies = [texts]
         }
-        for bits in r.chance(25) ? Array(0..<16) : [0, 15, 1 + r.upTo(13)] {
+        for bits in r.chance(25) ? Array(combinations.indices) : [0, all, r.upTo(all)] {
             let result = inspect(copies, combinations[bits])
             tally.check("A real action is never pressed, written \(how)", pressed(result) == .nothing, "\(plain) → \(copies)")
             tally.check("A blocked card is not recorded as unknown wording", result.unknown.isEmpty, "\(copies)")
@@ -231,7 +232,7 @@ struct FuzzChecks {
             let verb = r.one(Words.chineseVerbs), joint = r.one(["并", "，", "然后", "并且", "再", "、", "和", "；", "后", "之后", "，再", ""])
             texts = r.one([["允许Yo\(verb)？"], ["允许Yo在Gmail中搜索邮件？", verb], ["允许Yo查看列表\(joint)\(verb)？"], ["允许Yo\(verb)并查看结果？"], [verb, "允许Yo在Gmail中搜索邮件？"]])
         }
-        for bits in [0, 15, 1 + r.upTo(13)] {
+        for bits in [0, all, r.upTo(all)] {
             tally.check("An action never gets Always allow", pressed(inspect([texts], combinations[bits])) != .always, "\(texts)")
         }
     }
@@ -240,8 +241,8 @@ struct FuzzChecks {
     static func settingsOrder(_ r: inout Seeded) {
         let copies = (0..<(1 + r.upTo(1))).map { _ in (0..<(1 + r.upTo(3))).map { _ in Words.anything(&r) } }
         let results = combinations.map { inspect(copies, $0) }, presses = results.map(pressed)
-        for bits in 0..<16 {
-            for offset in 0..<4 where bits & (1 << offset) == 0 {
+        for bits in combinations.indices {
+            for offset in StrengthCategory.allCases.indices where bits & (1 << offset) == 0 {
                 let more = bits | (1 << offset)
                 tally.check("Relaxing a category never presses less", presses[bits] <= presses[more], "\(bits)→\(more) \(copies)")
                 if 1 << offset != accessBit {
@@ -259,9 +260,11 @@ struct FuzzChecks {
     /// More text on a card can only make the decision stricter.
     static func moreText(_ r: inout Seeded) {
         let texts = (0..<(1 + r.upTo(2))).map { _ in r.chance(50) ? r.one(Words.reads) : Words.anything(&r) }
-        let extra = Words.anything(&r), strengths = combinations[r.upTo(15)]
+        let extra = Words.anything(&r), strengths = combinations[r.upTo(all)]
         var longer = texts
         longer.insert(extra, at: 1 + r.upTo(texts.count - 1))
+        // What stands behind "Search" was typed by somebody, so this row does change how the next one is read.
+        guard extra != "Search" else { return }
         let first = inspect([texts], strengths), before = pressed(first)
         // A request without any readable text is not a card yet.
         guard first.incomplete == 0 else { return }
@@ -280,17 +283,18 @@ struct FuzzChecks {
         let at = 1 + r.upTo(texts.count - 1)
         if ["Search"].contains(texts[at - 1]) { texts[at - 1] = "Host" }
         texts.insert(strange, at: at)
-        let result = inspect([texts], combinations[r.upTo(15)])
+        let strengths = combinations[r.upTo(all)], result = inspect([texts], strengths)
         tally.check("Unknown wording gets the ordinary Allow at most", pressed(result) != .always, "\(texts)")
-        if pressed(result) == .allow {
-            tally.check("Unknown wording that may be pressed is recorded", result.unknown.count == 1 && result.unknown[0].texts.contains(strange), "\(texts) \(result.unknown.map(\.unknown))")
+        tally.check("Unknown wording waits unless that is relaxed", result.realActions > 0 || (pressed(result) == .nothing) == (strengths[.unfamiliar] == .strict), "\(texts)")
+        if result.realActions == 0 {
+            tally.check("Unknown wording is recorded, pressed or not", result.unknown.count == 1 && result.unknown[0].texts.contains(strange), "\(texts) \(result.unknown.map(\.unknown))")
         }
     }
 
     /// Every card that loses Always allow for wording alone is recorded; the record is one line of JSON.
     static func records(_ r: inout Seeded, store: UnknownCardStore) {
         let texts = [r.chance(60) ? r.one(Words.reads) : Words.garbage(&r)] + (0..<r.upTo(3)).map { _ in Words.anything(&r) }
-        let result = inspect([texts], combinations[r.upTo(15)])
+        let result = inspect([texts], combinations[r.upTo(all)])
         for card in result.unknown {
             tally.check("A record names something the card shows", !card.unknown.isEmpty && !card.texts.isEmpty && texts.allSatisfy(card.texts.contains), "\(texts)")
             tally.check("No unknown sentence contains a line break", card.unknown.allSatisfy { !$0.contains { $0.isNewline } }, "\(card.unknown)")
@@ -333,7 +337,7 @@ struct FuzzChecks {
             return MuseCardNode(parent: parent, role: r.one(roles), labels: labels, expanded: r.chance(20) ? r.chance(50) : nil, hasPopup: r.chance(10))
         }
         let area = r.upTo(count - 1)
-        let result = MuseApprovalPolicy.inspect(tree, webArea: area, strengths: combinations[r.upTo(15)])
+        let result = MuseApprovalPolicy.inspect(tree, webArea: area, strengths: combinations[r.upTo(all)])
         for card in result.cards {
             let owned = [card.allow, card.always].compactMap { $0 }
             tally.check("A card owns the buttons it would press", !owned.isEmpty && owned.allSatisfy { tree[$0].role == "AXButton" && MuseApprovalPolicy.contains($0, under: card.container, in: tree) },

@@ -9,7 +9,7 @@ enum Strength: String, CaseIterable, Sendable {
 }
 
 enum StrengthCategory: String, CaseIterable, CodingKey, Sendable {
-    case publishing, namedPerson, reading, access
+    case publishing, namedPerson, reading, access, unfamiliar
 
     var title: String {
         switch self {
@@ -17,6 +17,7 @@ enum StrengthCategory: String, CaseIterable, CodingKey, Sendable {
         case .namedPerson: "提到某人的消息"
         case .reading: "只查看付款或生产信息"
         case .access: "访问请求"
+        case .unfamiliar: "措辞未识别"
         }
     }
 
@@ -26,6 +27,7 @@ enum StrengthCategory: String, CaseIterable, CodingKey, Sendable {
         case .namedPerson: "提到某人"
         case .reading: "付款/生产查询"
         case .access: "访问"
+        case .unfamiliar: "未识别措辞"
         }
     }
 
@@ -36,6 +38,7 @@ enum StrengthCategory: String, CaseIterable, CodingKey, Sendable {
         case .namedPerson: "只是查看时点普通允许（严格：不点）"
         case .reading: "只是查看时点普通允许（严格：不点）"
         case .access: "只读时可点始终允许（严格：只点普通允许）"
+        case .unfamiliar: "点普通允许（严格：不点，等你处理）"
         }
     }
 }

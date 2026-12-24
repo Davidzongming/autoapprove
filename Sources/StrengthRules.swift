@@ -25,6 +25,8 @@ struct CardRuling {
     private(set) var stop: Finding?
     /// Categories found on a card that may be pressed.
     private(set) var limits: [Finding] = []
+    /// Sentences no rule can place. They are recorded, so that the rules can learn them.
+    private(set) var unfamiliar: [String] = []
 
     /// Why Always allow is ruled out by a category, whatever the read-only check says.
     var alwaysBlock: String? {
@@ -58,6 +60,13 @@ struct CardRuling {
         }
         if let term = accessTerm(texts) {
             ruling.limits.append(Finding(category: .access, strength: strengths[.access], term: term))
+        }
+        // Relaxed reading and named messages have already accounted for every sentence.
+        guard !ruling.limits.contains(where: { [.reading, .namedPerson].contains($0.category) }) else { return ruling }
+        ruling.unfamiliar = MuseAlwaysEligibility.unfamiliar(texts, question: question) { PublishingRules.term([$0], connector: connector) != nil }
+        if let first = ruling.unfamiliar.first {
+            let finding = Finding(category: .unfamiliar, strength: strengths[.unfamiliar], term: String(first.prefix(30)))
+            if finding.strength == .strict { ruling.stop = finding } else { ruling.limits.append(finding) }
         }
         return ruling
     }
