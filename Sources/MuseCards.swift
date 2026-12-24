@@ -134,8 +134,9 @@ enum MuseApprovalPolicy {
             let allText = nodes[request].labels + subtree.flatMap { nodes[$0].labels }
             let question = subtree.filter { ["AXStaticText", "AXHeading"].contains(nodes[$0].role) }
                 .flatMap { nodes[$0].labels }.first { !ApprovalRules.normalize($0).isEmpty } ?? ""
-            let requestKey = (nodes[request].labels.first(where: requestLabel).map(ApprovalRules.normalize) ?? "")
-                + "|" + ApprovalRules.normalize(question)
+            // Copies of one request can differ in invisible characters around the names.
+            let requestKey = [nodes[request].labels.first(where: requestLabel) ?? "", question]
+                .map { RuntimeApprovalPolicy.searchable([$0]) }.joined(separator: "|")
             result.requestKeys.insert(requestKey)
             if ApprovalRules.normalize(question).isEmpty { result.requestsReadable = false }
             guard RuntimeApprovalPolicy.permits(allText) else {

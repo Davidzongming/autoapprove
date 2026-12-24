@@ -1022,6 +1022,15 @@ struct MuseCardsChecks {
             let gone = twoCopies(inline: false, sidebar: false)
             check(!look(gone) && look(gone), "Its real disappearance is")
         }
+        // Trigger: the sidebar copy wraps the names in bidi isolates and the main chat copy does not.
+        do {
+            func keys(_ question: String) -> Set<String> {
+                gmailCard(question: question, description: "Yo 想要查看邮件。").0.requestKeys
+            }
+            let plain = keys("允许Yo在Gmail中搜索邮件？"), wrapped = keys("允许Yo在\u{2068}Gmail\u{2069}中\u{2068}搜索邮件\u{2069}？")
+            check(plain.count == 1 && plain == wrapped, "Isolates do not turn two copies into two requests")
+            check(plain != keys("允许Yo在Gmail中查看日历？"), "Different questions stay different requests")
+        }
         print("PASS: \(count) Muse main-view card, redline, Always Allow, audit, dropdown, recovery and action-evidence checks")
     }
 }
