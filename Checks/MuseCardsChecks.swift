@@ -737,6 +737,11 @@ struct MuseCardsChecks {
                          "time: 2026-12-1"] {
             check(rendered.contains(expected), "Capture file records \(expected.prefix(48))")
         }
+        let cut = MuseCapture.render(header, sections: [
+            MuseCapture.Section(heading: "cut", rows: Array(rows(chatCard).prefix(4)), total: 9),
+            MuseCapture.Section(heading: "whole", rows: rows(chatCard), total: 9)])
+        check(cut.contains("== cut (4 of 9 nodes, TRUNCATED)") && cut.contains("== whole (9 nodes)"),
+              "A sample cut short by the time or size limit says so")
         check(!rendered.contains("00000000-0000-4000") && !rendered.contains("x=1"), "No thread id or query reaches a capture file")
         check(MuseCapture.logLine(fingerprint: sidebarCard.fingerprint, file: "dropdown-ab.txt", nodes: 18)
             == "已保存带下拉开关的卡片结构样本：指纹 \(sidebarCard.fingerprint.prefix(12)) · dropdown-ab.txt · 18 个节点",

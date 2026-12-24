@@ -621,6 +621,8 @@ enum MuseCapture {
     struct Section: Equatable {
         let heading: String
         let rows: [Row]
+        // How many nodes the subtree has. A time or size limit may leave some out.
+        var total: Int? = nil
     }
 
     struct Header: Equatable {
@@ -705,7 +707,8 @@ enum MuseCapture {
                      "nodes: \(sections.reduce(0) { $0 + $1.rows.count })"]
         for section in sections {
             lines.append("")
-            lines.append("== \(section.heading) (\(section.rows.count) nodes)")
+            let missing = section.total.map { $0 > section.rows.count ? " of \($0)" : "" } ?? ""
+            lines.append("== \(section.heading) (\(section.rows.count)\(missing) nodes\(missing.isEmpty ? "" : ", TRUNCATED"))")
             lines.append(contentsOf: section.rows.map(line))
         }
         return lines.joined(separator: "\n") + "\n"

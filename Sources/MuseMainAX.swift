@@ -619,7 +619,8 @@ enum MuseCaptureStore {
                 rows.append(row(surface.nodes[index], surface.elements[index], depth: depth))
             }
             budget = max(0, budget - rows.count)
-            return MuseCapture.Section(heading: heading, rows: rows)
+            return MuseCapture.Section(heading: heading, rows: rows,
+                                       total: MuseCapture.subtree(of: root, in: surface.nodes, limit: .max).count)
         }
         var sections: [MuseCapture.Section] = []
         for (position, card) in copies.enumerated() {
