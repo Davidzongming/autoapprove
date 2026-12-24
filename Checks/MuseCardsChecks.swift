@@ -551,6 +551,28 @@ struct MuseCardsChecks {
         }
         check(chosen(twoCopies(question: accessRequest, sidebarExtra: "users.messages.list"))[0].1 == .always,
               "Read-only details in one copy leave the other copy Always-eligible")
+        // Holds, quarantine and budget belong to the request, whichever copy or details are shown.
+        do {
+            let muse = PromptWindowIdentity(pid: 30, accessibilityID: 70)
+            let split = twoCopies(inlineExtra: "users.messages.list")
+            let inline = split.cards[1].gateIdentity(in: muse), sidebar = split.cards[0].gateIdentity(in: muse)
+            var gate = DetectionGate()
+            check(split.cards[0].fingerprint != split.cards[1].fingerprint, "The two copies differ in content")
+            gate.clicked(inline, method: .accessibility, now: 0)
+            gate.skipCard(inline, method: .accessibility, now: 0)
+            check(gate.nextCandidate([sidebar], window: { $0 }, now: 2) == nil && !gate.observe("sidebar", promptID: sidebar, now: 2)
+                && !gate.observe("sidebar", promptID: sidebar, now: 3),
+                  "An uncertain press on one copy quarantines the other copy for 600 seconds")
+            var held = DetectionGate()
+            let plainCard = twoCopies(sidebar: false).cards[0], expandedCard = twoCopies(sidebar: false, inlineExtra: "users.messages.list").cards[0]
+            held.clicked(plainCard.gateIdentity(in: muse), method: .accessibility, now: 0)
+            for t in [5.0, 6, 24] {
+                check(!held.observe("k", promptID: expandedCard.gateIdentity(in: muse), contentKey: expandedCard.fingerprint, now: t),
+                      "Expanding the details does not bypass the 25-second hold")
+            }
+            let label = split.cards[0].gateIdentity(in: muse)
+            check(twoCopies(question: "允许Yo在Gmail中管理标签？").cards[0].gateIdentity(in: muse) != label, "Another request keeps its own budget")
+        }
         check(MuseRequestDedup.groups(["a", "b", "a", "c", "b"]) == [[0, 2], [1, 4], [3]], "Copies group by request key in first-seen order")
         check(MuseRequestDedup.choose([.task(note: nil), .always, .always]) == 1
             && MuseRequestDedup.choose([.none(note: "x"), .task(note: "y"), .task(note: nil)]) == 1

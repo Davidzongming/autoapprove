@@ -30,6 +30,14 @@ struct MuseCard: Equatable {
     var requestKey = ""
     let fingerprint: String
     let summary: String
+
+    /// The identity under which holds, quarantine and the click budget are kept.
+    func gateIdentity(in window: PromptWindowIdentity) -> PromptWindowIdentity {
+        var identity = window
+        // Not the fingerprint: that also changes when details are expanded or another copy is chosen.
+        identity.cardFingerprint = requestKey
+        return identity
+    }
 }
 
 enum MuseApprovalPolicy {

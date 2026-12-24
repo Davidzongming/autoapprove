@@ -151,10 +151,8 @@ enum MuseMainAX {
             if copies.count > 1 {
                 notes.append("\(tag(chosen))：同一请求显示了 \(copies.count) 处，只处理其中一处（\(plan.choice.rawValue)）")
             }
-            var key = surface.identity
-            key.cardFingerprint = chosen.card.fingerprint
             return Candidate(target: target, pid: pid, method: .accessibility, plan: plan, frame: surface.frame,
-                promptID: key, window: surface.window, capturedAt: Date(), baselineWindows: [], baselineAXWindows: [],
+                promptID: chosen.card.gateIdentity(in: surface.identity), window: surface.window, capturedAt: Date(), baselineWindows: [], baselineAXWindows: [],
                 baselineControls: [], desktopState: DesktopWindowState(
                     targetIsFrontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, isCovered: false),
                 museCard: chosen.card)
