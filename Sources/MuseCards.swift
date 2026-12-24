@@ -77,6 +77,8 @@ enum MuseApprovalPolicy {
         var rulings: [CardRuling.Finding] = []
         // Requests with wording no rule knows, one per request; pressed only when that category is relaxed.
         var unknown: [UnknownCard] = []
+        // Requests left to the user, one entry per request.
+        var waiting: [WaitingCard] = []
         // Every request on screen, including red-lined and incomplete ones.
         var requestKeys: Set<String> = []
         // False while a request, or the review pane, is shown without readable content.
@@ -177,6 +179,11 @@ enum MuseApprovalPolicy {
                 if ruling.stop?.category == nil { result.realActions += 1 }
                 result.redline += 1
                 redKeys.insert(requestKey)
+                // Copies of one request can be held back for different reasons; a real action comes first.
+                let entry = WaitingCard(requestKey: requestKey, connector: connector ?? "", category: ruling.stop?.category)
+                if let at = result.waiting.firstIndex(where: { $0.requestKey == requestKey }) {
+                    if entry.category == nil { result.waiting[at] = entry }
+                } else { result.waiting.append(entry) }
                 continue
             }
             if standingBlocks[requestKey] == nil { standingBlocks[requestKey] = MuseAlwaysEligibility.forbidden(allText) ?? ruling.alwaysBlock }

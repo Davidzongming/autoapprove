@@ -9,6 +9,7 @@ struct MuseScanEvidence {
     // Requests on screen in this window; nil when the list could not be read in full.
     var requests: CardPresence? = nil
     var windowRoot: AXUIElement? = nil
+    var waiting: [WaitingCard] = []
 }
 
 enum MuseWindowResolution<Surface> {
@@ -84,7 +85,7 @@ enum MuseMainAX {
             redlineCount: review.redline,
             complete: review.incomplete == 0 && (!review.pending || !review.cards.isEmpty || review.redline > 0),
             requests: review.requestsReadable ? CardPresence(window: surface.identity, cards: review.requestKeys) : nil,
-            windowRoot: surface.window)
+            windowRoot: surface.window, waiting: review.waiting)
         let recovery = capture.recovered ? "主聊 AX 窗口已由备用来源重新核验：\(capture.detail)" : nil
         var buttonIssues: [String] = []
         // Why a category or the red line holds a card back, or what a relaxed one lets through.

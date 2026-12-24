@@ -1520,6 +1520,40 @@ struct MuseCardsChecks {
             let mixed = twoCopies(sidebarExtra: "Send the draft")
             check(mixed.cards.isEmpty && mixed.redline > 0, "A red line on one copy leaves nothing to scroll")
         }
+        // Cards that wait for the user: a count and one notification each, without the text of the card.
+        do {
+            let strict = StrengthSettings()
+            func waiting(_ texts: [String], label: String = "Gmail的批准请求") -> [WaitingCard] {
+                var tree = [MuseCardNode(parent: nil, role: "AXWindow", labels: []), MuseCardNode(parent: 0, role: "AXWebArea", labels: ["Hatch"]), MuseCardNode(parent: 1, role: "AXGroup", labels: [label])]
+                tree += texts.map { MuseCardNode(parent: 2, role: "AXStaticText", labels: [$0]) } + ["此任务内允许", "拒绝"].map { MuseCardNode(parent: 2, role: "AXButton", labels: [$0]) }
+                return MuseApprovalPolicy.inspect(tree, webArea: 1, strengths: strict).waiting
+            }
+            check(waiting([readQuestion]).isEmpty, "A card that gets pressed does not wait")
+            check(waiting([readQuestion, "Pay the bill"]).map(\.category) == [nil] && waiting([readQuestion, "Call Anna"]).map(\.category) == [.unfamiliar]
+                && waiting(["Share the file"]).map(\.category) == [.publishing] && waiting(["Share the file"]).map(\.connector) == ["Gmail"], "The reason and the connector are known")
+            let pay = waiting([readQuestion, "Pay Bob $20 for the secret gift"])[0], call = waiting(["Allow Yo to call Anna?"], label: "Slack的批准请求")[0]
+            var notice = WaitingNotice()
+            check(notice.observe([pay], now: 0) == nil && notice.count == 1 && notice.badge == " 1", "A card counts at once and is announced a little later")
+            check(notice.observe([pay], now: 9) == nil, "The user may be answering it")
+            let message = notice.observe([pay], now: 10)
+            check(message?.title == "Gmail 的请求在等你" && message?.body.contains("付款") == true, "After ten seconds there is one notification")
+            check(["Bob", "20", "gift"].allSatisfy { message.map { $0.title + $0.body }?.contains($0) == false }, "It does not repeat the text of the card")
+            check(notice.observe([pay], now: 60) == nil && notice.observe([pay], now: 4_000) == nil, "One notification per card")
+            check(notice.observe([pay, call], now: 4_001) == nil && notice.observe([pay, call], now: 4_011)?.title == "Slack 的请求在等你" && notice.badge == " 2", "A second card has its own")
+            check(notice.observe([], now: 4_012) == nil && notice.count == 2, "One read without it does not make a card gone")
+            check(notice.observe([], now: 4_042) == nil && notice.count == 0 && notice.badge.isEmpty, "It is gone after half a minute")
+            check(notice.observe([pay], now: 4_100) == nil && notice.observe([pay], now: 4_110) != nil, "A card that comes back is a new one")
+            var busy = WaitingNotice()
+            _ = busy.observe([pay], now: 0); _ = busy.observe([pay], now: 10)
+            _ = busy.observe([pay, call], now: 11)
+            check(busy.observe([pay, call], now: 25) == nil && busy.observe([pay, call], now: 40)?.title == "Slack 的请求在等你", "At most one notification in half a minute, and none is lost")
+            var gone = WaitingNotice()
+            _ = gone.observe([pay], now: 0)
+            check(gone.observe([], now: 12) == nil && gone.observe([], now: 100) == nil, "A card answered in time is never announced")
+            let many = (0..<5).map { WaitingCard(requestKey: "\($0)", connector: "App\($0)", category: .access) }
+            check(WaitingNotice.message(many).title == "5 个请求在等你" && WaitingNotice.message(many).body.components(separatedBy: "\n").count == 4, "Several cards share one short notification")
+            check(WaitingNotice.message([WaitingCard(requestKey: "", connector: "a\nb", category: nil)]).title == "a b 的请求在等你", "A name cannot break the line")
+        }
         // Found by FuzzChecks: the Unicode line separator broke one log entry into two lines.
         check(!gmailCard(question: readQuestion, description: "a\u{2028}b\u{85}c").0.cards[0].summary.contains { $0.isNewline }, "A card summary is one line")
         check(RuntimeLog.oneLine("a\u{2028}b\nc\r\nd\u{85}e") == "a b c d e", "A log entry is one line")

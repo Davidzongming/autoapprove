@@ -250,6 +250,8 @@ struct FuzzChecks {
                 }
             }
             let result = results[bits]
+            tally.check("Exactly the cards held back wait for the user", result.waiting.isEmpty == (result.redline == 0) && Set(result.waiting.map(\.requestKey)).isDisjoint(with: result.cards.map(\.requestKey))
+                && Set(result.waiting.map(\.requestKey)).count == result.waiting.count, "\(copies)")
             tally.check("Every card is pressed, blocked or incomplete", result.cards.count + result.redline + result.incomplete == copies.count, "\(copies)")
             tally.check("Real actions are among the blocked cards", result.realActions <= result.redline, "\(copies)")
         }
@@ -446,6 +448,26 @@ struct FuzzChecks {
         }
     }
 
+    /// The count and the notifications about cards that wait for the user.
+    static func waiting(_ r: inout Seeded) {
+        var notice = WaitingNotice(), now = 0.0, shown = Set<String>(), since: [String: Double] = [:], seen: [String: Double] = [:], told = Set<String>(), last: Double?, history: [String] = []
+        for _ in 0..<300 {
+            now += r.one([0.85, 0.85, 1.7, 12, 40])
+            if r.chance(15) { let key = r.one(["A", "B", "C", "D"]); if shown.remove(key) == nil { shown.insert(key) }; history.append("\(now) \(shown.sorted())") }
+            for (key, time) in seen where !shown.contains(key) && now - time >= WaitingNotice.forgetAfter { seen[key] = nil; since[key] = nil; told.remove(key) }
+            for key in shown { seen[key] = now; since[key] = since[key] ?? now }
+            let message = notice.observe(shown.sorted().map { WaitingCard(requestKey: $0, connector: "App\($0)", category: r.one([nil, .publishing, .unfamiliar])) }, now: now)
+            tally.check("The menu bar counts the waiting cards", notice.count == seen.count, history.suffix(8).joined(separator: "; "))
+            let due = shown.filter { !told.contains($0) && now - since[$0, default: now] >= WaitingNotice.settle }
+            let free = last.map { now - $0 >= WaitingNotice.interval } != false
+            tally.check("A waiting card is announced once, after a while, and never too often", (message != nil) == (free && !due.isEmpty), "\(now) due \(due): " + history.suffix(8).joined(separator: "; "))
+            if let message {
+                last = now; told.formUnion(due)
+                tally.check("A notification names what is new", due.count == 1 ? message.title.contains("App\(due.first ?? "")") : message.title.hasPrefix("\(due.count) "), "\(message)")
+            }
+        }
+    }
+
     // MARK: Pausing, settings, log
 
     static func pausing(_ r: inout Seeded) {
@@ -595,6 +617,7 @@ struct FuzzChecks {
         parallel(rounds * 2, seed: seed &+ 6) { brokenTrees(&$0) }
         parallel(rounds / 2, seed: seed &+ 7) { holds(&$0) }
         parallel(rounds / 2, seed: seed &+ 8) { scrolling(&$0) }
+        parallel(rounds / 2, seed: seed &+ 14) { waiting(&$0) }
         parallel(rounds / 2, seed: seed &+ 9) { pausing(&$0) }
         parallel(rounds / 2, seed: seed &+ 10) { settingsLog(&$0) }
         // These two use several threads themselves, which only run side by side when nothing else does.

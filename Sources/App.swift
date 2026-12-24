@@ -3,6 +3,7 @@ import ApplicationServices
 import Carbon
 import ServiceManagement
 import UniformTypeIdentifiers
+import UserNotifications
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextFieldDelegate {
@@ -53,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private var activeAttempt: (ticket: ScanHealth.Ticket, candidate: Candidate, permit: RunPermit)?
     private var museActions: [MuseActionEvidence] = []
     private var lastRedlineCount = 0
+    private var waitingNotice = WaitingNotice()
+    private let waitingNotifier = WaitingNotifier()
     private var permit: RunPermit?
     private var gate = DetectionGate()
     private var candidateLog = CandidateLog()
@@ -76,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         refreshApps()
         updatePermissions()
         registerPauseHotKey()
+        waitingNotifier.report = { [weak self] in self?.appendLog($0) }
         let center = NSWorkspace.shared.notificationCenter
         workspaceObservers = [
             center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
@@ -519,6 +523,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         scanStatus.reset()
         startButton.isEnabled = !lifecycle.suspended
         stopButton.isEnabled = lifecycle.requestedMode != .paused
+        // Nobody watches the cards now, so an old notification would mislead.
+        waitingNotifier.clear()
         if let notice = pauseNotice.active {
             // The app stopped itself: keep that visible in the menu bar until it is started again.
             statusItem?.button?.image = NSImage(systemSymbolName: PauseNotice.symbol, accessibilityDescription: PauseNotice.title)
@@ -587,6 +593,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             museActions.append(MuseActionEvidence(id: ticket.sequence, prompt: candidate.promptID,
                 fingerprint: card.fingerprint, sentAt: time))
         }
+    }
+
+    /// The count beside the menu bar symbol, and one notification per card that waits for the user.
+    private func showWaiting(_ evidence: MuseScanEvidence?) {
+        guard let evidence, evidence.requests != nil else { return }
+        let message = waitingNotice.observe(evidence.waiting, now: ProcessInfo.processInfo.systemUptime)
+        statusItem.button?.title = waitingNotice.badge
+        statusItem.button?.toolTip = "AutoApprove · \(lifecycle.requestedMode.label)中" + (waitingNotice.count == 0 ? "" : " · \(waitingNotice.count) 个请求在等你")
+        if let message { waitingNotifier.show(message) }
+        if waitingNotice.count == 0 { waitingNotifier.clear() }
     }
 
     private func auditMuseInspection(_ evidence: MuseScanEvidence?) {
@@ -740,6 +756,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                     lastMuseNotes = result.museNotes
                 }
                 auditMuseInspection(result.museEvidence)
+                showWaiting(result.museEvidence)
                 if let requests = result.museEvidence?.requests {
                     scrollPolicy.observe(present: requests.cards, now: ProcessInfo.processInfo.systemUptime)
                 }
@@ -1195,6 +1212,56 @@ private final class PermissionIndicator: NSView {
         icon.contentTintColor = granted ? .systemGreen : .systemOrange
         title.toolTip = granted ? nil : optionalNote
         title.setAccessibilityHelp(title.toolTip)
+    }
+}
+
+/// Shows the notification about waiting cards. macOS asks the user for permission the first time a
+/// card waits; without it the count in the menu bar still works.
+@MainActor
+final class WaitingNotifier: NSObject, UNUserNotificationCenterDelegate {
+    var report: (String) -> Void = { _ in }
+    private var shown: [String] = []
+    private var problemReported = false
+
+    func show(_ message: WaitingNotice.Message) {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let identifier = UUID().uuidString
+        shown.append(identifier)
+        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+            Task { @MainActor in
+                guard granted else { return self.failed(error?.localizedDescription ?? "系统设置中未允许 AutoApprove 发送通知") }
+                // Cleared while macOS was still asking.
+                guard self.shown.contains(identifier) else { return }
+                let content = UNMutableNotificationContent()
+                content.title = message.title
+                content.body = message.body
+                content.sound = .default
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { error in
+                    guard let error else { return }
+                    let reason = error.localizedDescription
+                    Task { @MainActor in self.failed(reason) }
+                }
+            }
+        }
+    }
+
+    func clear() {
+        guard !shown.isEmpty else { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: shown)
+        shown = []
+    }
+
+    private func failed(_ reason: String) {
+        guard !problemReported else { return }
+        problemReported = true
+        report("有请求在等你，但通知未能显示：\(reason)。菜单栏仍显示数量")
+    }
+
+    /// Also while the AutoApprove window is in front.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 }
 

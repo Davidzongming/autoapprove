@@ -25,7 +25,7 @@ for ARCH in arm64 x86_64; do
     xcrun swiftc -swift-version 5 -O -parse-as-library -D MUSE_MAIN_RELEASE \
         -sdk "$SDK_PATH" -target "$ARCH-apple-macos15.2" \
         -module-cache-path "$MODULE_CACHE" \
-        Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/Detector.swift Sources/MuseCards.swift Sources/MuseMainAX.swift Sources/SettingsChange.swift Sources/RunState.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/App.swift \
+        Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/Detector.swift Sources/MuseCards.swift Sources/MuseMainAX.swift Sources/SettingsChange.swift Sources/RunState.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/WaitingCards.swift Sources/App.swift \
         -o "$BUILD_DIR/AutoApprove-$ARCH"
 done
 xcrun lipo -create "$BUILD_DIR/AutoApprove-arm64" "$BUILD_DIR/AutoApprove-x86_64" \
