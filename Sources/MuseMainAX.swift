@@ -66,14 +66,15 @@ enum MuseMainAX {
         let detail: String
     }
 
-    static func inspect(target: TargetIdentity, pid: pid_t, permit: RunPermit, windowHint: AXUIElement? = nil) -> InspectionResult {
+    static func inspect(target: TargetIdentity, pid: pid_t, permit: RunPermit, strengths: StrengthSettings,
+                        windowHint: AXUIElement? = nil) -> InspectionResult {
         // A cancelled round and a Muse that has quit are no reason to pause the run.
         switch ScanPrecheck.decide(active: permit.isActive(), cause: target.pauseCause(pid)) {
         case .pause(let cause): return InspectionResult(outcome: .pauseRun("\(cause.message)（pid \(pid)）"), emptyWindows: [])
         case .wait(let reason): return InspectionResult(outcome: .blocked("\(reason)，等待下一轮"), emptyWindows: [])
         case .proceed: break
         }
-        let capture = capture(target: target, pid: pid, permit: permit, windowHint: windowHint)
+        let capture = capture(target: target, pid: pid, permit: permit, strengths: strengths, windowHint: windowHint)
         guard let surface = capture.surface else {
             return InspectionResult(outcome: .blocked("等待可核验的 Muse 主聊天 AX 窗口：\(capture.detail)"), emptyWindows: [])
         }
@@ -86,7 +87,8 @@ enum MuseMainAX {
             windowRoot: surface.window)
         let recovery = capture.recovered ? "主聊 AX 窗口已由备用来源重新核验：\(capture.detail)" : nil
         var buttonIssues: [String] = []
-        var notes: [String] = []
+        // Why a category or the red line holds a card back, or what a relaxed one lets through.
+        var notes = review.rulings.map(\.note)
         var outside = Set<Int>()
         // Reads one button and reports why it cannot be pressed, if it cannot.
         func control(_ index: Int, name: String, labels: [String]) -> (ApprovalControl?, String?) {
@@ -167,7 +169,7 @@ enum MuseMainAX {
                 promptID: chosen.card.gateIdentity(in: surface.identity), window: surface.window, capturedAt: Date(), baselineWindows: [], baselineAXWindows: [],
                 baselineControls: [], desktopState: DesktopWindowState(
                     targetIsFrontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, isCovered: false),
-                museCard: chosen.card)
+                museCard: chosen.card, strengths: strengths)
         }
         // Only an ordinary Allow is ever scrolled to, and nothing while a red-lined card is shown.
         var listed = Set<String>()
@@ -178,7 +180,7 @@ enum MuseMainAX {
             MuseOffWindowCard(request: option.card.requestKey, fingerprint: option.card.fingerprint,
                               promptID: option.card.gateIdentity(in: surface.identity),
                               unique: MuseScrollPolicy.copy(of: option.card.requestKey, cards: review.cards, nodes: surface.nodes) != nil,
-                              window: surface.window)
+                              window: surface.window, strengths: strengths)
         }
         notes = Array(Set(notes)).sorted()
         if !candidates.isEmpty {
@@ -186,7 +188,7 @@ enum MuseMainAX {
                                     museOffWindow: offWindow)
         }
         if review.redline > 0 {
-            return InspectionResult(outcome: .blocked("主聊批准：命中红线，不发送点击"), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
+            return InspectionResult(outcome: .blocked("主聊批准：命中红线或严格类别，不发送点击"), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
         }
         if review.pending {
             let steps = Array(Set(buttonIssues)).sorted()
@@ -209,7 +211,7 @@ enum MuseMainAX {
     static func scrollIntoView(_ card: MuseOffWindowCard, target: TargetIdentity, pid: pid_t, permit: RunPermit,
                                stillIdle: () -> Bool) -> MuseScrollResult {
         func unsent(_ reason: String, retry: Bool = true) -> MuseScrollResult { .init(message: "未滚动：\(reason)", mayRetry: retry) }
-        let capture = capture(target: target, pid: pid, permit: permit, windowHint: card.window)
+        let capture = capture(target: target, pid: pid, permit: permit, strengths: card.strengths, windowHint: card.window)
         guard permit.isActive() else { return unsent("本轮扫描已取消") }
         guard let current = capture.surface, CFEqual(current.window, card.window) else { return unsent("主聊天窗口已改变或读取不完整") }
         guard current.review.redline == 0 else { return unsent("主聊天有红线卡") }
@@ -233,7 +235,7 @@ enum MuseMainAX {
         guard let old = candidate.museCard, let expectedWindow = candidate.window else {
             return unsent("主聊天窗口已改变或复核读取不完整")
         }
-        let capture = capture(target: candidate.target, pid: candidate.pid, permit: permit, windowHint: expectedWindow)
+        let capture = capture(target: candidate.target, pid: candidate.pid, permit: permit, strengths: candidate.strengths, windowHint: expectedWindow)
         guard let current = capture.surface else {
             return unsent("主聊天窗口已改变或复核读取不完整：\(capture.detail)")
         }
@@ -369,7 +371,7 @@ enum MuseMainAX {
                                       roleReadInvalidElement: roleStatus == .invalidUIElement, ownerInSameProcess: sameProcess)
     }
 
-    private static func capture(target: TargetIdentity, pid: pid_t, permit: RunPermit,
+    private static func capture(target: TargetIdentity, pid: pid_t, permit: RunPermit, strengths: StrengthSettings,
                                 windowHint: AXUIElement?) -> Capture {
         guard permit.isActive(), AXIsProcessTrusted(), target.bundleID == MuseApprovalPolicy.bundleID, target.matches(pid)
         else { return Capture(detail: "扫描已取消，或目标身份/辅助功能权限已变") }
@@ -467,7 +469,7 @@ enum MuseMainAX {
             let identity = PromptWindowIdentity(pid: pid, accessibilityID: CFHash(window))
             return Surface(window: window, identity: identity, frame: frame, webArea: index,
                            nodes: tree.nodes, elements: tree.elements,
-                           review: MuseApprovalPolicy.inspect(tree.nodes, webArea: index))
+                           review: MuseApprovalPolicy.inspect(tree.nodes, webArea: index, strengths: strengths))
         }
         let resolved = MuseWindowDiscovery.resolve(primary: fullWindows.isEmpty ? windows : fullWindows,
                                                   fallback: alternatives, sameWindow: { CFEqual($0, $1) }, verify: verify)
@@ -747,8 +749,9 @@ enum AlwaysAllowState {
 }
 
 extension Detector {
-    func inspectMuse(pid: pid_t, target: TargetIdentity, permit: RunPermit, windowHint: AXUIElement? = nil) -> InspectionResult {
-        MuseMainAX.inspect(target: target, pid: pid, permit: permit, windowHint: windowHint)
+    func inspectMuse(pid: pid_t, target: TargetIdentity, permit: RunPermit, strengths: StrengthSettings,
+                     windowHint: AXUIElement? = nil) -> InspectionResult {
+        MuseMainAX.inspect(target: target, pid: pid, permit: permit, strengths: strengths, windowHint: windowHint)
     }
 
     func scrollMuse(_ card: MuseOffWindowCard, target: TargetIdentity, pid: pid_t, permit: RunPermit,

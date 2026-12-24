@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private let runningApps = NSPopUpButton()
     private let methodPopup = NSPopUpButton()
     private let dryRun = NSButton(checkboxWithTitle: "仅识别，不点击（建议第一次测试时保持勾选）", target: nil, action: nil)
+    private let strengthButton = NSButton(title: "", target: nil, action: nil)
+    private var strengths = StrengthSettings()
     private let buttonField = NSTextField()
     private let contextField = NSTextField()
     private let statusBadge = StatusBadge(mode: .paused)
@@ -170,10 +172,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         dryRun.state = .on
         dryRun.target = self
         dryRun.action = #selector(settingsChanged)
+        strengthButton.target = self
+        strengthButton.action = #selector(showStrengths)
+        strengthButton.bezelStyle = .rounded
+        strengthButton.cell?.lineBreakMode = .byTruncatingTail
+        strengthButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        updateStrengthButton()
         return section("识别范围", symbol: "slider.horizontal.3", [
-            dryRun,
+            row([dryRun, NSView(), strengthButton]),
             note("仅用辅助功能读取 Muse 主聊天及其批准侧栏。两次确认同一张普通待批卡后，原地按允许。")
         ])
+    }
+
+    private func updateStrengthButton() {
+        strengthButton.title = "类别强度 · \(strengths.summary)…"
+        strengthButton.bezelColor = strengths.relaxedCategories.isEmpty ? nil : .systemOrange
+        strengthButton.toolTip = StrengthCategory.allCases.map { "\($0.title)：\(strengths[$0].title)" }.joined(separator: "\n")
+    }
+
+    /// One tick per relaxed category. Real actions are named here because there is nothing to tick for them.
+    @objc private func showStrengths() {
+        let menu = NSMenu()
+        // Items without an action are shown greyed out.
+        menu.addItem(NSMenuItem(title: "勾选为宽松，不勾选为严格（默认）", action: nil, keyEquivalent: ""))
+        for category in StrengthCategory.allCases {
+            let item = NSMenuItem(title: "\(category.title)：\(category.relaxedMeaning)", action: #selector(toggleStrength), keyEquivalent: "")
+            item.target = self
+            item.representedObject = category.rawValue
+            item.state = strengths[category] == .relaxed ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "真正的发送、付款、退订和生产变更始终不点，没有选项可以放行", action: nil, keyEquivalent: ""))
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: strengthButton.bounds.maxY + 4), in: strengthButton)
+    }
+
+    @objc private func toggleStrength(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let category = StrengthCategory(rawValue: name) else { return }
+        strengths[category] = strengths[category] == .relaxed ? .strict : .relaxed
+        updateStrengthButton()
+        // Stops the run, so nothing planned under the old strengths can still be pressed.
+        settingsChanged()
     }
 
     private func makePermissionsSection() -> NSView {
@@ -451,7 +490,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         startButton.isEnabled = false
         stopButton.isEnabled = true
         setState("\(mode.label)已开启，等待 \(targetName) 的授权提示")
-        appendLog("\(event)\(mode.label)。按 ⌃⌥⌘P 可随时暂停。")
+        appendLog("\(event)\(mode.label)。按 ⌃⌥⌘P 可随时暂停。类别强度：\(strengths.summary)")
         statusItem.button?.image = NSImage(systemSymbolName: "hand.tap.fill", accessibilityDescription: "正在检测")
         statusItem.button?.title = ""
         statusItem.button?.toolTip = "AutoApprove · \(mode.label)中"
@@ -553,7 +592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private func auditMuseInspection(_ evidence: MuseScanEvidence?) {
         if let evidence, evidence.redlineCount != lastRedlineCount {
             if evidence.redlineCount > 0 {
-                appendLog("主聊批准：\(evidence.redlineCount) 张待批卡命中现有红线，不发送点击")
+                appendLog("主聊批准：\(evidence.redlineCount) 张待批卡命中红线或严格类别，不发送点击")
             }
             lastRedlineCount = evidence.redlineCount
         }
@@ -668,6 +707,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         // A stalled AX/Vision operation must not hold a shared detector actor hostage.
         let detector = Detector()
         let detectOnly = dryRun.state == .on
+        let strengths = strengths
         if healthLine != nil { appendLog("扫描轮次开始：\(ticket.generation)/\(ticket.sequence)，截止 30 秒") }
         Task { @MainActor in
             defer {
@@ -680,7 +720,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             do {
                 let target = TargetIdentity(bundleID: targetBundleID, url: targetURL)
                 let result = try await AsyncDeadline.run(seconds: roundPermit.remaining, onTimeout: { roundPermit.cancel() }) {
-                    await detector.inspectMuse(pid: pid, target: target, permit: roundPermit, windowHint: windowHint)
+                    await detector.inspectMuse(pid: pid, target: target, permit: roundPermit, strengths: strengths, windowHint: windowHint)
                 }
                 guard running, permit.isActive(), scanHealth.accepts(ticket) else { return }
                 // A Space notification invalidates old observations but does not cancel or
@@ -879,7 +919,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         return SettingsSnapshot(target: target, recognitionMode: methodPopup.indexOfSelectedItem,
                                 detectOnly: dryRun.state == .on,
                                 buttonText: buttonField.currentEditor()?.string ?? buttonField.stringValue,
-                                contextText: contextField.currentEditor()?.string ?? contextField.stringValue)
+                                contextText: contextField.currentEditor()?.string ?? contextField.stringValue,
+                                strengths: strengths)
     }
 
     @discardableResult
@@ -916,6 +957,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         contextField.stringValue = saved?.settings.contextText ?? defaults.string(forKey: "contextPhrases") ?? rules.contextPhrases.joined(separator: " | ")
         methodPopup.selectItem(at: min(2, max(0, mode)))
         dryRun.state = (saved?.settings.detectOnly ?? true) ? .on : .off
+        strengths = saved?.settings.strengths ?? StrengthSettings()
+        updateStrengthButton()
         startButton.title = dryRun.state == .on ? "开始识别" : "开始自动点击"
         let loginItem = SMAppService.mainApp.status
         loginEnabled = LoginPreference.initial(saved: saved?.launchAtLogin, firstLaunch: firstLaunch,

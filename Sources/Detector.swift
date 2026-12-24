@@ -66,6 +66,8 @@ struct Candidate {
     let baselineControls: [ApprovalControl]
     let desktopState: DesktopWindowState
     var museCard: MuseCard? = nil
+    // The settings this plan was made under. The check right before the press uses the same ones.
+    var strengths = StrengthSettings()
     var key: String {
         let windowKey = method == .accessibility ? promptID.accessibilityID : promptID.cgWindowID.map(UInt.init)
         return "\(pid):\(method.rawValue):\(windowKey ?? 0):\(coordinateKey(frame.minX)):\(coordinateKey(frame.minY)):\(coordinateKey(frame.width)):\(coordinateKey(frame.height)):\(plan.stableKey)"
@@ -91,6 +93,7 @@ struct MuseOffWindowCard {
     let promptID: PromptWindowIdentity
     let unique: Bool
     let window: AXUIElement
+    let strengths: StrengthSettings
 }
 
 struct InspectionResult {
