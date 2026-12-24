@@ -573,6 +573,60 @@ struct MuseCardsChecks {
             let label = split.cards[0].gateIdentity(in: muse)
             check(twoCopies(question: "允许Yo在Gmail中管理标签？").cards[0].gateIdentity(in: muse) != label, "Another request keeps its own budget")
         }
+        // A red-lined card waits for the user while identical requests come and go.
+        do {
+            let muse = PromptWindowIdentity(pid: 31, accessibilityID: 71)
+            func screen(card: Bool, unreadable: Bool = false) -> MuseApprovalPolicy.Result {
+                nodes = []
+                let w = add(nil, "AXWindow"), p = add(w, "AXWebArea", "Hatch")
+                func request(_ label: String, _ question: String) {
+                    let c = add(p, "AXGroup", label)
+                    if !question.isEmpty { add(c, "AXStaticText", question) }
+                    add(c, "AXButton", "此任务内允许"); add(c, "AXButton", "拒绝")
+                }
+                request("Gmail的批准请求", "允许Yo在Gmail中发邮件？")
+                if card { request("Computer control的批准请求", "Yo wants to use Computer control") }
+                if unreadable { request("Computer control的批准请求", "") }
+                return MuseApprovalPolicy.inspect(nodes, webArea: p)
+            }
+            var gate = DetectionGate()
+            func absent(unreadable: Bool = false) {
+                let seen = screen(card: false, unreadable: unreadable)
+                gate.observeEmptyWindows([], cards: seen.requestsReadable ? CardPresence(window: muse, cards: seen.requestKeys) : nil)
+            }
+            let first = screen(card: true)
+            check(first.redline == 1 && first.cards.count == 1 && first.requestKeys.count == 2 && first.requestsReadable,
+                  "Every request on screen is listed, the red-lined one too")
+            let key = first.cards[0].gateIdentity(in: muse)
+            func present(_ now: TimeInterval) -> Bool {
+                gate.observeEmptyWindows([], cards: CardPresence(window: muse, cards: first.requestKeys))
+                return gate.observe("same", promptID: key, now: now)
+            }
+            var pressed = 0
+            for round in 0..<12 {
+                let t = Double(round * 10)
+                _ = present(t)
+                if present(t + 1) { gate.clicked(key, method: .accessibility, now: t + 1); gate.succeeded(key); pressed += 1 }
+                absent(); absent()
+            }
+            check(pressed == 12, "Requests with the same wording are each handled while a red-lined card stays pending: \(pressed)")
+            _ = present(200)
+            check(present(201), "Ready for one more press")
+            gate.clicked(key, method: .accessibility, now: 201)
+            absent()
+            check(!present(203) && !present(204), "One read without the card does not release its hold")
+            absent(); gate.observeEmptyWindows([]); absent()
+            check(!present(206) && !present(207), "A failed read between two absences does not release the hold")
+            absent(); absent(unreadable: true); absent()
+            check(!present(209) && !present(210), "A request shown without its text is no proof that the card is gone")
+            absent(); absent()
+            let other = PromptWindowIdentity(pid: 31, accessibilityID: 72)
+            gate.clicked(first.cards[0].gateIdentity(in: other), method: .accessibility, now: 220)
+            absent(); absent()
+            check(!gate.observe("o", promptID: first.cards[0].gateIdentity(in: other), now: 221)
+                && !gate.observe("o", promptID: first.cards[0].gateIdentity(in: other), now: 222),
+                  "Absence in one window says nothing about another window")
+        }
         check(MuseRequestDedup.groups(["a", "b", "a", "c", "b"]) == [[0, 2], [1, 4], [3]], "Copies group by request key in first-seen order")
         check(MuseRequestDedup.choose([.task(note: nil), .always, .always]) == 1
             && MuseRequestDedup.choose([.none(note: "x"), .task(note: "y"), .task(note: nil)]) == 1

@@ -629,7 +629,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                     lastMuseNotes = result.museNotes
                 }
                 auditMuseInspection(result.museEvidence)
-                gate.observeEmptyWindows(result.emptyWindows)
+                gate.observeEmptyWindows(result.emptyWindows, cards: result.museEvidence?.requests)
                 switch result.outcome {
                 case .pauseRun(let reason): stop(reason: "已暂停：\(reason)")
                 case .blocked(let message):

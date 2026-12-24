@@ -64,6 +64,10 @@ enum MuseApprovalPolicy {
         var redline = 0
         var incomplete = 0
         var pending = false
+        // Every request on screen, including red-lined and incomplete ones.
+        var requestKeys: Set<String> = []
+        // False while a request, or the review pane, is shown without readable content.
+        var requestsReadable = true
     }
 
     static func isMainChat(_ url: URL) -> Bool {
@@ -125,6 +129,8 @@ enum MuseApprovalPolicy {
                 .flatMap { nodes[$0].labels }.first { !ApprovalRules.normalize($0).isEmpty } ?? ""
             let requestKey = (nodes[request].labels.first(where: requestLabel).map(ApprovalRules.normalize) ?? "")
                 + "|" + ApprovalRules.normalize(question)
+            result.requestKeys.insert(requestKey)
+            if ApprovalRules.normalize(question).isEmpty { result.requestsReadable = false }
             guard RuntimeApprovalPolicy.permits(allText) else {
                 result.redline += 1
                 redKeys.insert(requestKey)
@@ -176,6 +182,7 @@ enum MuseApprovalPolicy {
                                          requestKey: requestKey, fingerprint: digest,
                                          summary: String(summary.prefix(240))))
         }
+        if result.pending && result.requestKeys.isEmpty { result.requestsReadable = false }
         // A red line on any rendered copy of a request blocks every copy of it.
         let blocked = result.cards.filter { redKeys.contains($0.requestKey) }.count
         result.cards.removeAll { redKeys.contains($0.requestKey) }

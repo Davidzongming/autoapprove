@@ -136,6 +136,18 @@ struct PromptWindowIdentity: Hashable {
     }
 }
 
+/// The cards one complete read found in a window, by `cardFingerprint` of their identity.
+struct CardPresence {
+    let window: PromptWindowIdentity
+    let cards: Set<String>
+
+    func confirmsAbsence(of key: PromptWindowIdentity) -> Bool {
+        guard let card = key.cardFingerprint, key.pid == window.pid,
+              let ax = key.accessibilityID, ax == window.accessibilityID else { return false }
+        return !cards.contains(card)
+    }
+}
+
 struct WindowCandidates<Value> {
     private(set) var values: [Value] = []
 
@@ -607,7 +619,9 @@ struct DetectionGate {
         observeEmptyWindows([])
     }
 
-    // Both latch and budget require two consecutive positive empty-window observations.
+    // Both latch and budget require two consecutive positive empty-window observations,
+    // or two consecutive complete reads of the window that no longer show this card.
+    // Another pending card must not keep a card that is gone from being released.
     // A missing window, incomplete AX read or unavailable OCR supplies no empty evidence.
     private func hasEmptyEvidence(_ evidence: [PromptWindowIdentity], for key: PromptWindowIdentity,
                                   method: DetectionMethod) -> Bool {
@@ -619,18 +633,20 @@ struct DetectionGate {
         }
     }
 
-    mutating func observeEmptyWindows(_ evidence: [PromptWindowIdentity]) {
+    mutating func observeEmptyWindows(_ evidence: [PromptWindowIdentity], cards: CardPresence? = nil) {
+        func isGone(_ key: PromptWindowIdentity, _ method: DetectionMethod) -> Bool {
+            hasEmptyEvidence(evidence, for: key, method: method)
+                || (method == .accessibility && cards?.confirmsAbsence(of: key) == true)
+        }
         // Retry budgets outlive a timeout release, including the gap before the next input.
         for (key, previousHistory) in reclicks {
             var history = previousHistory
-            let exists = hasEmptyEvidence(evidence, for: key, method: history.method)
-            history.emptyCount = exists ? history.emptyCount + 1 : 0
+            history.emptyCount = isGone(key, history.method) ? history.emptyCount + 1 : 0
             reclicks[key] = history.emptyCount < 2 ? history : nil
         }
         for (key, previousHold) in latched {
             var hold = previousHold
-            let exists = hasEmptyEvidence(evidence, for: key, method: hold.method)
-            hold.emptyCount = exists ? hold.emptyCount + 1 : 0
+            hold.emptyCount = isGone(key, hold.method) ? hold.emptyCount + 1 : 0
             latched[key] = hold.emptyCount < 2 ? hold : nil
         }
     }
