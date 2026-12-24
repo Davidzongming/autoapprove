@@ -423,6 +423,17 @@ struct MuseCardsChecks {
         check(!RuntimeApprovalPolicy.permits(["Check out", "The shop opens at nine"]), "A checkout button is not joined with the next label")
         check(RuntimeApprovalPolicy.permits(["Check out what is on this week", "Check out the shop's opening hours"]),
               "Checking out something to look at is not paying")
+        // "email" is a noun in these, also when the next label starts with "The".
+        for texts in [["Allow Yo to read your email?", "The assistant wants to view the newest one."], ["Read your email", "The newest one"],
+                      ["Yo wants to find the latest email. The task comes from a side chat."], ["Search for the email the landlord wrote"],
+                      ["Summarize the message the landlord left"], ["Read the text the user selected"], ["Find the last email the landlord wrote"]] {
+            check(RuntimeApprovalPolicy.permits(texts), "A message that is read is not sent: \(texts)")
+        }
+        for texts in [["Yo wants to email the landlord"], ["Read the lease, then email the landlord"], ["Open the lease, email the landlord"],
+                      ["Let Yo email the landlord"], ["Draft and text her"], ["Then message them"], ["First email the landlord"], ["Text message the landlord"],
+                      ["Let her email the landlord"], ["By emailing the landlord"], ["Allow Yo to email", "the landlord"], ["Read the lease", "Email the landlord"]] {
+            check(!RuntimeApprovalPolicy.permits(texts), "Writing to someone is sending: \(texts)")
+        }
         // Write requests that also carry a read verb must never get the standing grant.
         for text in ["查看收件箱并起草一封邮件", "查看邮件并清空垃圾箱", "查看邮件并加星标", "查看日程并预定会议室", "查看会议并改到周五",
                      "查看设置并启用转接", "查看文件并替换内容", "Allow Yo to draft emails and look at the inbox", "Read and change labels",

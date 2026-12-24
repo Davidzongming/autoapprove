@@ -237,10 +237,27 @@ enum RuntimeApprovalPolicy {
 
     // "email", "message" and "text" are usually nouns. They count as verbs only in front of
     // a recipient ("email the landlord"), not in "read the email from the landlord".
-    static let messageVerbs: [(verbs: Set<String>, objects: Set<String>)] = [
-        (["email", "emailing", "message", "messaging", "mail", "mailing", "text", "texting"],
-         ["the", "him", "her", "them", "us", "me", "everyone"]),
-    ]
+    private static let messageVerbs: Set<String> = ["email", "message", "mail", "text"]
+    private static let messagingVerbs: Set<String> = ["emailing", "messaging", "mailing", "texting"]
+    private static let recipients: Set<String> = ["the", "him", "her", "them", "us", "me", "everyone"]
+    // Words that make the next one a noun: "read the email the landlord wrote". "her" is not
+    // among them ("let her email the landlord"), and "first" only counts after "the".
+    private static let determiners: Set<String> = ["the", "a", "an", "this", "that", "your", "my", "his", "their", "our", "its", "s",
+                                                   "each", "every", "any", "which"]
+    private static let nounLeads: Set<String> = determiners.union(
+        ["latest", "newest", "new", "unread", "recent", "oldest", "previous", "original", "of", "from", "for", "by", "via", "about",
+         "read", "open", "view", "find", "search", "summarize", "get", "fetch", "see", "show", "list"])
+
+    private static func messagesSomeone(_ tokens: [String]) -> Bool {
+        tokens.indices.dropLast().contains { index in
+            guard recipients.contains(tokens[index + 1]) else { return false }
+            if messagingVerbs.contains(tokens[index]) { return true }
+            guard messageVerbs.contains(tokens[index]) else { return false }
+            guard index > 0 else { return true }
+            if ["first", "last", "next"].contains(tokens[index - 1]) { return index < 2 || !determiners.contains(tokens[index - 2]) }
+            return !nounLeads.contains(tokens[index - 1])
+        }
+    }
 
     // 发 followed by a quantity, an object or a recipient: 发一封邮件, 发个短信, 发到群里, 发我.
     private static let quantity = "(一|两|二|三|四|五|六|七|八|九|十|几|这|那|某|每|[0-9])*"
@@ -266,7 +283,7 @@ enum RuntimeApprovalPolicy {
         if let match = plain.range(of: sendPattern, options: .regularExpression) { return String(plain[match]) }
         let forms = Set(sendWords.flatMap(inflections))
         let tokens = words(texts)
-        return tokens.first { forms.contains($0) } ?? (mentions(messageVerbs, in: tokens) ? "email/message" : nil)
+        return tokens.first { forms.contains($0) } ?? (sentences(texts).contains(where: messagesSomeone) ? "email/message" : nil)
     }
 
     /// Lowercased ASCII words; camelCase and dotted API names are split.
