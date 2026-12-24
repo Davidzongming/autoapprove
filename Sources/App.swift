@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private var pauseMenuItem: NSMenuItem!
     private var targetURL: URL?
     private var targetBundleID: String?
+    // The saved target when it could not be used at launch; replaced by the next selection.
+    private var missingTarget: SettingsSnapshot.Target?
     private var targetName = "未选择"
     private let targetLabel = NSTextField(labelWithString: "尚未选择目标应用")
     private let runningApps = NSPopUpButton()
@@ -377,6 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         }
         guard resolvedURL != targetURL || id != targetBundleID else { return true }
         targetURL = resolvedURL
+        missingTarget = nil
         targetBundleID = id
         museWindowHint = nil
         targetName = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
@@ -388,6 +391,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     }
 
     private func armingIssue() -> String? {
+        if let missingTarget, !selectTarget(URL(fileURLWithPath: missingTarget.path), expectedBundleID: missingTarget.bundleID) {
+            return "保存的目标应用仍不可用，请重新选择"
+        }
         guard let id = targetBundleID, let url = targetURL else { return "请先选择目标应用" }
         guard targetStillMatches(id: id, url: url) else { return "目标应用的 bundle ID 或路径已变化" }
         guard id == MuseApprovalPolicy.bundleID else { return "请选择 Muse 作为目标应用" }
@@ -799,7 +805,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         if let targetBundleID, let targetURL {
             target = SettingsSnapshot.Target(bundleID: targetBundleID, path: targetURL.path)
         } else {
-            target = nil
+            target = missingTarget
         }
         return SettingsSnapshot(target: target, recognitionMode: methodPopup.indexOfSelectedItem,
                                 detectOnly: dryRun.state == .on,
@@ -844,11 +850,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         loginToggle.state = loginEnabled ? .on : .off
 
         if let saved {
-            lifecycle.requestedMode = saved.restorableMode
-            if let target = saved.settings.target,
-               !selectTarget(URL(fileURLWithPath: target.path), expectedBundleID: target.bundleID) {
-                if saved.arming != .paused { appendLog("未自动恢复：保存的目标应用路径或 bundle ID 已变化") }
-                lifecycle.requestedMode = .paused
+            let usable = saved.settings.target.map {
+                selectTarget(URL(fileURLWithPath: $0.path), expectedBundleID: $0.bundleID)
+            } ?? false
+            let launch = saved.launch(targetUsable: usable)
+            lifecycle.requestedMode = launch.mode
+            missingTarget = launch.missingTarget
+            if let missing = launch.missingTarget { targetLabel.stringValue = "暂时无法使用：\(missing.bundleID) · \(missing.path)" }
+            if launch.pausedItself {
+                let reason = launch.missingTarget == nil ? "未自动恢复：保存的状态不完整"
+                    : "未自动恢复：保存的目标应用不可用，或其路径、bundle ID 已变化"
+                pauseNotice.stopped(reason: reason, wasArmed: true)
+                endScanning(reason: reason)
+                appendLog(reason)
             }
         } else if let path = defaults.string(forKey: "targetPath"), FileManager.default.fileExists(atPath: path) {
             selectTarget(URL(fileURLWithPath: path))

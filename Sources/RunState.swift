@@ -24,6 +24,22 @@ struct SavedClickerState: Codable, Equatable {
         default: return .paused
         }
     }
+
+    struct Launch: Equatable {
+        let mode: ArmingMode
+        // The app was armed but starts paused, which the user did not ask for.
+        let pausedItself: Bool
+        // A saved target that cannot be used right now, kept so that it is not lost.
+        let missingTarget: SettingsSnapshot.Target?
+    }
+
+    /// How to start from this saved state. Muse may be missing only for a moment, for
+    /// example while it is being updated or its disk is not mounted yet.
+    func launch(targetUsable: Bool) -> Launch {
+        let mode = targetUsable ? restorableMode : .paused
+        return Launch(mode: mode, pausedItself: arming != .paused && mode == .paused,
+                      missingTarget: targetUsable ? nil : settings.target)
+    }
 }
 
 struct ClickerStateStore {

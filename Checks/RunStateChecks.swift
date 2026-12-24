@@ -150,6 +150,14 @@ struct RunStateChecks {
         notice.started()
         precondition(notice.active == nil, "Starting again clears it")
 
-        print("PASS: 35 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
+        // Trigger: the app was armed, and at login Muse is being updated or its disk is not mounted.
+        let missing = armed.launch(targetUsable: false)
+        precondition(missing.mode == .paused && missing.pausedItself, "An unusable target starts paused and says so")
+        precondition(missing.missingTarget == armed.settings.target, "The saved target is kept for when Muse is back")
+        precondition(armed.launch(targetUsable: true) == .init(mode: .automatic, pausedItself: false, missingTarget: nil),
+                     "A usable target restores the saved mode")
+        precondition(!paused.launch(targetUsable: false).pausedItself, "Nothing is marked when the app was already paused")
+
+        print("PASS: 39 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
     }
 }
