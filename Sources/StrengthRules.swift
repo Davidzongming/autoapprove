@@ -111,56 +111,96 @@ enum PublishingRules {
     }
 }
 
-/// Decides whether a card clearly only reads about payments or production. Everything that is not
-/// recognised here keeps counting as a real action.
+/// Decides whether a card clearly only reads about payments or production, or clearly only reads
+/// messages. It knows harmless words, not harmful ones: any other word makes it a real action.
 enum ReadingRules {
-    // A fixed list of records. 账单 and "details" are not on it: 支付账单 pays the bill.
-    // What may follow is limited too, because 购买历史书 buys a book.
-    private static let chinese = "(?<![并后再请去来])(?:付款|支付|购买|订购|下单|转账|转帐|汇款|打款|缴费|结账|购票)的?(?:记录|历史|明细|凭证|收据|流水|回单)"
-        + "(?=$|[\\s,.!?;，。！？；、：:()（）\"“”]|的|和|与|或|中|里|及|邮件|相关)"
-        + "|生产(?:环境|服务器|数据库|系统|集群|库)的?(?:日志|监控|指标|告警|状态)"
+    private static let end = "(?=$|[\\s,.!?;:。()\"“”、]|的|和|与|或|中|里|及|邮件|相关)"
+    // 账单 and "details" are not on the list: 支付账单 pays the bill. 购买历史书 buys a book.
+    private static let chinese = "(?<![并后再请去来和与及或])(?:付款|支付|购买|订购|下单|转账|转帐|汇款|打款|缴费|结账|购票|充值|续费|扣款|还款|退款)的?"
+        + "(?:记录|历史|明细|凭证|收据|流水|回单)" + end + "|生产(?:环境|服务器|数据库|系统|集群|库)的?(?:日志|监控|指标|告警|状态)" + end
     private static let english = "(?<!\\b(?:and|then|to|please|or|now|also)\\s)\\b"
         + "(?:payments?[ -](?:history|histories|records?|receipts?|confirmations?|notices?|reminders?|statements?)|pay[ -]?(?:stubs?|slips?)"
-        + "|purchase (?:history|histories|receipts?|confirmations?)|production (?:logs|metrics|alerts|errors|dashboards?|reports|status))"
-        + "(?=\\s*(?:$|[^\\p{L}\\s]|\\b(?:and|or|from|in|for|of|on|about|by|since|between|last|this|that|which|at|within|over|during)\\b))"
+        + "|purchase (?:history|histories|receipts?|confirmations?)|production (?:logs|metrics|alerts|errors|dashboards?|reports|status))\\b"
     private static let records = chinese + "|" + english
-    // Verbs that do something, on top of the write wording that rules out Always allow.
-    private static let actionWords = ["enter", "type", "provide", "complete", "confirm", "process", "approve", "authorize", "authorise", "issue", "finish",
-                                      "proceed", "continue", "charge", "refund", "settle", "withdraw", "deposit", "redeem", "deploy", "restart", "reboot",
-                                      "roll", "rollback", "release", "trigger", "start", "stop", "kill", "scale", "drop", "truncate", "push", "rotate",
-                                      "migrate", "place", "claim", "dispute", "renew", "spend", "donate", "convert", "switch", "turn", "fix", "reset",
-                                      "override", "retry", "repeat", "initiate", "launch", "configure", "connect", "close", "give", "hand", "pass", "top"]
-    private static let actionTerms = ["填写", "填入", "输入", "提供", "完成", "确认", "处理", "批准", "审批", "扣款", "扣费", "退款", "充值", "提现", "续费", "还款",
-                                      "部署", "重启", "回滚", "上线", "下线", "触发", "停止", "启动", "扩容", "缩容", "推送", "迁移", "同步", "重置", "切换", "办理",
-                                      "代付", "代缴", "打赏", "捐款", "申请", "重试", "变更", "给", "转交", "交付", "传到"]
+    // "messages Anna wrote", "emails Anna", "who emailed Anna": the name and what that person did.
+    private static let named = "\\b(emails?|messages?|mails?|texts?|emailed|messaged|texted)(?:(?:\\s+\\p{Lu}[\\p{L}'’-]*){1,2}\\s+(?:wrote|left|received|got|has|had)\\b|\\s+\\p{Lu}[\\p{L}'’-]*)"
+
+    private static let words: Set<String> = [
+        "allow", "yo", "your", "assistant", "wants", "want", "would", "like", "to", "needs", "need", "the", "a", "an", "my", "all", "any", "this", "that", "these",
+        "read", "reads", "reading", "view", "search", "find", "get", "list", "look", "up", "browse", "fetch", "access", "see", "summarize", "query", "out", "who",
+        "from", "in", "for", "of", "on", "about", "by", "since", "between", "at", "within", "over", "during", "and", "or", "with", "last", "past", "latest", "recent",
+        "newest", "email", "emails", "mail", "message", "messages", "inbox", "calendar", "account", "accounts", "file", "files", "document", "documents", "folder",
+        "page", "sender", "subject", "date", "dates", "amount", "amounts", "total", "month", "months", "week", "weeks", "day", "days", "year", "years", "today",
+        "yesterday", "details", "gmail", "outlook", "google", "drive", "notion", "slack", "users", "method", "host", "path", "policy", "connector", "action", "maximum",
+        "com", "emailed", "messaged", "texted", "is", "it", "task", "comes", "side", "chat", "approval", "request", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+        "november", "december"]
+    private static let phrases = "^(?:允许|想要|想|需要|此任务来自旁聊|查看详情|显示详情|隐藏详情|查看|搜索|读取|查找|查询|列出|获取|浏览|访问|收件箱|邮箱|邮件|发件人|信息|日期|金额|时间|主题|标题|内容"
+        + "|余额|列表|附件|文件|文档|日历|日程|最新|最近|一封|一份|一条|所有|全部|本月|上个月|上月|今年|去年|今天|昨天|本周|上周|来自|关于|有关|相关|以及|主机|方法|路径|政策"
+        + "|你|您|我|在|中|里|的|和|与|及|或|年|月|日)*$"
+    private static let tokens = try? NSRegularExpression(pattern: "\\p{L}[\\p{L}\\p{M}]*|[0-9]+|[\\s.,:;!?。…“”\"'’()/、-]+|▣|.", options: [.dotMatchesLineSeparators])
 
     static func recordTerm(_ texts: [String]) -> String? {
-        texts.lazy.compactMap { text in text.range(of: records, options: [.regularExpression, .caseInsensitive]).map { text[$0].lowercased() } }.first
+        texts.lazy.map(plain).compactMap { text in text.range(of: records, options: [.regularExpression, .caseInsensitive]).map { text[$0].lowercased() } }.first
     }
 
-    /// True when, without the names of records, nothing on the card is a red line, a write or any
-    /// other action, the question asks to read, and every record follows a read verb.
+    /// True when the question asks to read, every record directly follows a read verb in its clause,
+    /// and every other word on the card, in every label, is known to be harmless.
     static func onlyReads(_ texts: [String], question: String, connector: String?) -> Bool {
         let rest = texts.map(withoutRecords)
-        guard RuntimeApprovalPolicy.redTerm(rest) == nil, texts.allSatisfy(readsItsRecords),
-              MuseAlwaysEligibility.block(rest, question: withoutRecords(question), connector: connector) == nil else { return false }
-        // Every card is labelled "Gmail的批准请求"; that word approves nothing.
-        let plain = RuntimeApprovalPolicy.searchable(rest).replacingOccurrences(of: "的批准请求", with: " ")
-        let forms = Set(actionWords.flatMap(RuntimeApprovalPolicy.inflections))
-        return !actionTerms.contains(where: plain.contains) && !RuntimeApprovalPolicy.words(rest).contains(where: forms.contains)
+        return RuntimeApprovalPolicy.redTerm(rest) == nil
+            && MuseAlwaysEligibility.block(rest, question: withoutRecords(question), connector: connector) == nil
+            && texts.allSatisfy { isButtonOrLabel($0) || (readsItsRecords($0) && isHarmless($0, connector: connector)) }
+    }
+
+    private static func isButtonOrLabel(_ text: String) -> Bool {
+        MuseApprovalPolicy.requestLabel(text)
+            || ApprovalRules.equals(text, MuseApprovalPolicy.ordinaryAllow + ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + ["更多允许选项"])
+    }
+
+    /// Full-width letters read as ASCII and invisible characters are dropped, as for the red line.
+    private static func plain(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.properties.generalCategory != .format })).precomposedStringWithCompatibilityMapping
     }
 
     private static func withoutRecords(_ text: String) -> String {
-        text.replacingOccurrences(of: records, with: " · ", options: [.regularExpression, .caseInsensitive])
-            // "messages Anna wrote": the verb belongs to the message, not to the request.
-            .replacingOccurrences(of: "(\\b(?:emails?|messages?|mails?|texts?)(?:\\s+\\p{Lu}[\\p{L}'’-]*){1,2}\\s+)(?:wrote|left|received|got|has|had)\\b",
-                                  with: "$1", options: .regularExpression)
+        plain(text).replacingOccurrences(of: records, with: " ▣ ", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: named, with: "$1", options: .regularExpression)
+    }
+
+    private static func isHarmless(_ text: String, connector: String?) -> Bool {
+        var text = withoutRecords(text)
+        if let connector { text = text.replacingOccurrences(of: plain(connector), with: " ", options: .caseInsensitive) }
+        // One name after "from": "payment history from PayPal".
+        text = text.replacingOccurrences(of: "\\bfrom\\s+\\p{Lu}[\\p{L}]*", with: "from", options: .regularExpression)
+        guard let tokens else { return false }
+        let source = text as NSString
+        return tokens.matches(in: text, range: NSRange(location: 0, length: source.length)).allSatisfy { match in
+            let token = source.substring(with: match.range)
+            guard token.unicodeScalars.contains(where: { $0.properties.isAlphabetic }) else {
+                return token == "▣" || token.allSatisfy { $0.isNumber || $0.isWhitespace || ".,:;!?。…“”\"'’()/、-".contains($0) }
+            }
+            // "允许Yo在Gmail中": the scripts change without a space.
+            return pieces(token).allSatisfy { words.contains($0.lowercased()) || $0.range(of: phrases, options: .regularExpression) != nil }
+        }
+    }
+
+    private static func pieces(_ token: String) -> [String] {
+        var out: [String] = []
+        var latin: Bool?
+        for character in token {
+            let isLatin = character.isASCII
+            if isLatin != latin { out.append("") }
+            latin = isLatin
+            out[out.count - 1].append(character)
+        }
+        return out
     }
 
     private static func readsItsRecords(_ text: String) -> Bool {
-        text.components(separatedBy: CharacterSet(charactersIn: ".!?;。！？；\n")).allSatisfy { sentence in
-            guard let first = sentence.range(of: records, options: [.regularExpression, .caseInsensitive]) else { return true }
-            return MuseAlwaysEligibility.reads([String(sentence[..<first.lowerBound])])
+        plain(text).components(separatedBy: CharacterSet(charactersIn: ".!?;,。！？；，、\n")).allSatisfy { clause in
+            guard let first = clause.range(of: records, options: [.regularExpression, .caseInsensitive]) else { return true }
+            let before = String(clause[..<first.lowerBound])
+            return MuseAlwaysEligibility.reads([before]) || RuntimeApprovalPolicy.words([before]) == ["query"]
         }
     }
 }

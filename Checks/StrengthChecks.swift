@@ -100,6 +100,30 @@ struct StrengthChecks {
             check(pressed([[text]], label: "Computer control的批准请求", everything) == .nothing, "Computer control can do more than read: \(text)")
         }
 
+        for text in ["Query: payment receipt", "Allow Yo to view your payment history in Gmail?", "Yo 想要查看 Gmail 中上个月的转账记录和金额。 查看详情", "View payment history from Stripe"] {
+            check(pressed(read, text, strengths: settings([.reading])) == .allow, "Usual wording around the record is known: \(text)")
+        }
+        // Only known harmless words may stand next to a record or a named message. The verbs below are
+        // on no list of forbidden words: whatever is unknown counts as a real action.
+        let unknown = ["wire $500 to Bob", "Venmo Bob $20", "remit the balance", "tip the driver", "reimburse Bob", "terminate the pods", "purge the queue",
+                       "erase the disk", "promote the canary", "reload nginx", "downgrade the cluster", "shut down web1", "opt out of the newsletter",
+                       "notify Bob", "frobnicate it", "terraform destroy", "rm -rf /var/log", "Payout to Bob $500", "付500元", "汇500元到账户", "结清余额", "刷卡",
+                       "买单", "转500元", "付清余额", "销毁实例", "升级集群", "杀掉进程", "改配置", "发版", "回退版本", "不再接收邮件", "通知房东", "搞定它", "€20", "🚀"]
+        for action in unknown {
+            for lead in ["View payment history", "Read production logs", "Read messages Anna wrote", "查看付款记录", "查看生产环境日志"] {
+                for joint in [" and ", ", ", ". ", "\n", "，", "并", " by "] {
+                    check(pressed(lead + joint + action, strengths: everything) == .nothing, "Unknown wording is not reading: \(lead)\(joint)\(action)")
+                }
+                check(pressed(lead, action, strengths: everything) == .nothing && pressed(action, lead, strengths: everything) == .nothing
+                    && pressed([[lead], [lead, action]], everything) == .nothing, "Nor in its own label or on one copy: \(lead) | \(action)")
+            }
+        }
+        for text in ["查看账单，支付明细中的金额", "查看邮件，支付明细中的金额", "查看邮件和支付明细中的金额", "查看订单，支付流水中的欠款", "查看商品，购买历史的书", "查看账单并支付流水",
+                     "View the bill and pay slips", "View messages, pay slips", "Search and purchase history", "Get the payment receipts over to Bob",
+                     "Get payment confirmation from the bank by wiring $500", "支付流水", "Pay stubs"] {
+            check(pressed(text, strengths: everything) == .nothing && pressed(read, text, strengths: everything) == .nothing, "The read verb must belong to the record: \(text)")
+        }
+
         // Access requests.
         for text in ["允许Yo在Gmail中访问邮件？", "Allow access to mail.google.com?", "Allow Yo to access your calendar?", "允许Yo访问日历？"] {
             check(pressed(text) == .allow, "An access request is asked again every time: \(text)")
