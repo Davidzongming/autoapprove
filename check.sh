@@ -44,13 +44,17 @@ if awk '/^enum MuseCaptureStore/,/^}/' Sources/MuseMainAX.swift | grep -nE 'Perf
 fi
 [ "$(awk '/^enum MuseCaptureStore/,/^}/' Sources/MuseMainAX.swift | wc -l)" -gt 20 ]
 echo 'PASS: 1 capture path is read-only (no AX action in MuseCaptureStore)'
-# Scrolling must only ever ask for AXScrollToVisible: one action call, never a press.
+# Scrolling must only ever ask for AXScrollToVisible: one action call, never a press, neither in
+# the scroll function itself nor in the two that lead to it.
 scroll="$(awk '/static func scrollIntoView/,/^    }$/' Sources/MuseMainAX.swift)"
-[ "$(printf '%s\n' "$scroll" | grep -c 'AXUIElementPerformAction(')" -eq 1 ]
-printf '%s\n' "$scroll" | grep -q 'AXUIElementPerformAction(button, MuseScrollPolicy.scrollAction as CFString)'
-if printf '%s\n' "$scroll" | grep -nE 'kAXPressAction|authorizeInput|activate\(|CGEvent|kAXRaiseAction|AXSetValue|SetAttributeValue'; then
-    echo 'FAIL: scrollIntoView must only scroll' >&2
-    exit 1
+callers="$(awk '/func scrollMuse/,/^    }$/' Sources/MuseMainAX.swift; awk '/func scrollIfAllowed/,/^    }$/' Sources/App.swift; awk '/func finishScroll/,/^    }$/' Sources/App.swift)"
+scroll_fail() { echo "FAIL: $1" >&2; exit 1; }
+[ "$(printf '%s\n' "$callers" | grep -cE 'func (scrollMuse|scrollIfAllowed|finishScroll)')" -eq 3 ] || scroll_fail 'the scroll functions were renamed; update check.sh'
+[ "$(printf '%s\n' "$scroll" | grep -oE 'PerformAction' | wc -l)" -eq 1 ] || scroll_fail 'scrollIntoView must contain exactly one action'
+printf '%s\n' "$scroll" | grep -q 'AXUIElementPerformAction(button, MuseScrollPolicy.scrollAction as CFString)' || scroll_fail 'the one action must be the scroll'
+if printf '%s\n' "$callers" | grep -n 'PerformAction' ||
+   printf '%s\n%s\n' "$scroll" "$callers" | grep -nE 'kAXPressAction|"AX[A-Z]|authorizeInput|perform(Muse)? *\(|activate *\(|CGEvent|kAXRaiseAction|AXSetValue|SetAttributeValue'; then
+    scroll_fail 'the scroll path must only scroll'
 fi
 echo 'PASS: 1 scroll path only scrolls (no press, focus or window action)'
 plutil -lint Resources/Info.plist
