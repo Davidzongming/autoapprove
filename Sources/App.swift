@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private var lastRedlineCount = 0
     private var permit: RunPermit?
     private var gate = DetectionGate()
-    private var observedKey: String?
+    private var candidateLog = CandidateLog()
     private var settingsChanges: SettingsChangeMonitor?
     private var settingsLogTimer: Timer?
     private var clickCount = 0
@@ -432,7 +432,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         permit = RunPermit()
         // Pause, real settings changes and sleep retain card holds/budgets; only fresh observations restart.
         gate.interrupted()
-        observedKey = nil
+        candidateLog.reset()
         scanStatus.reset()
         lastMuseDiscovery = nil
         lastMuseNotes = []
@@ -465,7 +465,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         running = false
         spaceScanPending = false
         gate.interrupted()
-        observedKey = nil
+        candidateLog.reset()
         scanStatus.reset()
         startButton.isEnabled = !lifecycle.suspended
         stopButton.isEnabled = lifecycle.requestedMode != .paused
@@ -569,7 +569,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         guard running, permit?.isActive() == true else { return }
         spaceObservationGeneration &+= 1
         gate.interrupted()
-        observedKey = nil
+        candidateLog.reset()
         for index in museActions.indices { museActions[index].interrupt() }
         if !spaceScanPending {
             let next = scanHealth.busy ? "本轮结束后立即重新探测 Muse AX 窗口" : "立即重新探测 Muse AX 窗口"
@@ -650,7 +650,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                 case .absent(let message, let axConfirmed):
                     gate.absent(axConfirmed: axConfirmed)
                     scanMessage("absent:\(axConfirmed)", message)
-                    observedKey = nil
+                    candidateLog.reset()
                     setState(message)
                 case .found(let candidates):
                     guard let candidate = gate.nextCandidate(candidates, window: { $0.promptID }) else {
@@ -669,10 +669,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                             appendLog("门闩超时释放：当前完整合规提示已重新验证，仍须两次稳定观测及点前复核")
                         })
                     let location = "Muse 主聊天"
-                    let logKey = "\(candidate.key):\(location):\(candidates.count)"
-                    if observedKey != logKey {
+                    if candidateLog.isNew(candidate.key, current: candidates.map(\.key)) {
                         appendLog("\(candidate.method.rawValue) · \(location) · \(candidate.plan.description)")
-                        observedKey = logKey
                     }
                     if detectOnly {
                         setState("仅识别 · \(location) · \(candidate.plan.description)")

@@ -102,6 +102,15 @@ struct RecoveryChecks {
         check(status.change("held", message: "候选全隔离") == nil, "Same state deduplicated")
         check(status.change("blocked", message: "等待 AX 命中") != nil, "Observation gap visible")
         check(status.change("held", message: "候选全隔离") != nil, "Flicker back to skipped visible")
+        // Trigger: dry run with two cards pending, which nothing ever clears.
+        var turns = DetectionGate(), candidateLog = CandidateLog(), logged: [PromptWindowIdentity] = []
+        for _ in 0..<200 {
+            let turn = turns.nextCandidate([window, other], window: { $0 }, now: 0)!
+            if candidateLog.isNew("\(turn)", current: ["\(window)", "\(other)"]) { logged.append(turn) }
+        }
+        check(logged == [window, other], "Two cards that wait side by side are logged once each, not on every turn")
+        check(!candidateLog.isNew("\(other)", current: ["\(other)"]) && candidateLog.isNew("\(window)", current: ["\(window)", "\(other)"]),
+              "A card that left the screen is logged again when it returns")
         var fair = DetectionGate()
         check((0..<6).map { _ in fair.nextCandidate([window, other], window: { $0 }, now: 0)! } == [window, window, other, other, window, window], "Exposed chat windows receive stable pairs fairly")
         check(ExposedWindowOrder.rotated([1, 2, 3], offset: 4) == [2, 3, 1] && ExposedWindowOrder.rotated([Int](), offset: 1).isEmpty, "Bounded inspection rotates through all exposed windows")

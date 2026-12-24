@@ -113,6 +113,19 @@ struct ScanStatusLog {
     mutating func reset() { key = nil }
 }
 
+/// Which pending cards already have a line in the log. With several cards on screen the scan
+/// rotates between them, so remembering only the last one would log every turn.
+struct CandidateLog {
+    private var logged: Set<String> = []
+
+    /// True when this card has no line yet. Cards no longer on screen are forgotten.
+    mutating func isNew(_ key: String, current: [String]) -> Bool {
+        logged.formIntersection(current)
+        return logged.insert(key).inserted
+    }
+    mutating func reset() { logged = [] }
+}
+
 struct WindowIdentityDiagnostic {
     let role: String?
     let subrole: String?
