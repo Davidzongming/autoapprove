@@ -265,7 +265,7 @@ enum RuntimeApprovalPolicy {
 
     /// The words of each sentence or clause. A label is a unit of its own; when it goes on in
     /// lower case it may also continue the one before, so both readings are returned.
-    private static func sentences(_ texts: [String]) -> [[String]] {
+    static func sentences(_ texts: [String]) -> [[String]] {
         let pieces = texts.flatMap { $0.components(separatedBy: .newlines) }
         var joined = ""
         for piece in pieces {
@@ -341,11 +341,16 @@ enum RuntimeApprovalPolicy {
         if let term = sendTerms.first(where: { text.contains(ApprovalRules.normalize($0)) }) { return term }
         let certain = text.replacingOccurrences(of: harmless, with: "·", options: .regularExpression)
         if let term = certainTerms.first(where: certain.contains) { return term }
-        let plain = text.replacingOccurrences(of: compounds, with: "·", options: .regularExpression)
+        let plain = withoutCompounds(text)
         if let match = plain.range(of: sendPattern, options: .regularExpression) { return String(plain[match]) }
         let forms = Set(sendWords.flatMap(inflections))
         let tokens = words(texts)
         return tokens.first { forms.contains($0) } ?? (sentences(texts).contains(where: messagesSomeone) ? "email/message" : nil)
+    }
+
+    /// 开发布局 does not contain 发布.
+    static func withoutCompounds(_ text: String) -> String {
+        text.replacingOccurrences(of: compounds, with: "·", options: .regularExpression)
     }
 
     /// Lowercased ASCII words; camelCase and dotted API names are split.
@@ -425,6 +430,9 @@ enum MessageRecipient {
         let verb: String
         /// The word reads as a noun ("search emails Anna received"), but that is not certain.
         let doubtful: Bool
+        /// The wording around it leaves no other reading: a plural after a read verb, or a name
+        /// followed by what that person did.
+        var clearNoun = false
     }
 
     private static let base: Set<String> = ["email", "message", "mail", "text", "dm"]
@@ -461,13 +469,14 @@ enum MessageRecipient {
         var han: Bool { text.unicodeScalars.first?.properties.isIdeographic == true }
     }
 
+    // An address such as anna@example.com is one word; it always names a recipient.
+    private static let expression = try? NSRegularExpression(pattern: "[@+]?[\\p{Latin}\\p{M}]+(?:['’][\\p{Latin}]+)*(?:@[\\p{Latin}0-9.-]+)?|[\\p{Han}]+|[0-9]+")
+
     /// The words of one clause with their capitals. A run of Chinese is one word.
     private static func tokens(_ clause: String) -> [Token] {
         let plain = String(String.UnicodeScalarView(clause.precomposedStringWithCompatibilityMapping.unicodeScalars
             .filter { $0.properties.generalCategory != .format }))
-        // An address such as anna@example.com is one word; it always names a recipient.
-        let pattern = "[@+]?[\\p{Latin}\\p{M}]+(?:['’][\\p{Latin}]+)*(?:@[\\p{Latin}0-9.-]+)?|[\\p{Han}]+|[0-9]+"
-        guard let expression = try? NSRegularExpression(pattern: pattern) else { return [] }
+        guard let expression else { return [] }
         let source = plain as NSString
         var out: [Token] = []
         var end = 0
@@ -536,8 +545,11 @@ enum MessageRecipient {
         // "access to email Anna" does not exist; "access to email" is about the mailbox.
         let noun = before == "to" && index > 1 && ["access", "connect", "connected", "related", "similar"].contains(clause[index - 2].lower)
         let named = next.capital || next.han
-        if isPast { return named ? Use(verb: verb, doubtful: true) : nil }
-        if readLeads.contains(before) { return named ? Use(verb: verb, doubtful: true) : nil }
+        if isPast { return named ? Use(verb: verb, doubtful: true, clearNoun: ["who", "anyone", "someone"].contains(before)) : nil }
+        if readLeads.contains(before) {
+            let after = clause.dropFirst(index + 2).first { !$0.capital }?.lower ?? ""
+            return named ? Use(verb: verb, doubtful: true, clearNoun: isPlural || ["wrote", "left", "received", "got", "has", "had"].contains(after)) : nil
+        }
         if noun || RuntimeApprovalPolicy.nounLeads.contains(before) && lead?.han != true { return nil }
         if isPlural { return named ? Use(verb: verb, doubtful: atStart) : nil }
         if named { return Use(verb: verb, doubtful: false) }

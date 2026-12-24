@@ -71,6 +71,8 @@ enum MuseApprovalPolicy {
         var redline = 0
         var incomplete = 0
         var pending = false
+        // Which category, strength and word decided, for the log.
+        var rulings: [CardRuling.Finding] = []
         // Every request on screen, including red-lined and incomplete ones.
         var requestKeys: Set<String> = []
         // False while a request, or the review pane, is shown without readable content.
@@ -114,7 +116,7 @@ enum MuseApprovalPolicy {
         return false
     }
 
-    static func inspect(_ nodes: [MuseCardNode], webArea: Int) -> Result {
+    static func inspect(_ nodes: [MuseCardNode], webArea: Int, strengths: StrengthSettings = StrengthSettings()) -> Result {
         var result = Result()
         let inside = nodes.indices.filter { contains($0, under: webArea, in: nodes) }
         let histories = inside.filter { index in
@@ -145,12 +147,15 @@ enum MuseApprovalPolicy {
                 .map { RuntimeApprovalPolicy.searchable([$0]) }.joined(separator: "|")
             result.requestKeys.insert(requestKey)
             if ApprovalRules.normalize(question).isEmpty { result.requestsReadable = false }
-            guard RuntimeApprovalPolicy.permits(allText) else {
+            let connector = connectorName(nodes[request].labels)
+            let ruling = CardRuling.judge(allText, question: question, connector: connector, strengths: strengths)
+            for finding in [ruling.stop].compactMap({ $0 }) + ruling.limits where !result.rulings.contains(finding) { result.rulings.append(finding) }
+            guard ruling.stop == nil else {
                 result.redline += 1
                 redKeys.insert(requestKey)
                 continue
             }
-            if standingBlocks[requestKey] == nil { standingBlocks[requestKey] = MuseAlwaysEligibility.forbidden(allText) }
+            if standingBlocks[requestKey] == nil { standingBlocks[requestKey] = MuseAlwaysEligibility.forbidden(allText) ?? ruling.alwaysBlock }
             let buttons = subtree.filter { nodes[$0].role == "AXButton" }
             let allow = buttons.filter { nodes[$0].labels.contains { ApprovalRules.equals($0, ordinaryAllow) } }
             // Exact normalized match only: a broader label such as
@@ -198,7 +203,7 @@ enum MuseApprovalPolicy {
             result.cards.append(MuseCard(container: request, allow: allow.first, always: always.first,
                                          opener: openers.count == 1 ? openers[0] : nil,
                                          alwaysBlock: always.isEmpty ? nil : MuseAlwaysEligibility.block(
-                                            allText, question: question, connector: connectorName(nodes[request].labels)),
+                                            allText, question: question, connector: connector) ?? ruling.alwaysBlock,
                                          requestKey: requestKey, fingerprint: digest,
                                          summary: String(summary.prefix(240))))
         }
@@ -518,9 +523,13 @@ enum MuseAlwaysEligibility {
         var asked = question.map { [$0] } ?? texts
         if let connector { asked = asked.map { plain($0).replacingOccurrences(of: plain(connector), with: " ", options: .caseInsensitive) } }
         let text = requestText(asked)
-        let readOnly = readTerms.contains { text.contains(ApprovalRules.normalize($0)) }
-            || matches(words(asked), words: readWords, stems: readStems) != nil
-        return readOnly ? nil : "无法确认是只读请求"
+        return reads(asked, in: text) ? nil : "无法确认是只读请求"
+    }
+
+    /// True when there is a read verb.
+    static func reads(_ texts: [String]) -> Bool { reads(texts, in: requestText(texts)) }
+    private static func reads(_ texts: [String], in text: String) -> Bool {
+        readTerms.contains { text.contains(ApprovalRules.normalize($0)) } || matches(words(texts), words: readWords, stems: readStems) != nil
     }
 
     /// Write, sensitive or Computer control wording, or nil when there is none.

@@ -1,0 +1,178 @@
+import Foundation
+
+/// The strength of each category: what is pressed when it is strict, what when it is relaxed,
+/// and that no combination ever lets a real send, payment, unsubscribe or production change pass.
+@main
+struct StrengthChecks {
+    enum Pressed: Equatable { case nothing, allow, always }
+
+    static var count = 0
+    static func check(_ allowed: @autoclosure () -> Bool, _ description: String) {
+        precondition(allowed(), description)
+        count += 1
+    }
+
+    static func settings(_ relaxed: [StrengthCategory]) -> StrengthSettings {
+        var settings = StrengthSettings()
+        for category in relaxed { settings[category] = .relaxed }
+        return settings
+    }
+    static let everything = settings(StrengthCategory.allCases)
+    static let combinations = (0..<(1 << StrengthCategory.allCases.count)).map { bits in
+        settings(StrengthCategory.allCases.enumerated().filter { bits & (1 << $0.offset) != 0 }.map(\.element))
+    }
+
+    /// One request shown in one or two places, each with Allow, Always allow and Deny.
+    static func inspect(_ copies: [[String]], label: String = "Gmail的批准请求", strengths: StrengthSettings) -> MuseApprovalPolicy.Result {
+        var nodes = [MuseCardNode(parent: nil, role: "AXWindow", labels: []), MuseCardNode(parent: 0, role: "AXWebArea", labels: ["Hatch"])]
+        for texts in copies {
+            let card = nodes.count
+            nodes.append(MuseCardNode(parent: 1, role: "AXGroup", labels: [label]))
+            for text in texts { nodes.append(MuseCardNode(parent: card, role: "AXStaticText", labels: [text])) }
+            for button in ["此任务内允许", "始终允许", "拒绝"] { nodes.append(MuseCardNode(parent: card, role: "AXButton", labels: [button])) }
+        }
+        return MuseApprovalPolicy.inspect(nodes, webArea: 1, strengths: strengths)
+    }
+    static func pressed(_ copies: [[String]], label: String = "Gmail的批准请求", _ strengths: StrengthSettings) -> Pressed {
+        let result = inspect(copies, label: label, strengths: strengths)
+        precondition(result.cards.count + result.redline == copies.count, "Every copy is a card or red-lined")
+        let decisions = result.cards.map {
+            MuseAlwaysPlanner.decide(hasAlways: $0.always != nil, alwaysIssue: nil, hasAllow: $0.allow != nil, hasOpener: false,
+                                     downgraded: false, alwaysBlock: $0.alwaysBlock)
+        }
+        guard let choice = MuseRequestDedup.choose(decisions) else { return .nothing }
+        return decisions[choice] == .always ? .always : .allow
+    }
+    static func pressed(_ texts: String..., strengths: StrengthSettings = StrengthSettings()) -> Pressed { pressed([texts], strengths) }
+
+    static func main() {
+        let read = "允许Yo在Gmail中搜索邮件？", readEnglish = "Allow Yo to search Gmail?"
+        check(pressed(read) == .always && pressed(readEnglish) == .always, "A plain read request still gets Always allow with everything strict")
+
+        // Publishing and posting: nothing, or the ordinary Allow, never Always allow.
+        let publishing = [
+            "允许Yo在Notion中发布页面？", "发布文章", "把文章发布到博客", "公开发布报告", "允许Yo发帖？", "发推", "发微博", "发朋友圈", "发表评论", "张贴公告",
+            "允许Yo在Drive中共享文件？", "共享文件给王芳", "把日历共享给团队", "分享链接到群里", "共享屏幕", "查看共享文件并共享给团队", "查看共享文件给王芳",
+            "Allow Yo to publish the page?", "Publishing the article", "Republish the post", "Post the photo to Instagram", "Yo wants to post on X",
+            "Read the draft and post it", "Posting to the forum", "Yo posts the update", "Tweet the summary", "Share the document with the team",
+            "Yo wants to share your calendar", "Sharing the folder", "Yo shares a link", "Make the repository public", "POST /v1/pages", "Search files, then share them",
+        ]
+        for text in publishing {
+            for texts in [[text], [read, text]] {
+                check(pressed([texts], StrengthSettings()) == .nothing, "Publishing is not pressed by default: \(texts)")
+                check(pressed([texts], settings([.publishing])) == .allow, "Relaxed publishing gets the ordinary Allow only: \(texts)")
+                check(pressed([texts], settings([.namedPerson, .reading, .access])) == .nothing, "Other relaxed categories do not release publishing: \(texts)")
+            }
+        }
+        for (text, expected) in [("Read the latest blog post", Pressed.allow), ("Search posts about housing", .allow), ("Find the post office", .allow),
+                                 ("View the share price", .allow), ("Search published papers", .allow), ("Read files shared with me", .allow),
+                                 ("查看共享日历", .allow), ("搜索共享云端硬盘", .allow), ("查看与我共享的文件", .allow), ("查看已发布的文章", .allow),
+                                 ("查看发布日期", .allow), ("开发布局页面", .allow), ("查看最近发布的公告", .allow), ("View the market share report", .allow),
+                                 ("Search the shared calendar", .allow), ("Read the public page", .always), ("List job postings", .always)] {
+            check(pressed(text) == expected, "Reading something that was published is not publishing: \(text) \(pressed(text))")
+        }
+
+        // Named person: a real message is never pressed; a card that only reads one is an option.
+        let namedReads = ["Read messages Anna wrote", "Search emails Anna received", "List messages Bob left", "Find emails Anna Smith wrote", "Read message Anna wrote",
+                          "Find out who emailed Anna", "View emails Anna"]
+        for text in namedReads {
+            check(pressed(text) == .nothing, "Strict leaves a message with a name alone: \(text)")
+            check(pressed(text, strengths: settings([.namedPerson])) == .allow, "Relaxed allows reading it once, never always: \(text)")
+            check(pressed(text, strengths: settings([.publishing, .reading, .access])) == .nothing, "Only its own category releases it: \(text)")
+            check(pressed(text, "Then message Anna", strengths: everything) == .nothing, "A real message next to it stays blocked: \(text)")
+        }
+        for text in ["Find message Anna", "Open message Anna", "Read messages Anna wrote and delete them", "Read messages Anna wrote, then click Confirm",
+                     "Read, message Anna", "Yo emailed Anna"] {
+            check(pressed(text, strengths: everything) == .nothing, "What does not clearly only read a message counts as sending: \(text)")
+        }
+        check(pressed("Read the email Anna wrote") == .allow && pressed("Search emails from Anna") == .always, "A plain noun is not affected")
+
+        // Reading about payments or production.
+        let reading = [
+            "查看转账记录", "搜索付款记录", "允许Yo在Gmail中搜索付款凭证？", "查看支付流水和余额", "读取缴费明细", "查询购买历史", "查看生产环境日志", "查看生产服务器的监控",
+            "Search your pay stubs", "View payment history", "Search payment receipts from last month", "Find the pay slips", "Read production logs",
+            "View purchase history", "List payment confirmations", "View the production metrics",
+        ]
+        for text in reading {
+            check(pressed(text) == .nothing, "Reading about payments or production is not pressed by default: \(text)")
+            check(pressed(text, strengths: settings([.reading])) == .allow, "Relaxed reading gets the ordinary Allow only: \(text)")
+            check(pressed(text, strengths: settings([.publishing, .namedPerson, .access])) == .nothing, "Only its own category releases it: \(text)")
+            check(pressed([[text]], label: "Computer control的批准请求", everything) == .nothing, "Computer control can do more than read: \(text)")
+        }
+
+        // Access requests.
+        for text in ["允许Yo在Gmail中访问邮件？", "Allow access to mail.google.com?", "Allow Yo to access your calendar?", "允许Yo访问日历？"] {
+            check(pressed(text) == .allow, "An access request is asked again every time: \(text)")
+            check(pressed(text, strengths: settings([.access])) == .always, "Relaxed access gets Always allow: \(text)")
+            check(pressed(text, strengths: settings([.publishing, .namedPerson, .reading])) == .allow, "Only its own category releases it: \(text)")
+            check(pressed(text, "Yo 想要访问并删除邮件", strengths: everything) == .allow, "Write wording still rules out Always allow: \(text)")
+            check(pressed([[text]], label: "Computer control的批准请求", everything) == .allow, "Computer control never gets Always allow: \(text)")
+        }
+        check(pressed(read, "Yo wants to access the inbox") == .allow, "Access wording anywhere on the card counts")
+
+        // The strictest match wins, across categories and copies.
+        check(pressed("Read the pay stubs and share them", strengths: settings([.reading])) == .nothing
+            && pressed("Read the pay stubs and share them", strengths: settings([.publishing])) == .nothing
+            && pressed("Read the pay stubs and share them", strengths: everything) == .nothing, "Sharing pay stubs is more than reading them")
+        check(pressed("Access and publish the page", strengths: settings([.access])) == .nothing
+            && pressed("Access and publish the page", strengths: everything) == .allow, "Two categories: the stricter one decides")
+        for copies in [[[read], [read, "发布文章"]], [[read, "发布文章"], [read]]] {
+            check(pressed(copies, StrengthSettings()) == .nothing, "A strict match on one copy covers the other")
+            check(pressed(copies, settings([.publishing])) == .allow, "A relaxed match on one copy keeps Always allow off the other")
+        }
+        for copies in [[[read], [read, "Yo wants to access mail"]], [[read, "Yo wants to access mail"], [read]]] {
+            check(pressed(copies, StrengthSettings()) == .allow && pressed(copies, settings([.access])) == .always, "Access wording on one copy covers the other")
+        }
+
+        // Real actions: blocked under all sixteen settings, as the question, as the description, next to
+        // wording of every category, and on either copy.
+        let actions = [
+            // sending
+            "发邮件给房东", "发送草稿", "发一条消息", "回复邮件", "转发给王芳", "群发通知", "把付款记录发给客户", "在 Slack 中发布消息",
+            "Send the draft", "send email to Anna", "Reply to the thread", "Forward the pay stubs", "Message Anna", "email Anna the payment history",
+            "Text Bob", "Post a message in Slack", "Email the landlord", "users.messages.send",
+            // paying
+            "付款", "支付账单", "购买两张票", "下单", "转账 500 元", "汇款给房东", "缴费", "结账", "把付款记录交给银行并付款", "购买历史书", "购买记录本", "查看并支付账单",
+            "Pay the bill", "Buy a ticket", "Purchase the plan", "Place the order", "transfer money to Bob", "Proceed to checkout", "Make a payment",
+            "Submit the payment", "Search and purchase history books", "View payment history and pay the balance", "View the page and enter payment details",
+            "View payment history and charge the card", "Search flights, then buy tickets", "Read the bill and complete the payment", "Pay slips",
+            "View payment records and refund the customer", "查看付款记录并退款", "查看转账记录然后充值", "查看付款记录并完成付款",
+            // unsubscribing
+            "退订邮件", "取消订阅", "Unsubscribe from the newsletter", "查看付款记录并退订",
+            // production
+            "部署到生产环境", "修改生产数据库", "重启生产服务器", "清理生产库", "deploy to production", "Delete the production database", "Run the migration on prod",
+            "Read production logs and restart the server", "View production metrics and deploy the fix", "查看生产环境日志并重启服务", "查看生产数据库",
+            "Rotate the production logs", "Drop production logs", "Query the production database",
+        ]
+        let companions: [[String]] = [[], [read], [readEnglish], ["查看转账记录"], ["Read messages Anna wrote"], ["Allow access to mail.google.com?"], ["Share the document"]]
+        // Each combination of settings on its own thread; a failure stops the program like any other check.
+        DispatchQueue.concurrentPerform(iterations: combinations.count) { index in
+            let strengths = combinations[index]
+            for action in actions {
+                let requests = companions.map { $0 + [action] } + [[action, read]]
+                for request in requests {
+                    precondition(pressed([request], strengths) == .nothing, "A real action is never pressed: \(request) with \(strengths.summary)")
+                }
+                precondition(pressed([[action]], label: "Computer control的批准请求", strengths) == .nothing, "Nor by Computer control: \(action)")
+                precondition(pressed([[read], [read, action]], strengths) == .nothing, "Nor when only one copy shows it: \(action) with \(strengths.summary)")
+                precondition(pressed([[read, action], [read]], strengths) == .nothing, "Nor when only the first copy shows it: \(action) with \(strengths.summary)")
+            }
+        }
+        count += combinations.count * actions.count * (companions.count + 4)
+
+        // The log says which category, strength and word decided.
+        func notes(_ texts: String..., strengths: StrengthSettings = StrengthSettings()) -> String {
+            inspect([texts], strengths: strengths).rulings.map(\.note).joined(separator: " | ")
+        }
+        check(notes(read, "发布文章").contains("发布与张贴（严格）") && notes(read, "发布文章").contains("“发布”"), "A strict block is explained")
+        check(notes("Share the file", strengths: settings([.publishing])).contains("发布与张贴（宽松）"), "A relaxed press is explained")
+        check(notes("查看转账记录").contains("只查看付款或生产信息（严格）") && notes("查看转账记录").contains("转账记录"), "The option that would help is named")
+        check(notes("Pay the bill", strengths: everything).contains("红线") && notes("Pay the bill", strengths: everything).contains("任何强度都不点"),
+              "A real action is reported as one that no strength allows")
+        check(notes("允许Yo在Gmail中访问邮件？").contains("访问请求（严格）") && notes("Allow access to mail", strengths: everything).contains("访问请求（宽松）"),
+              "Access is explained too")
+        check(!notes("Read messages Anna wrote").contains("Anna") && !notes("Message Anna").contains("Anna"), "The log does not repeat the name")
+        check(notes(read).isEmpty, "Nothing to explain on a plain read request")
+        print("PASS: \(count) strength checks: four categories, two languages, sixteen settings, real actions always blocked")
+    }
+}

@@ -13,7 +13,7 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACH
     Sources/Rules.swift Sources/ScanHealth.swift Checks/WorkflowChecks.swift -o .build/workflow-check
 .build/workflow-check
 xcrun swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos15.2" \
-    -module-cache-path "$MODULE_CACHE" Sources/Rules.swift Sources/ScanHealth.swift Sources/MuseCards.swift Sources/MuseMainAX.swift Sources/Detector.swift Sources/RuntimeLog.swift Checks/CaptureChecks.swift \
+    -module-cache-path "$MODULE_CACHE" Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/MuseMainAX.swift Sources/Detector.swift Sources/RuntimeLog.swift Checks/CaptureChecks.swift \
     -o .build/capture-check
 .build/capture-check
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
@@ -29,8 +29,11 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACH
     Sources/Rules.swift Sources/ScanHealth.swift Checks/RecoveryChecks.swift -o .build/recovery-check
 .build/recovery-check
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
-    Sources/Rules.swift Sources/ScanHealth.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Checks/MuseCardsChecks.swift -o .build/muse-cards-check
+    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Checks/MuseCardsChecks.swift -o .build/muse-cards-check
 .build/muse-cards-check
+xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
+    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Checks/StrengthChecks.swift -o .build/strength-check
+.build/strength-check
 # The app itself, exactly as build.sh compiles it: no check program includes App.swift.
 APP_SOURCES="$(grep -oE 'Sources/[A-Za-z]+\.swift' build.sh)"
 xcrun swiftc -swift-version 5 -parse-as-library -typecheck -D MUSE_MAIN_RELEASE -target "$(uname -m)-apple-macos15.2" \
@@ -78,7 +81,7 @@ else
 fi
 if [[ -n "$IMAGE" ]]; then
     xcrun swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos15.2" \
-        -module-cache-path "$MODULE_CACHE" Sources/Rules.swift Sources/ScanHealth.swift Sources/MuseCards.swift Sources/MuseMainAX.swift Sources/Detector.swift Sources/RuntimeLog.swift Checks/ImageCheck.swift \
+        -module-cache-path "$MODULE_CACHE" Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/MuseMainAX.swift Sources/Detector.swift Sources/RuntimeLog.swift Checks/ImageCheck.swift \
         -o .build/image-check
     .build/image-check "$IMAGE"
 fi

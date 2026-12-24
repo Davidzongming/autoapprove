@@ -10,6 +10,8 @@ struct MuseCardsChecks {
             count += 1
         }
 
+        var relaxedAccess = StrengthSettings()
+        relaxedAccess[.access] = .relaxed
         var nodes: [MuseCardNode] = []
         @discardableResult
         func add(_ parent: Int?, _ role: String, _ label: String = "", expanded: Bool? = nil, hasPopup: Bool = false) -> Int {
@@ -579,7 +581,8 @@ struct MuseCardsChecks {
             }
             if sidebarFirst { if sidebar { sidebarCopy() }; if inline { inlineCopy() } }
             else { if inline { inlineCopy() }; if sidebar { sidebarCopy() } }
-            return MuseApprovalPolicy.inspect(nodes, webArea: page)
+            // The requests used here ask for access, which gets Always allow only when that is relaxed.
+            return MuseApprovalPolicy.inspect(nodes, webArea: page, strengths: relaxedAccess)
         }
         // Mirrors the live path: one decision per copy, then one choice per request.
         func chosen(_ result: MuseApprovalPolicy.Result, alwaysIssue: String? = nil) -> [(MuseCard, MuseAlwaysPlanner.Decision)] {
