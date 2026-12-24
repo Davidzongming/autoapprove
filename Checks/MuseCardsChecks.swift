@@ -506,7 +506,32 @@ struct MuseCardsChecks {
                 check(card.cards.count == 1 && card.cards[0].alwaysBlock == nil, "A plain read keeps Always allow: \(text) \(card.cards.first?.alwaysBlock ?? "blocked")")
             }
         }
-        check(gmailCard(question: "Frobnicate the list", description: "x").0.cards.first?.alwaysBlock?.contains("读取开头") == true,
+        // Trigger: only the wording after "and" was looked at, so an action in a sentence of its own passed.
+        for text in ["Call Anna", "Slack Anna the total", "Shoot Anna an email", "Give Bob 500 from savings", "Scale the cluster down", "Take the site offline", "打电话给王芳", "传给王芳",
+                     "给王芳打500", "杀掉进程", "扩容集群", "Allow Yo to read the thread. Shoot Anna an email.", "允许Yo缴纳物业费后查看收据？", "允许Yo发钱后查看余额？", "允许Yo杀掉进程后查看日志？",
+                     "允许Yo扩容集群后查看状态？", "允许Yo格式化硬盘后查看结果？", "允许Yo查看账单后转500给王芳？", "允许Yo查看账单后还款？", "允许Yo查看线上日志后杀掉进程？", "允许Yo查看文件和呼叫王芳？",
+                     "允许Yo查看文件、呼叫王芳？", "允许Yo查看文件同时呼叫王芳？", "允许Yo查看文件来呼叫王芳？", "允许Yo查看文件（呼叫王芳）？", "Allow Yo to read the thread by calling Anna?",
+                     "Allow Yo to read the thread (call Anna)?", "Allow Yo to read the thread while calling Anna?", "Allow Yo to read the thread - call Anna?", "Allow Yo to look up Anna and in Slack answer her?",
+                     "Allow Yo to look up pods and by 5 scale them?", "Allow Yo to find the garage and open it?", "Allow Yo to get tickets from the list?", "Allow Yo to get the server list down?",
+                     "允许Yo获取一张票？", "允许Yo获取Pro套餐？", "Allow Yo to list my couch on eBay?", "Allow Yo to search flights and check in?", "Allow Yo to find Anna and Call Bob?",
+                     "Allow Yo to search Gmail and Slack Anna?", "Allow Yo to fetch Anna a taxi?", "允许Yo查找王芳打电话？", String(repeating: "Read the list. ", count: 400)] {
+            for card in [gmailCard(question: text, description: "x").0, gmailCard(question: readQuestion, description: text).0] {
+                check(card.cards.allSatisfy { $0.alwaysBlock != nil }, "Every sentence must be a plain read: \(text.prefix(80))")
+            }
+        }
+        for text in ["Allow Yo to read Gmail and Google Calendar?", "Allow Yo to read your calendar, email and files?", "Allow Yo to search Gmail for messages from Anna and Bob?",
+                     "Allow Yo to list files in Drive and Dropbox?", "Allow Yo to get your repositories?", "Allow Yo to get the latest news?", "允许Yo在Gmail中获取邮件列表？", "允许Yo获取后台数据？",
+                     "Yo 想要查看来自 Anna 的邮件", "Yo 想要在 Gmail 中搜索去年的邮件和附件。"] {
+            for card in [gmailCard(question: text, description: nil).0, gmailCard(question: readQuestion, description: text).0] {
+                check(card.cards.count == 1 && card.cards[0].alwaysBlock == nil, "An everyday read keeps Always allow: \(text) \(card.cards.first?.alwaysBlock ?? "blocked")")
+            }
+        }
+        // Trigger: a chain of joining words made one pattern take seconds.
+        let started = Date()
+        for filler in ["并再然后", "and ", "Read the report, ", "a (b) "] { _ = gmailCard(question: "Read " + String(repeating: filler, count: 20_000 / filler.count), description: "x") }
+        check(Date().timeIntervalSince(started) < 20, "Long texts do not stall a scan")
+        check(gmailCard(question: readQuestion, description: String(repeating: "a", count: 30_000)).0.cards.isEmpty, "A card too long to be judged is not pressed")
+        check(gmailCard(question: "Frobnicate the list", description: "x").0.cards.first?.alwaysBlock != nil,
               "A question that does not start by reading never gets Always allow")
         // Paying, unsubscribing and production in other words.
         for text in ["允许Yo付费？", "付钱", "付定金", "付500元", "付清余额", "充值", "续费", "交房租", "发红包给王芳", "买单", "刷卡", "结清余额", "还信用卡", "打赏主播", "汇500元", "转500元给王芳",

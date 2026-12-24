@@ -526,8 +526,7 @@ enum MuseAlwaysEligibility {
         var asked = question.map { [$0] } ?? texts
         if let connector { asked = asked.map { plain($0).replacingOccurrences(of: plain(connector), with: " ", options: .caseInsensitive) } }
         let text = requestText(asked)
-        guard reads(asked, in: text) else { return "无法确认是只读请求" }
-        return question.map(startsWithRead) == false ? "问题不是以读取开头" : nil
+        return reads(asked, in: text) ? nil : "无法确认是只读请求"
     }
 
     /// True when there is a read verb.
@@ -545,16 +544,17 @@ enum MuseAlwaysEligibility {
         return texts.lazy.compactMap(moreThanARead).first.map { "不是单纯的只读请求（\($0)）" }
     }
 
+    // "Allow Yo to", "Yo wants to"
     private static let subject = "^(?i:(?:allow|let)\\s+[^\\s,]+(?:\\s+assistant)?\\s+to\\s+|allow\\s+|[^\\s,]+(?:\\s+assistant)?\\s+(?:wants|needs|would\\s+like)\\s+to\\s+)?"
-    private static let reading = "(?:search|read|view|list|look|access|get|fetch|find|browse|see|check|open|query|summari[sz]e|review|compare|understand|learn|know)"
-    private static let readingChinese = "(?:搜索|查看|读取|查找|查询|列出|获取|浏览|访问|总结|汇总|打开|阅读|看看|看一下|了解|找到|找出|检查|核对|统计)"
-    private static let chineseStart = "^(?:是否)?(?:允许)?[^,，。和并给把向对替]{0,24}?(?:想要|需要|想)?(?:[在从][^,，。]{1,40}?[中里上内]?)?" + readingChinese
+    private static let reading = "(?:search|read|view|list|look|access|get|fetch|find|browse|see|check|query|summari[sz]e|review|compare|understand|learn|know)"
+    private static let readingChinese = "(?:搜索|查看|读取|查找|查询|列出|获取|浏览|访问|总结|汇总|阅读|看看|看一下|了解|找到|找出|检查|核对|统计)"
+    // 允许Yo在Gmail中, "Yo 想要": a name and a place, nothing else before the verb.
+    private static let chineseStart = "^(?:是否)?(?:允许)?(?:[A-Za-z]{2,16}|你的助手)?(?:想要|需要|想)?(?:在[^,，、。后和并给]{0,40}?[中里上内])?(?:从[^,，、。后和并给]{1,30}?[中里上内]?)?" + readingChinese
 
     /// "Allow Yo to frobnicate the list" contains a read verb but does something else.
     static func startsWithRead(_ question: String) -> Bool {
         let text = plain(question)
-        return text.firstMatch(subject + "(?:please\\s+)?(?i:" + reading + ")\\b") != nil
-            || text.firstMatch(chineseStart) != nil
+        return text.firstMatch(subject + "(?:please\\s+)?(?i:" + reading + ")\\b") != nil || text.replacingOccurrences(of: " ", with: "").firstMatch(chineseStart) != nil
     }
 
     /// The question on a normal card: "Allow Yo to search Gmail", 允许Yo在Gmail中搜索邮件.
@@ -564,44 +564,62 @@ enum MuseAlwaysEligibility {
                 .firstMatch("^允许Yo(?:在[A-Za-z]{2,20}[中里上内])?(?:搜索|查看|读取|查找|浏览)(?:邮件|消息|文件|文档|日历|日程|页面)?$") != nil
     }
 
-    // What may follow "and" or a comma: another read, or more of what is read.
-    private static let moreToRead = "(?i:" + reading + "|the|a|an|my|your|our|their|its|all|any|other|related|recent|latest|upcoming|unread|new|from|in|on|about|with|without|including|within|since"
-        + "|before|after|between|during|by|if|when|where|which|who|what|how|emails|messages|files|documents|docs|events|threads|notes|pages|calendars|contacts|attachments|labels|dates?|times?|subjects?"
-        + "|senders?|amounts?|totals?|folders|spreadsheets|sheets|slides|comments|remarks|issues|pull|reviews|reminders|tasks|meetings|channels|conversations|contents?|details|metadata|information|availability"
-        + "|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|[0-9]+)\\b"
-    private static let joins = "(?i:\\b(?:and|then|or|plus)\\b)|[,;&+]"
-    private static let toLeads = "(?i:access|related|similar|reactions?|connected|linked|due|up|respect|regard)"
-    private static let toNext = "(?i:" + reading + "|me|you|us|[0-9]+|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october"
-        + "|november|december|today|now)\\b"
-    private static let gettable = "(?i:emails?|messages?|mail|files?|documents?|docs?|events?|lists?|details|attachments?|info|information|data|threads?|pages?|calendars?|contacts?|labels?|metadata"
-        + "|weather|history|contents?|results?|profiles?|issues?|comments?|notes?|channels?|users?|schedule|availability|times?|dates?|folders?|links?|summary|summaries|report|reports)\\b"
+    // What is read. After "and", a comma and the like only another read or one of these may follow.
+    private static let things = "(?:emails?|mail|messages|files?|documents?|docs?|events?|threads?|notes?|pages?|calendars?|contacts?|attachments?|labels?|dates?|times?|subjects?|senders?|amounts?|totals?"
+        + "|folders?|spreadsheets?|sheets|slides|comments?|remarks|issues?|pull requests|reviews|reminders?|tasks?|meetings?|channels?|conversations?|contents?|details|metadata|info|information|data"
+        + "|availability|schedules?|bookings|reservations|news|prices|weather|locations?|repositories|repos|branches|commits|lists?|results?|history|profiles?|users|links?|summary|summaries|reports?|items|photos|status)\\b"
+    private static let dates = "(?:today|yesterday|tomorrow|last|this|next|january|february|march|april|may|june|july|august|september|october|november|december"
+        + "|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b"
+    private static let which = "(?:(?:the|a|an|my|your|our|their|its|all|any|other|related|recent|latest|newest|upcoming|unread|new|today's|google|gmail|calendar|email|stock)\\s+)"
+    private static let joints = "(?i:\\b(?:and|then|or|plus|while|before|after|by|so|via|also)\\b)|[,;&+()\\[\\]–—|]|\\s[-/]\\s|:\\s"
+    private static let apps = "(?:Gmail|Outlook|Slack|Notion|Dropbox|Drive|GitHub|Google\\s+(?:Calendar|Drive|Docs|Sheets|Slides)|Calendar)(?=\\s*(?:$|,|(?:and|or|for|from|in)\\b))"
+    private static let toLeads = "(?i:access|related|similar|reactions?|connected|linked|due|respect|regard)"
+    private static let chineseThings = "(?:最近的?|最新的?|未读的?|相关的?|其他|所有|全部|你的|您的|我的|来自|关于|包括)*(?:邮件|附件|文件夹|文件|文档|日历|日程|会议|提醒|消息|信息|联系人|标签|内容|详情|日期|时间|金额|主题|发件人|收件人|标题"
+        + "|评论|页面|频道|任务|链接|数据|笔记|表格|照片|列表|天气|新闻|记录|历史|状态|结果|报告|安排)"
+    private static let chineseJoints = "并|然后|随后|接着|之后|以后|后(?!台|续|面|端)|再|同时|顺便|以便|(?<!未|原|本|近|以|往)来(?!自|源|往|信)|(?<!过)去(?!年)|和|与(?!会)|(?<!涉|普)及(?!时)|[、,，;；:：（()）—]"
+    // Names of rows in the details, and values such as "gmail", users.messages.list, in:inbox, 1.
+    private static let row = "^(?:[^\\s\\p{Han}]+|(?:[^\\s\\p{Han}]+[:=][^\\s\\p{Han}]+\\s*)+|(?i:max(?:imum)?)\\s+\\w+|(?i:GET)\\s+/\\S*"
+        + "|主机|方法|路径|政策|策略|连接器|操作|动作|参数|详情|任务|账号|账户|发件人|收件人|主题|标题|数量|日期|时间|最多[\\p{Han}]{1,4})$"
+    // The title of the chat a task comes from says nothing about the permission.
+    private static let origin = "^此任务来自(?:旁聊|侧聊)(?:“[^”]*”)?$|^(?i:this task comes from a side chat)(?:\\s*[“\"][^”\"]*[”\"])?$"
     private static let extraWords = ["restart", "reboot", "terminate", "kill", "stop", "deploy", "upgrade", "downgrade", "wire", "ping", "notify", "whatsapp", "venmo", "zelle", "destroy", "purge",
-                                     "erase", "wipe", "drop", "reset", "rotate", "shut", "quit", "unsub", "nuke", "rollback"]
-    private static let extraChinese = "重启|停止|终止|部署(?!日志|状态|记录|文档|历史)|升级|回滚(?!日志|记录|历史)|订票|买入|卖出|开通|销毁|留言给|搞定"
+                                     "erase", "wipe", "drop", "reset", "rotate", "shut", "quit", "unsub", "nuke", "rollback", "call", "scale"]
+    private static let extraChinese = "重启|停止|终止|部署(?!日志|状态|记录|文档|历史)|升级|回滚(?!日志|记录|历史)|订票|买入|卖出|开通|销毁|留言给|打电话|呼叫|搞定|[把给替向](?!我|你|您)"
+    static let longest = 4_000
 
-    /// The part of a text that goes beyond one plain read, or nil. Unknown wording counts.
+    /// An action in words the write list does not know, or nil.
+    static func extra(_ text: String) -> String? {
+        let search = RuntimeApprovalPolicy.searchable([text])
+        if let match = search.firstMatch(extraChinese) { return String(search[match]) }
+        return matches(words([text]), words: extraWords, stems: [])
+    }
+
+    /// The part of a text that goes beyond one plain read, or nil. Every sentence has to start by
+    /// reading or be a known row of the details, and unknown wording counts as an action.
     private static func moreThanARead(_ text: String) -> String? {
-        if ApprovalRules.equals(text, ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + MuseApprovalPolicy.ordinaryAllow) || MuseApprovalPolicy.requestLabel(text)
-            || text.firstMatch("^\\s*(?i:query|search|搜索词)\\s*[:：]") != nil { return nil }
-        if let match = RuntimeApprovalPolicy.searchable([text]).firstMatch(extraChinese) { return String(RuntimeApprovalPolicy.searchable([text])[match]) }
-        if let word = matches(words([text]), words: extraWords, stems: []) { return word }
-        let cleaned = neutral.reduce(text) { $0.replacingOccurrences(of: $1, with: "\n") }
-        for piece in cleaned.components(separatedBy: .newlines) {
-            var line = plain(piece)
-            // "December 1, 2026", "1,000", "Yo wants to", and commas at the end
-            let asked = line
-            line = line.replacingMatches(subject, with: "")
-            // "Yo wants to frobnicate the list"
-            if asked != line || asked.firstMatch("^允许|想要") != nil, !startsWithRead(asked) { return String(line.prefix(20)) }
-            func found(_ pattern: String) -> String? {
-                line.firstMatch(pattern).map { String(line[$0]).trimmingCharacters(in: .whitespaces) }
-            }
-            if let term = found("(?:" + joins + ")(?:\\s*(?i:and|then|or|also|please)\\b)*(?!\\s*(?i:and|then|or|also|please)\\b)\\s*(?!" + moreToRead + "|\\s)[\\p{Latin}]+") { return term }
-            if let term = found("(?<!\\b" + toLeads + "\\s)(?i:\\bto)\\s+(?!" + toNext + ")\\S+") { return term }
-            if let term = found("(?i:\\bget(?:s|ting)?)\\s+(?!(?!(?i:off|out|rid|away|over|back|into|through)\\b)(?:\\S+\\s+){0,4}" + gettable + ")\\S+") { return term }
-            if let term = found("(?:并且|并|然后|随后|接着|再|[,，;；])(?:且|再|然后|并)*(?!\\s*(?:" + readingChinese + "|并|且|再|然后))\\s*\\p{Han}{1,6}") { return term }
-        }
-        return nil
+        if MuseApprovalPolicy.requestLabel(text) || text.firstMatch("^\\s*(?i:query|search|搜索词)\\s*[:：]") != nil
+            || ApprovalRules.equals(text, ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + MuseApprovalPolicy.ordinaryAllow + ["更多允许选项"]) { return nil }
+        guard text.count <= longest else { return "文字过长" }
+        let sentences = neutral.reduce(text) { $0.replacingOccurrences(of: $1, with: "\n") }.replacingMatches("[.](?=\\s|$)|[!?。！？…]", with: "\n").components(separatedBy: .newlines)
+        return sentences.lazy.map(plain).filter { !$0.isEmpty }.compactMap(beyondReading).first
+    }
+
+    private static func beyondReading(_ sentence: String) -> String? {
+        if sentence.firstMatch(origin) != nil { return nil }
+        if let term = extra(sentence) { return term }
+        if sentence.firstMatch(row) != nil { return nil }
+        guard startsWithRead(sentence) else { return String(sentence.prefix(20)) }
+        // "Anna and Bob", "Drive, Slack": one more name after a name is one more thing to read.
+        let line = sentence.replacingMatches(subject, with: "")
+            .replacingMatches("(?<=[\\p{L}])\\s*(?:,|(?:,\\s*)?\\b(?:and|or)\\b)\\s*" + apps, with: "")
+            .replacingMatches("(\\b(?:from|in|for|with)\\s+\\p{Lu}\\p{Ll}+)\\s+(?:and|or)\\s+\\p{Lu}\\p{Ll}+$", with: "$1")
+        func found(_ pattern: String) -> String? { line.firstMatch(pattern).map { String(line[$0]).trimmingCharacters(in: .whitespaces) } }
+        return found("(?:" + joints + ")\\s*(?!\\s|$|" + joints + "|(?i:" + reading + "\\b(?!\\s+in\\b)|" + which + "|" + things + "|" + dates + ")|(?<=,\\s|,)[0-9]|(?<=before |after )[0-9]|\\p{Han})\\S+")
+            ?? found("(?<!\\b" + toLeads + "\\s)(?i:\\bto)\\s+(?!(?i:" + reading + "\\b|" + dates + "|me\\b|you\\b|us\\b)|[0-9])\\S+")
+            ?? found("(?i:\\b(?:get(?:s|ting)?|list(?=\\s+(?:my|your|a|an|the)\\b))\\s+(?!" + which + "{0,4}" + things + "(?!.*\\b(?:out|down|off|over|away|back)\\b))\\S+)")
+            ?? found("(?i:\\bfetch)\\s+\\p{Lu}\\p{L}+\\s+(?i:an?|the)\\b")
+            ?? found("获取(?!\\s*[A-Za-z ]{0,20}[中里上]?的?" + "(?:后台|最近的?|最新的?)?\\s*" + chineseThings + ")\\S{0,6}")
+            ?? found("(?:" + chineseJoints + ")\\s*(?!\\s|$|" + chineseJoints + "|" + readingChinese + "|" + chineseThings + "|[A-Za-z0-9])\\S{1,6}")
     }
 
     /// The first write or sensitive word, or nil.

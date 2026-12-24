@@ -36,6 +36,8 @@ struct CardRuling {
         func stopped(_ category: StrengthCategory?, _ term: String) -> CardRuling {
             CardRuling(stop: Finding(category: category, strength: .strict, term: term))
         }
+        // Far longer than any card Muse shows, and too long to be sure that every pattern ran to the end.
+        guard texts.reduce(0, { $0 + $1.count }) <= 20_000 else { return stopped(nil, "文字过长") }
         func clearlyReads() -> Bool { ReadingRules.onlyReads(texts, question: question, connector: connector) }
 
         if let red = RuntimeApprovalPolicy.redTerm(texts) {
@@ -159,19 +161,16 @@ enum ReadingRules {
         + "(?:你的|您的|我的|所有|全部)?(?:" + chinesePlace + "[中里上内]?的?)?(?:" + chineseTime + "的?)?▣(?:[和及与](?:金额|余额|日期|时间|明细|详情))?$"
     // Rows of the details: "Query: payment receipt", users.messages.list, /users.messages.list
     private static let row = "^(?i:query|search)\\s*[:：]\\s*▣$|^(?i:GET\\s+)?/?[a-z0-9-]+(?:[./][A-Za-z0-9_{}-]+)*[./](?:list|get|search|com)$"
-    // Such a card is far longer than any Muse shows.
-    private static let longest = 4_000
-
     static func recordTerm(_ texts: [String]) -> String? {
         texts.lazy.map(plain).compactMap { text in text.firstMatch(records, ignoringCase: true).map { text[$0].lowercased() } }.first
     }
 
     static func onlyReads(_ texts: [String], question: String, connector: String?) -> Bool {
-        guard texts.reduce(0, { $0 + $1.count }) <= longest else { return false }
+        guard texts.reduce(0, { $0 + $1.count }) <= MuseAlwaysEligibility.longest else { return false }
         let unnamed = texts.map(withoutRecordsOnly), rest = texts.map(withoutRecords)
         // The names stay on for the recipient: "message Bob" is only seen with the name.
         return RuntimeApprovalPolicy.redTerm(unnamed) == nil && MessageRecipient.uses(unnamed).allSatisfy(\.clearNoun)
-            && RuntimeApprovalPolicy.redTerm(rest) == nil && MuseAlwaysEligibility.writes(rest) == nil && !MuseAlwaysEligibility.isComputerControl(rest)
+            && RuntimeApprovalPolicy.redTerm(rest) == nil && MuseAlwaysEligibility.writes(rest) == nil && rest.allSatisfy { MuseAlwaysEligibility.extra($0) == nil } && !MuseAlwaysEligibility.isComputerControl(rest)
             && !sentences(question).isEmpty
             && texts.allSatisfy { isButtonOrLabel($0) || sentences($0).allSatisfy { isRead($0) || $0 == connector } }
     }
