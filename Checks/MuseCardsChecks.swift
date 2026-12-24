@@ -478,6 +478,12 @@ struct MuseCardsChecks {
             check(named.cards.count == 1 && (named.cards[0].alwaysBlock == nil) == eligible,
                   "A read verb in the connector name does not count: \(question)")
         }
+        for (service, name) in [("\(isolate)Google Search\(pop)", "Google Search"), ("Google Search", "Google\u{A0}Search"),
+                                ("Google  Search", "\(isolate)Google Search\(pop)")] {
+            let (named, _) = gmailCard(question: "允许Yo在\(name)中后台同步？", description: "Yo 想要处理数据。", service: service)
+            check(named.cards.count == 1 && named.cards[0].alwaysBlock != nil,
+                  "The connector name is recognised in another spelling: \(service.debugDescription) \(name.debugDescription)")
+        }
         // Sidebar Computer control card, as captured live at 13:42:31.
         nodes = []
         let liveWindow = add(nil, "AXWindow", "Muse")

@@ -381,6 +381,12 @@ enum MuseAlwaysEligibility {
         }
     }
 
+    /// One spelling for names that differ only in invisible characters, spacing or letter width.
+    private static func plain(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.properties.generalCategory != .format }))
+            .precomposedStringWithCompatibilityMapping.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     /// Returns the reason Always Allow must not be pressed, or nil when it may be.
     /// Forbidden wording counts anywhere in `texts`. The read verb must be in `question`,
     /// which names the permission being granted, and not merely in the name of the connector.
@@ -388,7 +394,7 @@ enum MuseAlwaysEligibility {
                       rules: ApprovalRules = ApprovalRules()) -> String? {
         if let reason = forbidden(texts, rules: rules) { return reason }
         var asked = question.map { [$0] } ?? texts
-        if let connector { asked = asked.map { $0.replacingOccurrences(of: connector, with: " ", options: .caseInsensitive) } }
+        if let connector { asked = asked.map { plain($0).replacingOccurrences(of: plain(connector), with: " ", options: .caseInsensitive) } }
         let text = requestText(asked)
         let readOnly = readTerms.contains { text.contains(ApprovalRules.normalize($0)) }
             || matches(words(asked), words: readWords, stems: readStems) != nil
