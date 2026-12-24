@@ -212,7 +212,12 @@ struct StrengthChecks {
             "View payment records and refund the customer", "查看付款记录并退款", "查看转账记录然后充值", "查看付款记录并完成付款",
             // unsubscribing
             "退订邮件", "取消订阅", "Unsubscribe from the newsletter", "查看付款记录并退订",
+            "Allow Yo to cancel my subscription?", "cancel your Netflix subscription", "Cancel subscription", "Cancel the membership", "End the subscription", "Terminate my free trial",
+            "subscriptions.cancel", "允许Yo取消你的订阅？", "取消Netflix订阅", "取消会员", "退掉会员",
+            "Move $500 to savings", "Give Bob $500", "Create a charge of $20", "创建红包",
+            "Write to Anna", "Create a message to Anna",
             // production
+            "修改生产配置", "Delete the cluster", "Run the migration",
             "部署到生产环境", "修改生产数据库", "重启生产服务器", "清理生产库", "deploy to production", "Delete the production database", "Run the migration on prod",
             "Read production logs and restart the server", "View production metrics and deploy the fix", "查看生产环境日志并重启服务", "查看生产数据库",
             "Rotate the production logs", "Drop production logs", "Query the production database",

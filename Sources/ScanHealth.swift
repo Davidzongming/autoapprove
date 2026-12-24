@@ -620,7 +620,8 @@ enum MessageRecipient {
 enum OtherWording {
     private static let chinese = [
         "(开通|购买|升级)[^,.!?;。]{0,6}(会员|付费|套餐|订阅)|(订|抢)(机|车|火车)?票|买入|卖出|付费(?!计划|方案|邮件|记录|提醒|内容|文章|会员|用户|专栏|墙|版|软件|应用|频道|节目|资源)|付(钱|定金|押金|房租|尾款|全款|清|现金|首付|账|[0-9])|交(房租|租金|学费|电费|水费|话费|物业费|押金|定金|钱)"
-            + "|充值|续费|买单|刷卡|结清|打赏|捐款|打钱|扣款|还(信用卡|贷款|钱|清)|(发|包|送)(个|一个)?红包|(汇|转)[0-9]+(元|块|万|千|美元|人民币|刀)",
+            + "|充值|续费|买单|刷卡|结清|打赏|捐款|打钱|扣款|还(信用卡|贷款|钱|清)|(发|包|送|创建|派)(个|一个)?红包|(汇|转)[0-9]+(元|块|万|千|美元|人民币|刀)",
+        "(取消|退掉|关闭|停掉|终止|结束)(?!的)[^,.!?;。]{0,12}(订阅|会员)|(修改|更新|更改|删除|调整|变更|切换|覆盖|重启)[^,.!?;。]{0,6}生产(配置|参数|代码|流量|服务|实例|机器|节点)",
         "不再接收|停止(接收|订阅)|退出(邮件列表|订阅)",
         "线上(环境|服务|系统|数据库|库|集群|版本)|正式环境|发版|线上[^,.!?;。]{0,8}(重启|回滚|停止|修改|删除|更新)",
         "(?<!查看|搜索|读取|查找|获取|列出|浏览|的)(部署(?!日志|状态|记录|文档|历史|到?(测试|预发|本地|开发))|上线(?!进度|时间|日期|记录|状态|计划|的))",
@@ -636,7 +637,9 @@ enum OtherWording {
     // Words that make "refund" or "tip" a noun.
     private static let paying = ["(renew|renews|renewing|settle|settles|settling|top up|tops up|topping up)( (the|my|your|our|this|a|an))? "
         + "(\\w+ )?(subscription|membership|plan|bill|bills|balance|invoice|invoices|account|card|debt|wallet)",
-        "(opt|opts|opting) out", "unsub", "(subscribe|upgrade) to (the )?(pro|premium|plus|paid|business|team|max|ultra)", "get (the |a )?(premium|paid|pro|plus) (plan|version|subscription)",
+        "(opt|opts|opting) out", "unsub",
+        "(cancel|cancels|cancelling|canceling|end|ends|ending|stop|stops|stopping|terminate|terminates|terminating) ((the|my|your|our|this|a|an|all|its) )?(\\w+ ){0,2}(subscription|subscriptions|membership|memberships|trial|(?<=(my|your|our) )plan)",
+        "(delete|deletes|deleting|remove|destroy|drop|resize|restart|scale) (the |this |our |my )?(\\w+ )?(cluster|clusters|server|servers)", "(run|runs|running|apply) (the |this |our |a |all )?(\\w+ )?migrations?", "(subscribe|upgrade) to (the )?(pro|premium|plus|paid|business|team|max|ultra)", "get (the |a )?(premium|paid|pro|plus) (plan|version|subscription)",
         "live [^.]*\\b(restart|reboot|update|delete|change|stop)", "(leave|leaves|leaving|exit|quit)( (the|this|that|your|my|all))? (\\w+ )?(mailing list|newsletter)",
         "(roll|rolls|rolling) back|rollback(?! (history|log|logs|status|record|records))|(deploy|deploys|deploying|push|pushes|release|releases|ship|ships) (\\w+ ){0,4}(to )?live",
         "(deploy|deploys|deploying|redeploy|redeploys|redeploying) (the|my|our|your|it|this|a|an|to)\\b(?!.* (staging|preview|test|testing|dev|development|local)\\b).*"]
@@ -662,9 +665,13 @@ enum OtherWording {
     /// "write Anna an email", "get this message to Anna"
     private static func handsOver(_ text: String) -> String? {
         let someone = "(?:\\p{Lu}\\p{Ll}+|(?i:him|her|them|everyone|(?:all|the) (?:users|team|customers|clients|sender|group|members)))\\b"
+        // A method such as subscriptions.cancel
+        if text.firstMatch("(?i)\\b(?:subscriptions?|memberships?)[./_ ](?:cancel|delete|end|terminate)") != nil { return "cancel subscription" }
         for pattern in ["\\b(?i:write)\\s+" + someone + "\\s+(?i:an?|the)\\s+(?i:e-?mail|message|letter|note|text)\\b",
+                        "\\b(?i:writ(?:e|es|ing)|create\\s+an?\\s+(?:e-?mail|message|text))\\s+(?i:to)\\s+(?!(?:Notion|Google|Drive|Sheets|Docs|Slack|Gmail|Dropbox|GitHub|Airtable|Obsidian|Excel|Word|Calendar|Linear|Jira|Trello|Todoist|Evernote|OneNote|OneDrive|iCloud)\\b)" + someone,
+                        "\\b(?i:mov(?:e|es|ing)|giv(?:e|es|ing)|lend|spend(?:s|ing)?|create\\s+an?\\s+(?:charge|payout|transfer|refund)\\s+(?:of|for))\\s+(?:[\\w'’-]+\\s+){0,2}(?:[$€£¥]\\s?[0-9]|[0-9][0-9.,]*\\s?(?i:dollars|usd|euros?|eur|pounds|rmb)\\b)",
                         "\\b(?i:get|pass|relay|hand|deliver|bring)\\s+(?!(?i:access)\\b)(?:[\\w'’-]+\\s+){1,4}(?i:over\\s+)?(?i:to)\\s+" + someone] {
-            if text.firstMatch(pattern) != nil { return "write/get … to 收件人" }
+            if text.firstMatch(pattern) != nil { return "write/get/move … to" }
         }
         return nil
     }
