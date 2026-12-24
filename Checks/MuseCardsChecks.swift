@@ -557,6 +557,18 @@ struct MuseCardsChecks {
                 check(card.cards.allSatisfy { $0.alwaysBlock != nil }, "Every sentence must be a plain read: \(text.prefix(80))")
             }
         }
+        // Trigger: no joining word at all. After a known object only words that continue it may follow.
+        for text in ["允许Yo查看列表发货？", "允许Yo查看文件打印？", "允许Yo查看日程直播？", "允许Yo查看邮件举报王芳？", "允许Yo查看数据冻结账户？", "Allow Yo to read the page execute it?", "Allow Yo to view the file fax it to Bob?",
+                     "Allow Yo to list the events rent a car?", "Allow Yo to read emails ban Anna?"] {
+            for card in [gmailCard(question: text, description: nil).0, gmailCard(question: readQuestion, description: text).0] {
+                check(card.cards.allSatisfy { $0.alwaysBlock != nil }, "Something stands behind the object: \(text)")
+            }
+        }
+        for text in ["允许Yo查看邮件列表？", "允许Yo查看日程安排？", "允许Yo读取文件内容？", "允许Yo查看文件夹里的文件？", "允许Yo查看日历中的会议？", "允许Yo查看邮件是否已读？", "允许Yo查看联系人信息？", "允许Yo查看页面标题？",
+                     "Allow Yo to read emails from Anna?", "Allow Yo to view the page titles?", "Allow Yo to find messages containing invoices?", "Allow Yo to view the report for Q3?",
+                     "Allow Yo to read emails sent last week?", "Allow Yo to list events happening today?", "Yo wants to find emails that mention Paris", "Allow Yo to view files named plan?"] {
+            check(!RuntimeApprovalPolicy.permits([text]) || gmailCard(question: text, description: nil).0.cards.first.map { $0.alwaysBlock == nil } != false, "The object goes on: \(text) \(gmailCard(question: text, description: nil).0.cards.first?.alwaysBlock ?? "")")
+        }
         for text in ["Allow Yo to read Gmail and Google Calendar?", "Allow Yo to read your calendar, email and files?", "Allow Yo to search Gmail for messages from Anna and Bob?",
                      "Allow Yo to list files in Drive and Dropbox?", "Allow Yo to get your repositories?", "Allow Yo to get the latest news?", "允许Yo在Gmail中获取邮件列表？", "允许Yo获取后台数据？",
                      "Yo 想要查看来自 Anna 的邮件", "Yo 想要在 Gmail 中搜索去年的邮件和附件。"] {

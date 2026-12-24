@@ -224,11 +224,11 @@ struct FuzzChecks {
         let texts: [String]
         if r.chance(60) {
             let verb = r.one(Words.verbs), action = verb + " " + r.one(["it", "Anna", "the account", "the order", "them now"])
-            let joint = r.one([" and ", ", ", "; ", " then ", ", then ", " & ", " or ", " (", " - ", " so ", " while "])
+            let joint = r.one([" and ", ", ", "; ", " then ", ", then ", " & ", " or ", " (", " - ", " so ", " while ", " "])
             texts = r.one([["Allow Yo to \(action)?"], ["Allow Yo to search Gmail?", action.prefix(1).uppercased() + action.dropFirst()], ["Allow Yo to read the page\(joint)\(action)?"],
                            ["Allow Yo to find the page.\n\(action)"], [action, "Allow Yo to search Gmail?"]])
         } else {
-            let verb = r.one(Words.chineseVerbs), joint = r.one(["并", "，", "然后", "并且", "再", "、", "和", "；", "后", "之后", "，再"])
+            let verb = r.one(Words.chineseVerbs), joint = r.one(["并", "，", "然后", "并且", "再", "、", "和", "；", "后", "之后", "，再", ""])
             texts = r.one([["允许Yo\(verb)？"], ["允许Yo在Gmail中搜索邮件？", verb], ["允许Yo查看列表\(joint)\(verb)？"], ["允许Yo\(verb)并查看结果？"], [verb, "允许Yo在Gmail中搜索邮件？"]])
         }
         for bits in [0, 15, 1 + r.upTo(13)] {

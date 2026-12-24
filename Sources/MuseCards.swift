@@ -583,6 +583,14 @@ enum MuseAlwaysEligibility {
     private static let things = "(?:emails?|mail|messages|files?|documents?|docs?|events?|threads?|notes?|pages?|calendars?|contacts?|attachments?|labels?|dates?|times?|subjects?|senders?|amounts?|totals?"
         + "|folders?|spreadsheets?|sheets|slides|comments?|remarks|issues?|pull requests|reviews|reminders?|tasks?|meetings?|channels?|conversations?|contents?|details|metadata|info|information|data"
         + "|availability|schedules?|bookings|reservations|news|prices|weather|locations?|repositories|repos|branches|commits|lists?|results?|history|profiles?|users|links?|summary|summaries|reports?|items|photos|status)\\b"
+    // What may follow the object: "emails from Anna", "files shared with you", "page titles".
+    private static let goesOnWith = "(?:in|on|at|of|for|from|to|with|without|about|by|via|and|or|then|that|which|who|whose|where|when|while|if|as|is|are|was|were|has|have|had|not|i|you|we|they|it|he|she|after|before|between|during"
+        + "|within|since|until|over|under|near|per|containing|matching|mentioning|related|regarding|concerning|sent|received|shared|named|called|titled|tagged|labell?ed|marked|created|modified|updated|assigned|attached|written|left"
+        + "|due|starting|ending|happening|scheduled|planned|older|newer|larger|smaller|only|again|online|there|here|so|available|now|titles?|names?|addresses|address|ids?|counts?|numbers?|sizes?|types?|bodies|body|text|headers?"
+        + "|settings|options|feeds?|views?|threads?|attachments?|properties|entries|rows?|columns?|cells?|tabs?|versions?|owners?|members|participants|attendees|invites?|requests?|updates?|changes|diffs?|alerts?|notifications?|wrote|got)\\b"
+    private static let chineseObjects = "邮件|附件|文件夹|文件|文档|日历|日程|会议|消息|联系人|页面|频道|数据|笔记|表格|照片|列表|新闻|报告|网页|订单"
+    private static let chineseJoints = "并|然后|随后|接着|之后|以后|后|再|同时|顺便|以便|来|去|[，,；;：:）)—]"
+
     // After "and", singulars such as contact, file and comment may be verbs: "find and contact Anna".
     private static let moreThings = "(?:emails|messages|files|documents|docs|events|threads|notes|pages|calendars?|contacts|attachments|labels|dates|times|subjects|senders|amounts|totals"
         + "|folders|spreadsheets|sheets|slides|comments|remarks|issues|pull requests|reviews|reminders|tasks|meetings|channels|conversations|contents|details|metadata|info|information|data"
@@ -692,9 +700,11 @@ enum MuseAlwaysEligibility {
             ?? found("(?:" + joints + ")\\s*(?!\\s|$|" + joints + "|(?i:" + reading + "\\b(?!\\s+in\\b)|" + which + "|" + moreThings + "|" + dates + ")|(?<=,\\s|,)[0-9]|(?<=before |after )[0-9]|\\p{Han})\\S+")
             ?? found("(?<!\\b" + toLeads + "\\s)(?i:\\bto)\\s+(?!(?i:" + reading + "\\b|" + dates + "|me\\b|you\\b|us\\b)|[0-9])\\S+")
             ?? found("(?i:\\b(?:get(?:s|ting)?|list(?=\\s+(?:my|your|a|an|the)\\b))\\s+(?!" + which + "{0,4}" + things + "(?!.*\\b(?:out|down|off|over|away|back)\\b))\\S+)")
+            ?? found("(?i:\\b" + things + ")\\s+(?!(?i:" + goesOnWith + "|" + things + "|" + dates + "))[a-z][\\p{L}'’-]*")
             ?? found("(?i:\\bfetch)\\s+\\p{Lu}\\p{L}+\\s+(?i:an?|the)\\b")
         guard english == nil, line.firstMatch("\\p{Han}") != nil else { return english }
         return found("获取(?!\\s*[A-Za-z ]{0,20}[中里上]?的?(?:后台|最近的?|最新的?)?\\s*" + chineseThings + ")\\S{0,6}")
+            ?? found("(?:" + chineseObjects + ")(?!" + chineseObjects + "|[夹的里中内上下和与及、“（(]|是否|有没有|标题|名称|标签|大小|数量|正文|列表|内容|详情|安排|记录|更新|情况|信息|提醒|通知|设置|地址|编号|类型|" + chineseJoints + ")\\p{Han}{1,6}")
             ?? found("(?:" + chineseVerbJoints + ")\\s*(?!\\s|$|" + chineseVerbJoints + "|" + readingChinese + "|来自|关于|包括)\\S{1,6}")
             ?? found("(?:" + chineseNounJoints + ")\\s*(?!\\s|$|" + chineseNounJoints + "|" + readingChinese + "|" + chineseThings + "|[A-Za-z0-9])\\S{1,6}")
     }
