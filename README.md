@@ -45,6 +45,17 @@ Use the same local signing identity and application path across builds to retain
 2. Leave Muse on its main chat and turn on its Approvals panel if needed. Use dry run to verify what AutoApprove sees.
 3. To arm automatic handling, turn off dry run and start. The menu bar item and pause shortcut stop sending actions.
 
+## Unreleased changes after build 22
+
+These changes are in the source but not in any build that has run. The version and build number are unchanged. They are covered by offline checks only; [REVIEW.md](REVIEW.md) lists each one with its commit, and what could not be tested.
+
+- **Red line.** It also recognises ordinary wording for sending (发一封邮件, "email the landlord"), paying (下单, 转账, "buy", "place an order"), unsubscribing and production, and send verbs hidden behind an acronym, invisible characters or full-width letters. Words that only look like red-line terms ("reproduction", 开发给) no longer block a card.
+- **Always allow.** The question on the card must itself contain a read verb; a verb in the task description or the connector name is not enough. More write verbs and more Computer control wordings rule it out, and a reason found on one copy of a request applies to every copy.
+- **Holds and budget.** The 25-second hold, the 600-second quarantine and the click budget belong to the request (its label and question) instead of its exact text, so opening the card's details no longer resets them. A card that is gone is released even while other cards are waiting.
+- **Pausing.** Muse quitting while a scan starts no longer pauses the app, a pause in the middle of a re-check no longer counts as a failed press, and the menu bar warning about a pause the app decided on itself stays until scanning starts again.
+- **Saved data.** An unreadable `state.json` is kept as `state.json.bad`. Launch at Login defaults to on only at the first launch. A failed copy of the old Muse Clicker data is retried at the next launch. The chosen target is kept when Muse is missing at launch.
+- **Logs.** Always allow audit lines reach the main log even when the run ends during the press, card summaries include the task description, and dry run logs each waiting card once.
+
 ## 0.7.2 (build 22)
 
 Version 0.7.2 lets AutoApprove press a direct **Always allow** button on read-only requests. This replaces the earlier rule that AutoApprove never presses Always Allow. Build 19 went into service on December 13, 2026 at 14:58 New York time. The latest GitHub release is still 0.7.1; 0.7.2 is available as source only.

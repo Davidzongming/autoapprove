@@ -1,6 +1,6 @@
 # AutoApprove: overview
 
-Written from the source of 0.7.2 (build 22). The README has the release history, live results and disclaimers. This file explains how the code works and how to run it.
+Written from the source of 0.7.2 (build 22) plus the unreleased fixes listed in `REVIEW.md`. The README has the release history, live results and disclaimers. This file explains how the code works and how to run it.
 
 ## What the app does
 
@@ -12,9 +12,9 @@ For each card it decides one of four things:
 
 | Decision | When |
 | --- | --- |
-| Leave it alone (red line) | The card text mentions payment, sending or replying, unsubscribing, or production |
+| Leave it alone (red line) | The card text mentions payment, sending or replying, unsubscribing, or production. A red line on one copy of a request covers its other copies |
 | Leave it alone (incomplete) | Buttons are missing, duplicated or unreadable |
-| Press **Always allow** | The card has that button, the text is positively recognised as read-only, and it is not a Computer control card |
+| Press **Always allow** | The card has that button, the question itself asks for something read-only, no copy of the request mentions writing, and it is not a Computer control card |
 | Press the ordinary **Allow** | Everything else |
 
 It makes no network calls. The interface and logs are in Chinese; it recognises cards in Chinese and English.
@@ -30,7 +30,7 @@ It makes no network calls. The interface and logs are in Chinese; it recognises 
 3. **Read the tree.** `walk` copies the AX tree into plain `MuseCardNode` values. Any unreadable node fails the whole read rather than producing a partial one.
 4. **Find cards.** `MuseApprovalPolicy.inspect` finds request groups by label, skips the approvals history, applies the red line, then requires one Deny button and at most one of each Allow type. Each card gets a SHA-256 fingerprint of its text.
 5. **Plan.** `MuseAlwaysEligibility` and `MuseAlwaysPlanner` choose Always allow, Allow or nothing. `MuseRequestDedup` keeps one copy when Muse shows a request both in the chat and in the sidebar.
-6. **Gate.** `DetectionGate` needs two identical observations in a row, then allows one press plus at most five re-presses per card.
+6. **Gate.** `DetectionGate` needs two identical observations in a row, then allows one press plus at most five re-presses per request. A request is identified by its label and question (`requestKey`), not by its full text, so opening its details does not start a new budget.
 7. **Press.** `MuseMainAX.perform` reads everything again, checks the same card, position, owner process and red line, then calls `AXPress`. An Always press must first write an audit line; if that fails, it does not press.
 8. **Follow up.** The result is logged, and later rounds check that the card is gone.
 
@@ -41,7 +41,8 @@ What the gate does after an attempt:
 | Press succeeded | Hold for 25 seconds, then allow a re-press if the card is still there |
 | Known not sent | Refund the attempt, retry after 2, 5 and 15 seconds, then wait 600 seconds |
 | Sent, result unknown | Quarantine the card for 600 seconds |
-| Six presses used | No more presses until two complete reads show the card gone |
+| Cancelled before sending (pause, sleep, settings change) | Refund the attempt, no waiting time |
+| Six presses used | No more presses until two complete reads show the request gone |
 
 Sleep and fast user switching suspend scanning and resume it afterwards (`RunLifecycle`).
 
@@ -67,7 +68,7 @@ Sleep and fast user switching suspend scanning and resume it afterwards (`RunLif
 
 | Path | Content |
 | --- | --- |
-| `~/Library/Application Support/AutoApprove/state.json` | Settings, arming mode and login preference |
+| `~/Library/Application Support/AutoApprove/state.json` | Settings, arming mode and login preference. An unreadable file is kept as `state.json.bad` |
 | `~/Library/Application Support/AutoApprove/captures/` | Up to 200 read-only samples of cards with a dropdown |
 | `~/Library/Logs/AutoApprove.log` | Main log |
 | `~/Library/Logs/AutoApprove-always-allow.log` | Audit log for Always allow presses |
@@ -90,7 +91,7 @@ Then grant Accessibility, choose Muse as the target, and leave dry run on until 
 bash check.sh
 ```
 
-This compiles and runs eight check programs, confirms that the sample-capture code contains no AX action, lints `Info.plist`, and verifies the signature of `dist/AutoApprove.app` if one exists. A failed check stops with a `precondition` message. `bash check.sh /path/to/image.png` also runs the OCR matcher on an image.
+This compiles and runs eight check programs, type-checks the app in its release configuration, confirms that the sample-capture code contains no AX action or attribute write, lints `Info.plist`, and verifies the signature of `dist/AutoApprove.app` (it prints `SKIP` if there is none). A failed check stops with a `precondition` message. `bash check.sh /path/to/image.png` also runs the OCR matcher on an image.
 
 | Program | Covers |
 | --- | --- |
@@ -102,6 +103,7 @@ This compiles and runs eight check programs, confirms that the sample-capture co
 | `RunStateChecks` | Saved state, sleep/wake, migration, pause notice |
 | `RecoveryChecks` | Backoff, deadlines, permits, red-line words |
 | `MuseCardsChecks` | Cards, red line, Always eligibility, dedup, audit, dropdown |
+| `BuildScriptCheck.sh` | A failed or interrupted `build.sh` keeps the published app (stand-in tools, runs on any system) |
 
 There is no CI and no Swift package. All programs except `CaptureChecks` use only Foundation-level code. They also run on Linux with Swift 6 if you supply small stand-in modules for `CoreGraphics`, `CryptoKit` and `Darwin`.
 
