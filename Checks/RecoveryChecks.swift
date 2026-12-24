@@ -48,6 +48,18 @@ struct RecoveryChecks {
         failed.clicked(window, method: method, now: now)
         check(failed.preflightFailed(window, method: method, now: now).contains("2 秒"), "Cooldown starts a bounded preflight series without spending credits")
 
+        // Trigger: pausing and starting again four times while the card is being re-read before a press.
+        var paused = DetectionGate()
+        for round in 0..<4 {
+            let start = 100 + Double(round)
+            check(!paused.observe("card", promptID: window, now: start)
+                && paused.observe("card", promptID: window, now: start + 0.1), "A cancelled press starts no backoff \(round)")
+            paused.clicked(window, method: method, now: start + 0.1)
+            paused.cancelled(window)
+        }
+        check(paused.preflightFailed(window, method: method, now: 105).contains("1/3"),
+              "A real failure afterwards is the first retry")
+
         var capped = DetectionGate()
         var limits = 0
         now = 0

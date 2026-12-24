@@ -505,7 +505,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private func cancelRound(reason: String) {
         if let attempt = activeAttempt {
             attempt.permit.cancel()
-            recoverAttempt(attempt, reason: reason)
+            recoverAttempt(attempt, reason: reason, cancelled: true)
             activeAttempt = nil
         }
         if let round = scanHealth.active {
@@ -514,12 +514,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         scanHealth.invalidate()
     }
 
-    private func recoverAttempt(_ attempt: (ticket: ScanHealth.Ticket, candidate: Candidate, permit: RunPermit), reason: String) {
+    private func recoverAttempt(_ attempt: (ticket: ScanHealth.Ticket, candidate: Candidate, permit: RunPermit), reason: String,
+                                cancelled: Bool = false) {
         let candidate = attempt.candidate
         if attempt.permit.inputMayHaveBeenSent {
             gate.skipCard(candidate.promptID, method: candidate.method)
             auditMuseDispatch(candidate, ticket: attempt.ticket, permit: attempt.permit, acknowledged: false)
             appendLog("动作已发送或结果不确定，冷却 600 秒后核验：\(reason)")
+        } else if cancelled {
+            gate.cancelled(candidate.promptID)
+            appendLog("\(reason)；点前动作未发送，不计入重验次数")
         } else {
             let recovery = gate.preflightFailed(candidate.promptID, method: candidate.method)
             appendLog("\(reason)；\(recovery)")

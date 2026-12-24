@@ -578,6 +578,12 @@ struct DetectionGate {
         return candidate
     }
 
+    /// The user, sleep or a settings change ended the round before anything was sent. That says
+    /// nothing about the card, so it costs no retry and starts no backoff.
+    mutating func cancelled(_ prompt: PromptWindowIdentity) {
+        skipFrame(prompt, primaryWasSent: false)
+    }
+
     mutating func preflightFailed(_ prompt: PromptWindowIdentity, method: DetectionMethod,
                                  now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> String {
         skipFrame(prompt, primaryWasSent: false)
