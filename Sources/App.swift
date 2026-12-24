@@ -458,6 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         lifecycle.requestedMode = .paused
         pauseNotice.stopped(reason: reason, wasArmed: wasArmed)
         endScanning(reason: reason)
+        updatePermissions()
         if logReason && (wasArmed || logWhenPaused) { appendLog(reason) }
         persistState()
     }
@@ -932,7 +933,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        if window != nil { refreshLoginStatus() }
+        if window != nil { refreshLoginStatus(); updatePermissions() }
     }
 
     private func registerPauseHotKey() {
