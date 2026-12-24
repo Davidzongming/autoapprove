@@ -113,6 +113,18 @@ struct ScanStatusLog {
     mutating func reset() { key = nil }
 }
 
+/// What a scan round does before it reads anything.
+enum ScanPrecheck: Equatable {
+    case proceed, wait, pause
+
+    /// Only a lost Accessibility grant needs the user. A process that no longer matches has
+    /// usually just quit; the next tick waits for it and pauses if its path or ID changed.
+    static func decide(active: Bool, trusted: Bool, targetMatches: Bool) -> ScanPrecheck {
+        guard trusted else { return .pause }
+        return active && targetMatches ? .proceed : .wait
+    }
+}
+
 /// Which pending cards already have a line in the log. With several cards on screen the scan
 /// rotates between them, so remembering only the last one would log every turn.
 struct CandidateLog {
