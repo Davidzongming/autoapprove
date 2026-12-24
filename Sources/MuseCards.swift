@@ -59,6 +59,13 @@ enum MuseApprovalPolicy {
     }
     private static let disclosure = ["See details", "Hide details", "查看详情", "显示详情", "隐藏详情"]
 
+    private static func withoutDisclosure(_ label: String) -> String {
+        for suffix in disclosure where label.lowercased().hasSuffix(suffix.lowercased()) {
+            return String(label.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return label
+    }
+
     struct Result {
         var cards: [MuseCard] = []
         var redline = 0
@@ -172,7 +179,13 @@ enum MuseApprovalPolicy {
             let canonical = Array(Set(semantic.map(ApprovalRules.normalize))).sorted()
             guard let data = try? JSONEncoder().encode(canonical) else { continue }
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            let summary = ([nodes[request].labels.first(where: requestLabel)].compactMap { $0 } + body)
+            // Muse puts the task description into the label of the details button. It is what tells
+            // two requests with the same question apart, so it goes before the 240-character cut.
+            let choices = Set(actions + deny)
+            let descriptions = buttons.filter { !choices.contains($0) && !transient.contains($0) }
+                .flatMap { nodes[$0].labels }.map(withoutDisclosure).filter { !$0.isEmpty }
+            let summary = ([nodes[request].labels.first(where: requestLabel)].compactMap { $0 }
+                + Array(body.prefix(1)) + descriptions + Array(body.dropFirst()))
                 .map { $0.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : String($0) }.joined() }
                 .joined(separator: " ")
             result.cards.append(MuseCard(container: request, allow: allow.first, always: always.first,

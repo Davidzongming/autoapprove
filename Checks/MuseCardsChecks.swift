@@ -270,6 +270,13 @@ struct MuseCardsChecks {
         check(gmailExpanded.cards.count == 1 && gmailExpanded.redline == 0 && planned(gmailExpanded.cards[0]) == .always
             && gmailExpanded.cards[0].fingerprint != gmailCollapsed.cards[0].fingerprint,
               "Live Gmail search card with details expanded still plans Always Allow, as new content")
+        for expandedDetails in [false, true] {
+            let (logged, _) = gmailCard(question: readQuestion, description: readDescription, expandedDetails: expandedDetails)
+            let summary = logged.cards[0].summary
+            check(summary.contains("收件箱中最新一封邮件的标题") && summary.contains("搜索邮件") && !summary.contains("详情")
+                && !summary.contains("始终允许") && summary.count <= 240,
+                  "The logged summary carries the task description, without button wording")
+        }
         // Write-type variants: red-lined or ordinary Allow, never Always.
         for (question, redlined) in [("允许Yo在Gmail中发邮件？", true), ("允许Yo在Gmail中退订邮件？", true),
                                      ("允许Yo在\(isolate)Gmail\(pop)中\(isolate)发邮件\(pop)？", true),
