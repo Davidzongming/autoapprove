@@ -11,6 +11,20 @@ struct SettingsSnapshot: Codable, Equatable {
     var detectOnly: Bool
     var buttonText: String
     var contextText: String
+    var strengths = StrengthSettings()
+}
+
+extension SettingsSnapshot {
+    /// Files written before the strengths existed, or with a damaged value, still load: strict.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        target = try values.decodeIfPresent(Target.self, forKey: .target)
+        recognitionMode = try values.decode(Int.self, forKey: .recognitionMode)
+        detectOnly = try values.decode(Bool.self, forKey: .detectOnly)
+        buttonText = try values.decode(String.self, forKey: .buttonText)
+        contextText = try values.decode(String.self, forKey: .contextText)
+        strengths = (try? values.decode(StrengthSettings.self, forKey: .strengths)) ?? StrengthSettings()
+    }
 }
 
 struct SettingsChangeMonitor {
@@ -43,6 +57,9 @@ struct SettingsChangeMonitor {
         }
         if old.contextText != current.contextText {
             changes.append(("电脑控制说明", Self.logText(current.contextText)))
+        }
+        for category in StrengthCategory.allCases where old.strengths[category] != current.strengths[category] {
+            changes.append(("类别强度 · \(category.title)", current.strengths[category].title))
         }
         for change in changes {
             if let index = pendingChanges.firstIndex(where: { $0.control == change.control }) {

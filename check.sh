@@ -17,13 +17,13 @@ xcrun swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos
     -o .build/capture-check
 .build/capture-check
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
-    Sources/SettingsChange.swift Checks/SettingsChangeChecks.swift -o .build/settings-change-check
+    Sources/Strength.swift Sources/SettingsChange.swift Checks/SettingsChangeChecks.swift -o .build/settings-change-check
 .build/settings-change-check
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
     Sources/Rules.swift Sources/ScanHealth.swift Sources/RuntimeLog.swift Checks/CrossSpaceChecks.swift -o .build/cross-space-check
 .build/cross-space-check
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
-    Sources/Rules.swift Sources/ScanHealth.swift Sources/SettingsChange.swift Sources/RunState.swift Checks/RunStateChecks.swift -o .build/run-state-check
+    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/SettingsChange.swift Sources/RunState.swift Checks/RunStateChecks.swift -o .build/run-state-check
 .build/run-state-check
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
     Sources/Rules.swift Sources/ScanHealth.swift Checks/RecoveryChecks.swift -o .build/recovery-check

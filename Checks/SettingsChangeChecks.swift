@@ -75,6 +75,43 @@ struct SettingsChangeChecks {
         edit({ $0.contextText = "Final" }, at: 400)
         precondition(debounced.takeLog(now: 400, force: true)?.contains("Final") == true &&
                      debounced.takeLog(now: 402) == nil, "Starting or quitting flushes a pending log exactly once")
-        print("PASS: 17 settings change, immediate pause, debounced logging, and target identity checks")
+        // Strengths: a change stops the run like any other setting and is named in the log.
+        precondition(original.strengths == StrengthSettings() && original.strengths.relaxedCategories.isEmpty, "Every category starts strict")
+        for category in StrengthCategory.allCases {
+            precondition(original.strengths[category] == .strict, "\(category) starts strict")
+            let message = reason { $0.strengths[category] = .relaxed }
+            precondition(message.contains("当前暂停") && message.contains("类别强度 · \(category.title) → 宽松"), "Relaxing \(category) pauses and is named: \(message)")
+            precondition(!message.contains("严格"), "Only the changed category is listed: \(message)")
+        }
+        var relaxed = original
+        relaxed.strengths[.publishing] = .relaxed
+        var back = SettingsChangeMonitor(relaxed)
+        precondition(back.record(original, recognitionTitle: modeTitle)?.contains("类别强度 · 发布与张贴 → 严格") == true, "Going back to strict is named too")
+        // What cannot be read, or is not known, is strict. It never costs the other settings.
+        func decoded(_ strengths: String?) -> SettingsSnapshot? {
+            let field = strengths.map { ",\"strengths\":\($0)" } ?? ""
+            let json = "{\"recognitionMode\":1,\"detectOnly\":false,\"buttonText\":\"A\",\"contextText\":\"B\"\(field)}"
+            return try? JSONDecoder().decode(SettingsSnapshot.self, from: Data(json.utf8))
+        }
+        for damaged in [nil, "null", "{}", "[]", "\"relaxed\"", "true", "7", "[\"publishing\"]", "{\"publishing\":true}", "{\"publishing\":1}",
+                        "{\"publishing\":null}", "{\"publishing\":\"Relaxed\"}", "{\"publishing\":\"loose\"}", "{\"publishing\":[\"relaxed\"]}",
+                        "{\"payments\":\"relaxed\",\"sending\":\"relaxed\",\"all\":\"relaxed\"}", "{\"publishing\":\"\"}"] {
+            let snapshot = decoded(damaged)
+            precondition(snapshot?.strengths == StrengthSettings() && snapshot?.recognitionMode == 1 && snapshot?.buttonText == "A",
+                         "Missing, damaged or unknown strengths are strict and the rest still loads: \(damaged ?? "missing")")
+        }
+        let partly = decoded("{\"publishing\":3,\"access\":\"relaxed\"}")
+        precondition(partly?.strengths.relaxedCategories == [.access], "One damaged value does not change the others")
+        for chosen in [[], [StrengthCategory.access], [.publishing, .reading], StrengthCategory.allCases] {
+            var snapshot = original
+            for category in chosen { snapshot.strengths[category] = .relaxed }
+            let copy = try? JSONDecoder().decode(SettingsSnapshot.self, from: JSONEncoder().encode(snapshot))
+            precondition(copy == snapshot && copy?.strengths.relaxedCategories == chosen, "Strengths survive saving and loading: \(chosen)")
+        }
+        // The settings offer nothing that could stand for a real action.
+        precondition(StrengthCategory.allCases.map(\.rawValue) == ["publishing", "namedPerson", "reading", "access"] && Strength.allCases.count == 2,
+                     "A new category or strength needs a new ruling by the owner")
+        precondition(StrengthSettings().summary == "全部严格" && relaxed.strengths.summary == "宽松：发布", "The window says which categories are relaxed")
+        print("PASS: 28 settings change, immediate pause, debounced logging, target identity, and strength checks")
     }
 }

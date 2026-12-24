@@ -1,0 +1,74 @@
+import Foundation
+
+/// How much the app may press on a card of one category. There is deliberately no setting for
+/// real sends, payments, unsubscribes or production changes: those are never pressed.
+enum Strength: String, CaseIterable, Sendable {
+    case strict, relaxed
+
+    var title: String { self == .strict ? "严格" : "宽松" }
+}
+
+enum StrengthCategory: String, CaseIterable, CodingKey, Sendable {
+    case publishing, namedPerson, reading, access
+
+    var title: String {
+        switch self {
+        case .publishing: "发布与张贴"
+        case .namedPerson: "提到某人的消息"
+        case .reading: "只查看付款或生产信息"
+        case .access: "访问请求"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .publishing: "发布"
+        case .namedPerson: "提到某人"
+        case .reading: "付款/生产查询"
+        case .access: "访问"
+        }
+    }
+
+    /// What ticking the category changes, for the menu.
+    var relaxedMeaning: String {
+        switch self {
+        case .publishing: "点普通允许（严格：不点）"
+        case .namedPerson: "只是查看时点普通允许（严格：不点）"
+        case .reading: "只是查看时点普通允许（严格：不点）"
+        case .access: "只读时可点始终允许（严格：只点普通允许）"
+        }
+    }
+}
+
+/// One strength per category. Whatever is missing, unknown or unreadable is strict.
+struct StrengthSettings: Equatable, Sendable {
+    private var relaxed: Set<StrengthCategory> = []
+
+    subscript(_ category: StrengthCategory) -> Strength {
+        get { relaxed.contains(category) ? .relaxed : .strict }
+        set { if newValue == .relaxed { relaxed.insert(category) } else { relaxed.remove(category) } }
+    }
+
+    var relaxedCategories: [StrengthCategory] { StrengthCategory.allCases.filter(relaxed.contains) }
+
+    var summary: String {
+        relaxed.isEmpty ? "全部严格" : "宽松：" + relaxedCategories.map(\.shortTitle).joined(separator: "、")
+    }
+}
+
+extension StrengthSettings: Codable {
+    init(from decoder: Decoder) throws {
+        guard let values = try? decoder.container(keyedBy: StrengthCategory.self) else { return }
+        for category in StrengthCategory.allCases {
+            // Read as text first: a value of another type must not cost the other categories.
+            if let text = try? values.decode(String.self, forKey: category), let strength = Strength(rawValue: text) {
+                self[category] = strength
+            }
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: StrengthCategory.self)
+        for category in StrengthCategory.allCases { try values.encode(self[category].rawValue, forKey: category) }
+    }
+}

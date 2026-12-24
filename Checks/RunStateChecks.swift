@@ -224,6 +224,20 @@ struct RunStateChecks {
         precondition(causes.allSatisfy { PauseNotice.isUnattended(reason: "已暂停：\($0.message)", wasArmed: true) },
                      "Every pause cause is still marked in the menu bar")
 
-        print("PASS: 58 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
+        // A file saved by build 24 or earlier has no strengths. It still arms, with everything strict.
+        func state(_ strengths: String) -> SavedClickerState? {
+            let json = """
+            {"settings":{"target":{"bundleID":"com.meta.endo","path":"/Applications/Muse.app"},"recognitionMode":0,"detectOnly":false,
+             "buttonText":"此任务内允许","contextText":"控制你的电脑"\(strengths)},"arming":"automatic","launchAtLogin":true}
+            """
+            return try? JSONDecoder().decode(SavedClickerState.self, from: Data(json.utf8))
+        }
+        for strengths in ["", ",\"strengths\":{\"access\":\"everything\"}", ",\"strengths\":12"] {
+            precondition(state(strengths)?.restorableMode == .automatic && state(strengths)?.settings.strengths == StrengthSettings(),
+                         "Old or damaged strengths load as strict and do not disarm the app: \(strengths)")
+        }
+        precondition(state(",\"strengths\":{\"access\":\"relaxed\"}")?.settings.strengths.relaxedCategories == [.access],
+                     "A relaxed category is still relaxed after a restart")
+        print("PASS: 60 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
     }
 }
