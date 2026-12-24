@@ -1,0 +1,29 @@
+# Runs the whole check suite and a test build on a Mac for every push.
+# It publishes nothing and needs no secrets.
+name: Check on macOS
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Tool versions
+        run: sw_vers && xcrun swiftc --version
+      - name: Check suite
+        run: bash check.sh
+      - name: Test build, signed ad hoc and not published
+        run: |
+          bash build.sh --test
+          xcrun lipo .build/test/AutoApprove.app/Contents/MacOS/AutoApprove -verify_arch arm64 x86_64
+          plutil -lint .build/test/AutoApprove.app/Contents/Info.plist
+          test ! -e dist/AutoApprove.app

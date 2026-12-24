@@ -1,12 +1,21 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+# --test: for a Mac without the personal signing identity, such as a GitHub runner. The app is
+# signed ad hoc and stays in .build/test. It is never published, because macOS would treat it as a
+# different app and drop the Accessibility permission.
+TEST_BUILD=0
+case "${1:-}" in
+    '') ;;
+    --test) TEST_BUILD=1 ;;
+    *) echo "用法：bash build.sh [--test]" >&2; exit 2 ;;
+esac
 TASK_ROOT="$PWD"
 BUILD_DIR="$TASK_ROOT/.build"
 APP_DIR="$TASK_ROOT/dist/AutoApprove.app"
 ZIP_PATH="$TASK_ROOT/dist/AutoApprove.zip"
 source "$TASK_ROOT/signing/identity.sh"
-load_signing_identity
+if [[ "$TEST_BUILD" == 0 ]]; then load_signing_identity; fi
 # Clang's cached PCH files contain absolute paths; a moved project needs a new cache namespace.
 MODULE_CACHE="$BUILD_DIR/ModuleCache-$(printf '%s' "$TASK_ROOT" | shasum -a 256 | cut -c1-12)"
 mkdir -p "$MODULE_CACHE" "$TASK_ROOT/dist"
@@ -32,6 +41,15 @@ xcrun lipo -create "$BUILD_DIR/AutoApprove-arm64" "$BUILD_DIR/AutoApprove-x86_64
     -output "$staged_app/Contents/MacOS/AutoApprove"
 cp Resources/Info.plist "$staged_app/Contents/Info.plist"
 cp Resources/AppIcon.icns "$staged_app/Contents/Resources/AppIcon.icns"
+if [[ "$TEST_BUILD" == 1 ]]; then
+    codesign --force --sign - --identifier "$SIGNING_BUNDLE_ID" --timestamp=none "$staged_app"
+    codesign --verify --deep --strict --all-architectures "$staged_app"
+    rm -rf "$BUILD_DIR/test"
+    mkdir -p "$BUILD_DIR/test"
+    mv "$staged_app" "$BUILD_DIR/test/AutoApprove.app"
+    echo "Built for testing only: $BUILD_DIR/test/AutoApprove.app"
+    exit 0
+fi
 codesign --force --sign "$SIGNING_IDENTITY" --keychain "$LOGIN_KEYCHAIN" --identifier "$SIGNING_BUNDLE_ID" \
     --timestamp=none --requirements "=designated => $SIGNING_REQUIREMENT" "$staged_app"
 verify_app_signature "$staged_app"
