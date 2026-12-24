@@ -249,11 +249,14 @@ struct MuseActionEvidence {
     let sentAt: Date
     private(set) var missing = 0
 
-    mutating func observe(window: PromptWindowIdentity, present: Set<String>) -> Bool {
+    /// `requests` lists every request on screen. A card whose details were expanded has a new
+    /// fingerprint but is still the same request, so it is not gone.
+    mutating func observe(window: PromptWindowIdentity, present: Set<String>, requests: Set<String> = []) -> Bool {
         var expected = prompt
         expected.cardFingerprint = nil
         guard expected.mayReferToSameWindow(as: window) else { missing = 0; return false }
-        missing = present.contains(fingerprint) ? 0 : missing + 1
+        let shown = present.contains(fingerprint) || prompt.cardFingerprint.map(requests.contains) == true
+        missing = shown ? 0 : missing + 1
         return missing >= 2
     }
 

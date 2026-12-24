@@ -1003,6 +1003,18 @@ struct MuseCardsChecks {
         check(!evidence.observe(window: root, present: [unchanged]), "Present card cannot be recorded as dismissed")
         check(!evidence.observe(window: root, present: []) && evidence.observe(window: root, present: []),
               "Two complete same-window absence frames can be audited")
+        do {
+            let muse = PromptWindowIdentity(pid: 33, accessibilityID: 73)
+            let pressedCard = twoCopies(sidebar: false).cards[0]
+            let expanded = twoCopies(sidebar: false, inlineExtra: "users.messages.list")
+            var pressed = MuseActionEvidence(id: 5, prompt: pressedCard.gateIdentity(in: muse), fingerprint: pressedCard.fingerprint, sentAt: Date())
+            func look(_ result: MuseApprovalPolicy.Result) -> Bool {
+                pressed.observe(window: muse, present: Set(result.cards.map(\.fingerprint)), requests: result.requestKeys)
+            }
+            check(!look(expanded) && !look(expanded), "Expanding the details of a pressed card is not logged as its disappearance")
+            let gone = twoCopies(inline: false, sidebar: false)
+            check(!look(gone) && look(gone), "Its real disappearance is")
+        }
         print("PASS: \(count) Muse main-view card, redline, Always Allow, audit, dropdown, recovery and action-evidence checks")
     }
 }

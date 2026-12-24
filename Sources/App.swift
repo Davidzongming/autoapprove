@@ -542,8 +542,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                 appendLog("主聊批准动作 #\(action.id)：30 秒内未确认同指纹消失")
                 continue
             }
-            if let evidence, evidence.complete {
-                if action.observe(window: evidence.window, present: evidence.presentFingerprints) {
+            if let evidence, evidence.complete, let requests = evidence.requests {
+                if action.observe(window: evidence.window, present: evidence.presentFingerprints, requests: requests.cards) {
                     appendLog("主聊批准动作 #\(action.id)：同一主聊窗口两次复查未再发现指纹 \(action.fingerprint.prefix(12))")
                     continue
                 }
