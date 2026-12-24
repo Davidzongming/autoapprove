@@ -375,6 +375,13 @@ struct MuseCardsChecks {
         }
         check(Eligible.words(["users.messages.batchModify getProfile"]) == ["users", "messages", "batch", "modify", "get", "profile"],
               "API method names are split on dots and camelCase")
+        for text in ["SMTPSend draft", "S\u{AD}end draft", "Se\u{200B}nd draft", "Se\u{2060}nd draft", "Ｓｅｎｄ draft",
+                     "\u{2068}Yo\u{2069}Send draft"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "A send verb is found however it is encoded: \(text.debugDescription)")
+        }
+        check(Eligible.words(["HTTPServer IDs PDF"]) == ["httpserver", "ids", "pdf", "", "http", "server", "", "i", "ds"],
+              "Words after an acronym are added at the end, the original words stay")
+        check(RuntimeApprovalPolicy.permits(["Read the APIResponse of GETList in \u{2068}Gmail\u{2069}"]), "Acronyms alone are no red line")
         for (text, allowed) in [("允许Yo在Gmail中搜索邮件？", true), ("Yo wants to use Computer control？", true),
                                 ("允许Yo在Gmail中访问标签和筛选条件？", true), ("允许Yo在Gmail中发邮件？", false),
                                 ("退订邮件", false), ("发信息给房东", false), ("Unsubscribe from the newsletter", false),

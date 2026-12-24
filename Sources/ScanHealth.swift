@@ -238,19 +238,35 @@ enum RuntimeApprovalPolicy {
         var out: [String] = []
         var current = ""
         var previousLower = false
-        for scalar in texts.joined(separator: " ").unicodeScalars {
+        // "SMTPSend" is also read as "smtp send". The extra words follow the original ones, set
+        // apart by an empty word so that they never form a phrase with them.
+        var extra: [String] = []
+        // Full-width letters read as ASCII, and invisible characters do not split a word.
+        // Bidi isolates do: Muse puts them around names, next to other words.
+        let plain = texts.joined(separator: " ").unicodeScalars.filter { !invisible.contains($0) }
+        func finish() {
+            guard !current.isEmpty else { return }
+            out.append(current.lowercased())
+            let capitals = current.prefix { $0.isUppercase }.count
+            if capitals > 1, capitals < current.count {
+                extra += ["", current.prefix(capitals - 1).lowercased(), current.dropFirst(capitals - 1).lowercased()]
+            }
+            current = ""
+        }
+        for scalar in String(String.UnicodeScalarView(plain)).precomposedStringWithCompatibilityMapping.unicodeScalars {
             let letter = scalar.isASCII && CharacterSet.letters.contains(scalar)
             let upper = letter && CharacterSet.uppercaseLetters.contains(scalar)
             if !letter || (upper && previousLower) {
-                if !current.isEmpty { out.append(current.lowercased()) }
-                current = ""
+                finish()
             }
             if letter { current.unicodeScalars.append(scalar) }
             previousLower = letter && !upper
         }
-        if !current.isEmpty { out.append(current.lowercased()) }
-        return out
+        finish()
+        return out + extra
     }
+    // Soft hyphen, zero-width characters and direction marks, word joiner, byte order mark.
+    private static let invisible: Set<Unicode.Scalar> = ["\u{AD}", "\u{200B}", "\u{200C}", "\u{200D}", "\u{200E}", "\u{200F}", "\u{2060}", "\u{FEFF}"]
 
     static func inflections(_ word: String) -> Set<String> {
         var forms: Set<String> = [word, word + "s", word + "ed", word + "ing"]
