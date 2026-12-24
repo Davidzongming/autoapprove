@@ -171,7 +171,7 @@ The later rounds checked those fixes and found more:
 | S15 | High, from the fix for S11 | A link with seven parameters held up a scan for several seconds | Fixed `4f473b4`. A stress test with 3,364 repeated fragments found nothing slower than 0.25 seconds |
 | S16 | Medium, older than this change | Always allow in strict for "find and contact Anna", 查看账单还款500元, or a details row such as `charges.capture` | Fixed `4f473b4` for all texts the reviewer listed |
 
-**The last two commits, `4f473b4` and `188c3f0`, have not been read by the reviewer.** All checks pass on them. `188c3f0` repairs a check that `4f473b4` broke; I had pushed that commit before looking at the result.
+`4f473b4` and `188c3f0` were read later, see [Cards in unknown wording](#cards-in-unknown-wording). `188c3f0` repairs a check that `4f473b4` broke; I had pushed that commit before looking at the result.
 
 ### Second review of the merge fixes
 
@@ -191,8 +191,8 @@ The same reviewer read F1 to F4 again, and the fix for M9.
 | Check | Result |
 | --- | --- |
 | The eight check programs that run on Linux, the build script check, type-check against stand-ins | Pass on the final code |
-| `StrengthChecks` (new) | 14,467 checks: every category in both strengths, in Chinese and English, and 67 real actions under all sixteen settings, as question, as description, next to wording of every category and on either copy |
-| `MuseCardsChecks` | 1,141 checks, 832 of them before the review |
+| `StrengthChecks` (new) | 14,467 checks at that point: every category in both strengths, in Chinese and English, and 67 real actions under all sixteen settings, as question, as description, next to wording of every category and on either copy |
+| `MuseCardsChecks` | 1,141 checks at that point, 832 of them before the review |
 | Old and damaged settings files | Load with every category strict; the other settings are kept |
 | Old rules (`a900293`) against new ones, 63,548 generated texts | With everything strict, nothing that was blocked is pressed, and nothing gets Always allow that did not have it. With everything relaxed, 393 blocked texts get the ordinary Allow; the ones I looked at are plain reads such as "Find pay stubs" and 查看转账记录 |
 | Removing safeguards one by one | Each category rule, the scroll fix and the main new rules make a check fail. Three removals changed nothing that a check could see: two in the settings, where a second safeguard catches the same case, and the length limit for relaxed reading, which only saves time |
@@ -203,12 +203,55 @@ The same reviewer read F1 to F4 again, and the fix for M9.
 
 ### Known limits
 
-- **The red line works from word lists, in every setting.** A real action in words that no list knows still gets the ordinary Allow, as before ("Call Anna", 扩容集群). Always allow is much narrower now, but unusual phrasing, especially Chinese without a joining word, could still slip through. Computer control cards often say nothing about the next step. See [question 7](#questions).
+- **The red line works from word lists, in every setting.** A real action in words that no list knows still gets the ordinary Allow, as before ("Call Anna", 扩容集群). Always allow is much narrower now, but unusual phrasing, especially Chinese without a joining word, could still slip through. Computer control cards often say nothing about the next step. Such cards are now recorded, see [Cards in unknown wording](#cards-in-unknown-wording).
 - "comment on …" is not treated as sending or publishing.
 - Relaxed reading is narrow on purpose. An unusual but harmless word next to a payment record keeps the card blocked.
 - Fewer cards get Always allow than before. Descriptions with an unusual word get the ordinary Allow, for example "Yo wants to look for flight confirmations and hotel bookings".
 - Some harmless cards are blocked with no way to release them: a quoted title such as "Message Anna", 查看生产部署, or a details row such as "Query: refund $20".
 - Relaxed reading allows one name after "from", "in" or "for", whatever the name is.
+
+## Cards in unknown wording
+
+**Where it landed: collecting is feasible, and it is built** (`c285f04`, improved in `b399143`). The app already reads the full text of every card, and the rule for Always allow already knows which sentence it could not place.
+
+| | |
+| --- | --- |
+| What counts as unknown | A card that is not blocked and has a sentence no rule can place: not a plain read and not an ordinary write such as "create a draft". What follows a known word counts too ("create an invoice **and issue it to Acme**"), and so does what a Computer control card says it will do |
+| What the app does with it | Ordinary Allow, never Always allow, as before. Red lines and strict categories are not affected |
+| What is saved | Time, app version, connector, question, all text on the card, and the sentences no rule could place |
+| Where | `~/Library/Application Support/AutoApprove/unknown-cards.jsonl`, one card per line, readable only by the user. Nothing is sent anywhere |
+| How often | Once per question and unknown sentence; numbers do not matter. Also in dry run |
+| Limits | Recording stops at 5 MB. If the file is full or cannot be written, the main log says so, and the card is handled as usual |
+
+**The app does not learn by itself.** It never reads the file back to decide about a card. "Judging from the data" is a step for a person or a later session: read the marked sentences, add the wording to the red line or to the known reads, and add the card as a check. Letting the app change its own rules would mean that a wrong guess could release a real send or payment.
+
+**Until the rules are improved, the gap stays open:** a real action in unknown wording is still pressed once per card, and the record shows it afterwards.
+
+**What to do with it.** After a week or so of use, open the folder:
+
+```bash
+open "$HOME/Library/Application Support/AutoApprove"
+```
+
+The file can contain names and message text, so remove private parts before you share it.
+
+**Not recorded:** cards the app blocked (ruling 5 is still feature 1 below), text that Muse shows only after the details are opened, and cards that get Always allow, because the app takes their wording for a plain read. Those are in the audit log.
+
+**Expect some harmless entries,** such as "Allow Yo to use Gmail" or a card saved twice while its text was still arriving. They are useful too: they show which plain wording the rules should learn.
+
+**Checks.** `MuseCardsChecks` now has 1,220 checks and `StrengthChecks` 17,987. Safeguards were removed one at a time, 14 in all, and each removal made a check fail. The comparison over 63,548 texts was repeated: with everything strict, nothing is looser than `a900293`.
+
+**Review.** The same reviewer read this and the two commits that were still unread (`4f473b4`, `188c3f0`). Recording cannot change what is pressed, and no blocked card was recorded in 16,722 tries.
+
+| # | Severity | Finding | Result |
+| --- | --- | --- | --- |
+| U1 | High, older than this branch | Cancelling a subscription got the ordinary Allow under every setting ("Allow Yo to cancel my subscription?", 取消会员). So did "move $500 to savings", "delete the cluster", 修改生产配置 and "write to Anna" | Fixed `f21bcc3`, checked under all sixteen settings |
+| U2 | High for the record | One known word hid the rest of the sentence, and most Computer control tasks were not recorded | Fixed `b399143` |
+| U3 | Medium | Search values, times and typed text filled the record | Fixed `b399143` |
+| U4 | Low | The file: slow when enlarged by hand, never retried after an error, unreadable after damage, and an existing file kept its permissions | Fixed `b399143` |
+| U5 | Low, older than this branch | Always allow for a few Chinese texts without a joining word (查看账单还花呗) | The common ones fixed `b399143`; others can still slip through |
+
+**`f21bcc3` and `b399143` have not been read by the reviewer.** All checks pass on them. They also block a few harmless cards for good, such as "restart the dev server", "delete the server logs" and "search for how to cancel a subscription".
 
 ## Test results
 
@@ -231,6 +274,7 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 - The changes in `App.swift` and `MuseMainAX.swift`. Where possible the decision was moved into plain functions that are checked; the code that calls them is only type-checked.
 - **For the strength options:** the button 类别强度, its menu and check marks, how the row fits in the window, and whether a choice is still there after a restart of the real app. The saving and loading itself is checked.
 - **For the scroll fixes:** whether Muse drops cards outside the window from its tree, and how soon after a scroll the tree is up to date. The five seconds in the code are a guess.
+- **For the record of unknown wording:** that the file appears, and what everyday cards add to it.
 - Whether real red-line cards use the words that were added. The log does not keep the text of blocked cards, so the word lists are based on ordinary usage.
 
 ## Suspected, not fixed
@@ -257,7 +301,7 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 
 ## Questions
 
-**Open, number 7: should cards in unknown wording be left alone?** Today they get the ordinary Allow, because a word list cannot name every way to send or pay. Pressing only cards that are clearly plain reads would close that gap, but every harmless write, such as creating a draft or a label, would then wait for you. I kept today's behaviour, because the rulings do not cover it.
+**All resolved.** Number 7, whether cards in unknown wording should be left alone, came up during the review of the strength options. The owner's answer: collect the text of such cards if that is feasible and improve the rules from it; otherwise keep the ordinary Allow. **It is feasible and built,** see [Cards in unknown wording](#cards-in-unknown-wording).
 
 The owner ruled on questions 1 to 6 on December 24, 2026:
 
@@ -274,6 +318,7 @@ Rulings 1, 2, 4 and 6 are now implemented, see [Strength options](#strength-opti
 | 4 | Should names count as recipients ("message Anna")? | **Resolved: option.** By default they count, so the card is not pressed | Implemented. Relaxing never allows a real message, see [the difference from the design note](#one-difference-from-the-design-note) |
 | 5 | Can the text of a real red-line card be saved? | **Resolved: yes, through feature 1 below,** in a local file. Until then, save the text by hand if such a card appears | Not built. The log names the matched word, not the card text |
 | 6 | Should reading about payments and production stay blocked? | **Resolved: option.** By default it stays blocked | Implemented |
+| 7 | Should cards in unknown wording be left alone? | **Resolved: collect them.** They keep the ordinary Allow, their text is saved, and the rules are improved from it | Implemented `c285f04` |
 
 ## Design note: strength options
 
@@ -305,9 +350,9 @@ This is the note as agreed before the work. It is implemented, with [one differe
 
 ## Five features to consider next
 
-None of these are built. They are in the order I would do them. The strength options came later and are built.
+None of these are built. They are in the order I would do them. The strength options and the record of unknown wording came later and are built.
 
-1. **Record why a card was left alone.** Keep the card text for red-lined and skipped cards, in a local file only you can read. The log now names the matched word, but without the text neither missed nor false blocks can be corrected. Small.
+1. **Record why a card was left alone.** Keep the card text for red-lined and skipped cards too. The local file for unknown wording could take them. The log now names the matched word, but without the text neither missed nor false blocks can be corrected. Small.
 2. **Tell the user when a card needs them.** Show a macOS notification and a menu bar count when a red-lined or skipped card is waiting. Otherwise Muse can wait for hours without anyone noticing. Small.
 3. **Run the checks on a Mac for every push.** A GitHub Actions macOS job with `check.sh` and an unsigned build would cover what could not be tested here. Small to medium; the signing step needs a test mode.
 4. **Rules the user can edit.** Extra red-line words, and a choice per connector: never press, ordinary Allow only, or Always allow for reads. The word lists are fixed in code today. Medium. The strength options cover the choice per category; own words and the choice per connector would come on top.

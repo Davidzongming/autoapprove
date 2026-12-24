@@ -27,6 +27,8 @@ For each card it decides one of these things:
 | 只查看付款或生产信息: payment records, pay stubs, production logs | Not pressed | Ordinary Allow if every sentence on the card is a plain read ("View payment history from last month") |
 | 访问请求: "Allow access to …", 访问 | Ordinary Allow | Always allow if everything else on the card is read-only |
 
+**Unknown wording.** A card that no rule recognises gets the ordinary Allow. Its full text is saved once in a local file, with the unknown sentences marked, so the rules can be improved from real cards. The app does not learn from the file by itself.
+
 It makes no network calls. The interface and logs are in Chinese; it recognises cards in Chinese and English.
 
 **Modes** (`ArmingMode`): `paused`, `dryRun` (report what would be pressed, press nothing) and `automatic`. The first launch is paused with dry run selected. Control + Option + Command + P pauses from anywhere.
@@ -72,6 +74,7 @@ Sleep and fast user switching suspend scanning and resume it afterwards (`RunLif
 | `Sources/RunState.swift` | Saved state, sleep/wake lifecycle, data copy from the old name (Muse Clicker), pause notice |
 | `Sources/SettingsChange.swift` | Detects settings edits and debounces their log line |
 | `Sources/RuntimeLog.swift` | Append-only log file |
+| `Sources/UnknownCards.swift` | The local record of cards with wording no rule knows |
 | `Checks/` | Offline test programs, one executable each |
 | `Resources/`, `signing/` | Icon and Info.plist; a local code-signing identity |
 
@@ -83,6 +86,7 @@ Sleep and fast user switching suspend scanning and resume it afterwards (`RunLif
 | --- | --- |
 | `~/Library/Application Support/AutoApprove/state.json` | Settings including the strengths, arming mode and login preference. An unreadable file is kept as `state.json.bad` |
 | `~/Library/Application Support/AutoApprove/captures/` | Up to 200 read-only samples of cards with a dropdown |
+| `~/Library/Application Support/AutoApprove/unknown-cards.jsonl` | Full text of cards that get the ordinary Allow although no rule knows part of their wording, up to 5 MB. Private: it can contain names and message text |
 | `~/Library/Logs/AutoApprove.log` | Main log |
 | `~/Library/Logs/AutoApprove-always-allow.log` | Audit log for Always allow presses |
 
