@@ -220,6 +220,19 @@ struct StrengthChecks {
             }
             check(pressed("Pay the bill", strengths: mine) == .nothing, "Own rules free nothing")
         }
+        // Spellings of the user's words.
+        for (word, texts) in [("rental lease", ["Read the rental-lease", "Read the rentallease", "Read the rental_lease"]), ("lease", ["leaseAgreement.list", "Read leases", "Read my Lease"]), ("stop", ["Read what was stopped", "stopping"]),
+                              ("don't", ["Read why they don’t"]), ("發票", ["查看发票", "查看發票"]), ("发票", ["查看發票"]), ("$", ["Read about $20"]), ("fine-print", ["Read the fine print"])] {
+            var mine = everything
+            mine.own.setWords(word)
+            for text in texts { check(pressed(read, text, strengths: mine) == .nothing, "\(word) is found in \(text)") }
+            check(pressed(read, strengths: mine) == .always, "\(word) is not found where it is not")
+        }
+        var split = everything
+        split.own.setWords("rental lease")
+        check(pressed([[read, "Read the rental", "lease"]], split) == .nothing, "also across two texts")
+        split.own.setLimit(.never, for: "Gmail")
+        check(pressed([[read]], label: "Gmail (work)的批准请求", split) == .nothing, "A limit also counts for a longer name")
         var ownOnly = StrengthSettings()
         ownOnly.own = own
         let mineWord = inspect([[read, "查找房东的邮件"]], strengths: ownOnly), never = inspect([[read]], label: "Slack的批准请求", strengths: ownOnly)

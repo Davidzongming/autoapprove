@@ -32,7 +32,9 @@ extension SettingsSnapshot {
         if isNew, !values.contains(.ownRules) {
             throw DecodingError.keyNotFound(CodingKeys.ownRules, .init(codingPath: values.codingPath, debugDescription: "Own rules are missing"))
         }
-        if values.contains(.ownRules), !values.contains(.strengths) { strengths.neverAlways = true }
+        // For the same reason only a clear "readOnly" keeps Always allow in a new file.
+        struct Raw: Decodable { let alwaysAllow: String? }
+        if values.contains(.ownRules) { strengths.neverAlways = (try? values.decode(Raw.self, forKey: .strengths))?.alwaysAllow != "readOnly" }
     }
 
     func encode(to encoder: Encoder) throws {

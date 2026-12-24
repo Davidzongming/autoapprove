@@ -113,24 +113,39 @@ struct CardRuling {
 extension OwnRules {
     /// The first of the user's words on the card, or nil. English matches whole words and their
     /// regular endings ("call" also finds "calls" and "calling"), everything else any part of the text.
+    /// In doubt it matches: hyphens, spaces, quotes, capitals inside a word and line breaks do not matter.
     func word(in texts: [String]) -> String? {
         guard !words.isEmpty else { return nil }
         let shown = texts.filter { text in !ApprovalRules.equals(text, MuseApprovalPolicy.ordinaryAllow + ApprovalRules.alwaysLabels + ApprovalRules.denyLabels) }
-        let read = (shown + RuntimeApprovalPolicy.unbroken(shown)).flatMap { [Self.visible($0), Self.visible(Script.folded($0))] }
+        let read = (shown + [shown.joined(separator: " ")]).flatMap { text in
+            [text, Script.folded(text)].flatMap { [Self.visible($0), Self.loose($0)] }
+        }
         let dense = read.map(Self.plain)
         return words.first { word in
-            let wanted = Self.visible(word)
-            guard wanted.allSatisfy(\.isASCII) else { return dense.contains { $0.contains(Self.plain(wanted)) } }
+            let wanted = Self.loose(Script.folded(word))
+            guard wanted.allSatisfy(\.isASCII), wanted.contains(where: { $0.isLetter || $0.isNumber }) else {
+                return dense.contains { $0.contains(Self.plain(Script.folded(word))) || $0.contains(Self.plain(word)) }
+            }
             let parts = wanted.split(separator: " ").map(String.init)
             var pattern = parts.dropLast().map { NSRegularExpression.escapedPattern(for: $0) }
             if let last = parts.last {
-                let forms = last.allSatisfy(\.isLetter) ? RuntimeApprovalPolicy.inflections(last.lowercased()).sorted() : [last]
+                var forms = [last]
+                if last.allSatisfy(\.isLetter), let end = last.last {
+                    // "stop" also in "stopped".
+                    forms = RuntimeApprovalPolicy.inflections(last).union([last + "\(end)ed", last + "\(end)ing", last + "es"]).sorted()
+                }
                 pattern.append("(?:" + forms.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|") + ")")
             }
             // The words come from the user, so they are not kept in the pattern cache of the rules.
-            guard let expression = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9])" + pattern.joined(separator: "\\s+") + "(?![A-Za-z0-9])", options: .caseInsensitive) else { return true }
+            guard let expression = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9])" + pattern.joined(separator: "\\s*") + "(?![A-Za-z0-9])", options: .caseInsensitive) else { return true }
             return read.contains { expression.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil }
         }
+    }
+
+    /// "leaseAgreement", "fine-print" and "don’t" as "lease agreement", "fine print" and "don't".
+    private static func loose(_ text: String) -> String {
+        visible(text).replacingMatches("(?<=[a-z])(?=[A-Z])|[-_‐‑–]", with: " ").replacingMatches("[‘’`´]", with: "'")
+            .replacingMatches("\\s+", with: " ").lowercased()
     }
 }
 

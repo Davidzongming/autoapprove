@@ -133,7 +133,7 @@ struct SettingsChangeChecks {
         check((try? JSONDecoder().decode(SettingsSnapshot.self, from: JSONEncoder().encode(never))) == never && never.strengths.summary == "全部严格；始终允许已关闭", "It survives saving, and the window says so")
         // The user's own rules.
         var own = OwnRules()
-        check(own.setWords("  房东 \n\nroot   access\nROOT ACCESS\n---\n" + String(repeating: "x", count: 81)) == [String(repeating: "x", count: 81)] && own.words == ["房东", "root access"], "One entry per line, tidied")
+        check(own.setWords("  房东 \n\nroot   access\nROOT ACCESS\n---\n" + String(repeating: "x", count: 81)) == ["---", String(repeating: "x", count: 81)] && own.words == ["房东", "root access"], "One entry per line, tidied")
         check(own.setWords((0..<300).map { "word\($0)" }.joined(separator: "\n")).count == 100 && own.words.count == 200, "There is a limit, and what is refused is reported")
         own.setWords("房东")
         own.setLimit(.never, for: "Slack"); own.setLimit(.ordinaryOnly, for: "Gmail"); own.setLimit(nil, for: "slack")
@@ -155,6 +155,11 @@ struct SettingsChangeChecks {
         check(named("strengths", "ownRules")?.strengths.neverAlways == true && named("strengths", "ownRules")?.strengths.own.words == ["a"], "A whole file")
         check(named("strengths", "ownR?les") == nil, "Own rules are never lost silently")
         check(named("stren?ths", "ownRules")?.strengths.neverAlways == true && named("strengths", "ownRules", "alw?ysAllow")?.strengths.neverAlways == true, "Always allow does not come back on")
+        for strengths in ["5", "null", "{}", "[]", "{\"access\":\"relaxed\"}", "{\"alwaysAllow\":7}"] {
+            let loaded = try? JSONDecoder().decode(SettingsSnapshot.self, from: Data("{\"recognitionMode\":1,\"detectOnly\":false,\"buttonText\":\"A\",\"contextText\":\"B\",\"strengths\":\(strengths),\"ownRules\":{\"words\":[],\"limits\":{}}}".utf8))
+            check(loaded?.strengths.neverAlways == true, "Beside own rules only a clear readOnly keeps Always allow: \(strengths)")
+        }
+        check(own.setWords("---\n$\n🚀\n。") == ["---", "。"] && own.words == ["$", "🚀"], "A sign can be a word, and what is refused is counted")
         for damaged in ["null", "7", "[]", "{}", "{\"words\":[1],\"limits\":{}}", "{\"words\":[],\"limits\":{\"Gmail\":\"allow\"}}", "{\"limits\":{}}"] {
             check(withOwn(damaged) == nil, "Damaged own rules make the file unreadable instead of getting lost: \(damaged)")
         }

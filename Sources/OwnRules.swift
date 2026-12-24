@@ -21,9 +21,9 @@ struct OwnRules: Hashable, Codable, Sendable {
         var kept: [String] = [], refused: [String] = []
         for line in text.split(whereSeparator: \.isNewline) {
             let word = line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            // A word without letters or digits would match nothing, or everything.
-            guard word.contains(where: { $0.isLetter || $0.isNumber }) else { continue }
-            guard word.count <= Self.maxLength, kept.count < Self.maxWords else { refused.append(word); continue }
+            guard !word.isEmpty else { continue }
+            // "$" is a word, "---" and "。" would match nothing, or everything.
+            guard word.contains(where: { $0.isLetter || $0.isNumber || $0.isSymbol || $0.unicodeScalars.contains { $0.properties.isEmojiPresentation } }), word.count <= Self.maxLength, kept.count < Self.maxWords else { refused.append(word); continue }
             if !kept.contains(where: { Self.plain($0) == Self.plain(word) }) { kept.append(word) }
         }
         words = kept
@@ -34,7 +34,8 @@ struct OwnRules: Hashable, Codable, Sendable {
         guard let connector, !limits.isEmpty else { return nil }
         let name = Self.plain(connector)
         // Two spellings of one name: the stricter choice counts.
-        let found = limits.filter { Self.plain($0.key) == name }.map(\.value)
+        // "Gmail (work)" is Gmail too.
+        let found = limits.filter { name.hasPrefix(Self.plain($0.key)) }.map(\.value)
         return found.contains(.never) ? .never : found.first
     }
 
