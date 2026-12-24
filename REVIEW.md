@@ -2,7 +2,7 @@
 
 Work is on branch `claude/hopeful-lovelace-stggkd`, starting from `main` at 0.7.2 (build 22). Branch `build-23` was merged into it afterwards, see [Build 23 merged and re-reviewed](#build-23-merged-and-re-reviewed). Nothing was merged to `main`, and the build number is now 24, at the owner's request. [docs/OVERVIEW.md](docs/OVERVIEW.md) explains the app and the terms used here.
 
-**Before you use this build:** none of it has run on a Mac. Run `bash build.sh` and `bash check.sh`, then leave dry run on for a while, because the red line and Always allow rules are now stricter and some cards you are used to seeing approved may stay pending.
+**Before you use this build:** none of it has run on a Mac. Run `bash build.sh` and `bash check.sh`, then leave dry run on for a while, because the rules are now stricter and some cards you are used to seeing approved will stay pending. See [Strength options](#strength-options-implemented) for what changes with the default settings.
 
 ## How it was done
 
@@ -89,7 +89,7 @@ A fresh reviewer read the combined code and both parents. **No critical or high 
 | M6 | Low | The new pause names almost never appeared, because an earlier check in each scan still used the old texts | Fixed `e54f7bb` |
 | M7 | Low | The guard in `check.sh` missed most ways to add a press to the scroll code | Fixed `755bfc0`; with `edeff36`, all seven kinds of added press or renaming that I tried are caught |
 | M8 | Low | Old cards could look new after Muse restarts | Fixed for a restart `e54f7bb`. If Muse first shows an empty page and then loads old cards, they still look new |
-| M9 | Low, suspected | If Muse drops cards outside the window from its tree, scrolling to one card could make the app think another is gone and release its hold | Not fixed. Scrolling by hand has the same effect today |
+| M9 | Low, suspected | If Muse drops cards outside the window from its tree, scrolling to one card could make the app think another is gone and release its hold | Fixed for scrolls by the app in `4fcbeab` and `297f79f`, see [below](#second-review-of-the-merge-fixes). Whether Muse drops such cards at all is unknown |
 
 The same reviewer then checked these fixes and found no new way to press anything wrongly. Four small points came up, all fixed:
 
@@ -98,10 +98,9 @@ The same reviewer then checked these fixes and found no new way to press anythin
 | F1 | Low to medium | The fix for M3 could scroll while another card was only seconds from its retry, and move that card out of the window | Fixed `35df516` |
 | F2 | Low | Scroll attempts that sent nothing were counted against later cards with the same question | Fixed `35df516` |
 | F3 | Low | After Muse restarted, the reason for not scrolling could be missing from the log | Fixed `35df516`, type-checked only |
-| F4 | Low | The `check.sh` guard did not notice a press added in a new helper function | Fixed `edeff36` |
+| F4 | Low | The `check.sh` guard did not notice a press added in a new helper function | Fixed `edeff36` and `2ea4c66` |
 
-These last four fixes have not been read by a second reviewer.
-
+These four fixes have now had a second review, see [below](#second-review-of-the-merge-fixes).
 
 ### Choices made in the merge
 
@@ -113,6 +112,103 @@ These last four fixes have not been read by a second reviewer.
 ### Still to test on a Mac
 
 Everything listed under "Not tested", and for this merge in particular: whether Muse supports `AXScrollToVisible` on the Allow button, what it scrolls, the idle time reading, and the Accessibility permission after the new build is installed.
+
+## Strength options, implemented
+
+Built on top of `a900293`, following the [design note](#design-note-strength-options) and the owner's rulings. The build number is still 24, because no build 24 has been made yet.
+
+| Category | Strict (default) | Relaxed |
+| --- | --- | --- |
+| Publishing, posting, sharing (发布与张贴) | Not pressed | Ordinary Allow, never Always allow |
+| A message next to a person's name (提到某人的消息) | Not pressed | Ordinary Allow, only if every sentence on the card is a plain read ("Read messages Anna wrote") |
+| Only reading about payments or production (只查看付款或生产信息) | Not pressed | Ordinary Allow, only if every sentence on the card is a plain read ("View payment history from last month") |
+| Access requests (访问请求) | Ordinary Allow, never Always allow | Always allow, if everything else on the card is read-only |
+
+- **Real actions have no setting.** Sending, paying, unsubscribing and changing production are checked before the categories, and neither the window nor the settings file offers a way to allow them. What counts as one is still decided from the wording on the card, see [known limits](#known-limits).
+- **Always allow needs plain reads only,** also with everything strict. Every sentence on the card must start with a read verb or be a known row of the details, and anything unknown after "and", a comma or "to" rules it out. This goes beyond the design note. It was needed because "view logs and restart the server" could get a standing grant.
+- **Strict in doubt.** A missing, unknown or damaged value loads as strict and leaves the other settings alone. The strictest match wins, across categories and across copies of a request.
+- **One set of strengths per press.** The scan, a scroll and the press use the same values. Changing a strength stops the run.
+- **Where to find it.** The button 类别强度 in the main window shows what is relaxed and opens a menu with the four categories. The log records each change, the strengths at the start of a run, and for a card that was held back the category, the strength and the matched word.
+
+| Commit | What |
+| --- | --- |
+| `166c00a` | Save a strength per category |
+| `21a8290` | Treat messages to a named person and posted messages as sending |
+| `7f65429` | Decide per category |
+| `3f8587d` | Use the strengths in the scan, the press and the window |
+| `4fcbeab` | Resolve the suspected finding M9 |
+| `a8be84d` to `188c3f0` | Fixes from the reviews, see below |
+
+### One difference from the design note
+
+The note said that relaxing "Writing to a named person" would ignore names, as before. That would have let "message Anna" through, which is a real send. The rule that no setting may allow a real send wins: "message Anna", "email my boss" and "post a message in Slack" are now always blocked. Relaxing the category only allows cards that read messages next to a name.
+
+### Independent review
+
+A fresh reviewer read the whole change, and then my fixes, in four rounds. The first round had a critical finding that my own checks had missed, because they only tried action words that were already on the lists.
+
+| # | Severity | Finding | Result |
+| --- | --- | --- | --- |
+| S1 | Critical | With reading relaxed, "View payment history and Venmo Bob $20" and "View production logs and terminate the pods" were pressed. The rule looked for forbidden words, so unknown verbs passed | Fixed in two steps, `a8be84d` and `30a556b` |
+| S2 | High | A read verb before a comma covered a payment after it (查看账单，支付明细中的金额) | Fixed `a8be84d` |
+| S3 | High | The same hole with messages to a named person relaxed | Fixed `a8be84d` |
+| S4 | High, mostly older than this change | Some real actions passed even in strict: "Allow Yo to email summary to Anna?" got Always allow; 付费, 充值, "wire $500 to Bob", "opt out of the newsletter" and "roll back the live site" got the ordinary Allow | Fixed `af13b9c` |
+| S5 | Medium | Harmless cards were blocked with no way to release them: iMessage, "Message Date", `emailQuery` | Fixed `af13b9c` |
+| S6 | Medium | SharePoint, "this LinkedIn post" and 共享文件夹 counted as publishing, and one card held back by a strict category stopped scrolling for all others | Fixed `c749607` |
+| S7 | Low | Two rules could be removed without a check failing | Checks added in `a8be84d` |
+
+The later rounds checked those fixes and found more:
+
+| # | Severity | Finding | Result |
+| --- | --- | --- | --- |
+| S8 | Critical | Relaxed, "View payment reminders and message Bob" was pressed: the name was removed before the rule looked for a recipient. I found this at the same time as the reviewer | Fixed `71ec13e` |
+| S9 | Critical | Relaxed, harmless words still added up to actions: "View payment history and request 500 from Bob" | Fixed `30a556b`. Relaxed reading now needs a sentence of the form read verb, record, where or when |
+| S10 | High, older than this change | Always allow in strict for "view logs and restart the server", 查看文件并通知王芳 | Fixed `30a556b` |
+| S11 | High, older than this change | Always allow in strict when the action stood in its own label ("Call Anna") or before the read verb (允许Yo发钱后查看余额) | Fixed `9202f33` |
+| S12 | High | The fix for S5 released "Read notes and email group" | Fixed `30a556b` |
+| S13 | Medium | The fix for S6 released publishing when the connector was called Share or 发布 | Fixed `30a556b` |
+| S14 | Low to medium | Very long texts could stall a scan for many seconds | Fixed `30a556b` and `9202f33`. Over 4,000 characters no Always allow and no relaxed reading; a card over 20,000 is not pressed |
+| S15 | High, from the fix for S11 | A link with seven parameters held up a scan for several seconds | Fixed `4f473b4`. A stress test with 3,364 repeated fragments found nothing slower than 0.25 seconds |
+| S16 | Medium, older than this change | Always allow in strict for "find and contact Anna", 查看账单还款500元, or a details row such as `charges.capture` | Fixed `4f473b4` for all texts the reviewer listed |
+
+**The last two commits, `4f473b4` and `188c3f0`, have not been read by the reviewer.** All checks pass on them. `188c3f0` repairs a check that `4f473b4` broke; I had pushed that commit before looking at the result.
+
+### Second review of the merge fixes
+
+The same reviewer read F1 to F4 again, and the fix for M9.
+
+| # | Result |
+| --- | --- |
+| F1, F2, F3 | Sound. F3 was read and type-checked only |
+| F4 | Only partly closed: a press helper in `RunState.swift` or a `CGEvent` click in `App.swift` still passed. Fixed `2ea4c66` and `073a205`; `check.sh` now looks at every source file |
+| M9, main case | `4fcbeab` missed one path: two scans of an empty chat still released a held card. Fixed `297f79f` |
+| M9, late update | If Muse updated its tree late, one more sighting ended the protection. For five seconds after a scroll a sighting no longer does. Fixed `297f79f` |
+| M9, repeated scrolls | Each scroll extended the protection. Fixed `297f79f` |
+| M9, left as is | After a scroll, a new card with the same question as an answered one can stay on hold for up to 600 seconds, and the log can call a card gone that only left the window. Both are safe: the app presses less, not more |
+
+### How it was tested
+
+| Check | Result |
+| --- | --- |
+| The eight check programs that run on Linux, the build script check, type-check against stand-ins | Pass on the final code |
+| `StrengthChecks` (new) | 14,467 checks: every category in both strengths, in Chinese and English, and 67 real actions under all sixteen settings, as question, as description, next to wording of every category and on either copy |
+| `MuseCardsChecks` | 1,141 checks, 832 of them before the review |
+| Old and damaged settings files | Load with every category strict; the other settings are kept |
+| Old rules (`a900293`) against new ones, 63,548 generated texts | With everything strict, nothing that was blocked is pressed, and nothing gets Always allow that did not have it. With everything relaxed, 393 blocked texts get the ordinary Allow; the ones I looked at are plain reads such as "Find pay stubs" and 查看转账记录 |
+| Removing safeguards one by one | Each category rule, the scroll fix and the main new rules make a check fail. Three removals changed nothing that a check could see: two in the settings, where a second safeguard catches the same case, and the length limit for relaxed reading, which only saves time |
+| `check.sh` | Its flow passes with stand-in tools; added presses in other files are caught |
+| Speed | About 5 to 11 ms for a normal card on this machine |
+
+`App.swift` and `MuseMainAX.swift` are only type-checked, so the button, the menu and handing the strengths from the scan to the press have not been run. If a strength were lost on the way, the card would be judged as strict.
+
+### Known limits
+
+- **The red line works from word lists, in every setting.** A real action in words that no list knows still gets the ordinary Allow, as before ("Call Anna", 扩容集群). Always allow is much narrower now, but unusual phrasing, especially Chinese without a joining word, could still slip through. Computer control cards often say nothing about the next step. See [question 7](#questions).
+- "comment on …" is not treated as sending or publishing.
+- Relaxed reading is narrow on purpose. An unusual but harmless word next to a payment record keeps the card blocked.
+- Fewer cards get Always allow than before. Descriptions with an unusual word get the ordinary Allow, for example "Yo wants to look for flight confirmations and hotel bookings".
+- Some harmless cards are blocked with no way to release them: a quoted title such as "Message Anna", 查看生产部署, or a details row such as "Query: refund $20".
+- Relaxed reading allows one name after "from", "in" or "for", whatever the name is.
 
 ## Test results
 
@@ -126,12 +222,15 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 | Type-check of the whole app in release configuration | Passes, but against hand-written stand-ins for AppKit and Accessibility, not Apple's SDK |
 | `check.sh` | Its flow was run with stand-in tools only |
 | After the merge with build 23 | All of the above pass again on the combined code |
+| After the strength options | All of the above pass again, plus the new `StrengthChecks`. For its numbers and the old/new comparison see [How it was tested](#how-it-was-tested) |
 
 ## Not tested
 
 - Anything on macOS: `build.sh` and `check.sh` with Apple's compiler, signing, and `CaptureChecks`, which needs ScreenCaptureKit.
 - Anything against the real Muse app: finding the window, reading cards, pressing.
 - The changes in `App.swift` and `MuseMainAX.swift`. Where possible the decision was moved into plain functions that are checked; the code that calls them is only type-checked.
+- **For the strength options:** the button 类别强度, its menu and check marks, how the row fits in the window, and whether a choice is still there after a restart of the real app. The saving and loading itself is checked.
+- **For the scroll fixes:** whether Muse drops cards outside the window from its tree, and how soon after a scroll the tree is up to date. The five seconds in the code are a guess.
 - Whether real red-line cards use the words that were added. The log does not keep the text of blocked cards, so the word lists are based on ordinary usage.
 
 ## Suspected, not fixed
@@ -146,9 +245,9 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 
 ## Choices made without asking
 
-- "email", "message" and "text" count as sending only before the, him, her, them, us, me or everyone. "Read the email from Anna" stays allowed, but "message Anna" passes the red line. Changes in the next build, see ruling 4.
+- "email", "message" and "text" count as sending only before the, him, her, them, us, me or everyone. "Read the email from Anna" stays allowed. Since the strength options, names count too, see ruling 4.
 - "paid" and "bought" are not red-line words, because "search paid invoices" is a read.
-- Publishing and posting (发布, post, share) rule out Always allow but are not a red line. Changes in the next build, see ruling 1.
+- Publishing and posting (发布, post, share) rule out Always allow but are not a red line. They are now a category with a strength, see ruling 1.
 - Two requests with the same label and question share one hold and one budget, because nothing reliable tells them apart. If Muse shows many such requests without a pause, the app stops after six presses and waits until the request has been gone for two reads. In the captured cards the text was identical anyway, so this limit already applied to them.
 - The card fingerprint is unchanged, so old and new log lines can be compared.
 - A bare word such as 出发 or 开发 before 到 or 信息 is treated as harmless only in fixed phrases. In doubt the text counts as sending.
@@ -156,25 +255,29 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 - The version number (0.7.2) and the release files were left alone. The README has a section on the changes, now under build 24.
 - A changed setting still shows the 已自行暂停 warning while the app is running, since it was not clear whether that is intended. Confirmed, see ruling 3.
 
-## Questions, all resolved
+## Questions
 
-The owner ruled on all six on December 24, 2026:
+**Open, number 7: should cards in unknown wording be left alone?** Today they get the ordinary Allow, because a word list cannot name every way to send or pay. Pressing only cards that are clearly plain reads would close that gap, but every harmless write, such as creating a draft or a label, would then wait for you. I kept today's behaviour, because the rulings do not cover it.
+
+The owner ruled on questions 1 to 6 on December 24, 2026:
 
 - The red-line and Always allow choices become options in the planned strength settings per category. The default is the strict setting: not allowed.
 - Everything else follows the recommendation in this file.
 
-**Nothing in this section is implemented on this branch.** The last column shows where today's code differs.
+Rulings 1, 2, 4 and 6 are now implemented, see [Strength options](#strength-options-implemented).
 
 | # | Question | Ruling | Code on this branch |
 | --- | --- | --- | --- |
-| 1 | Should publishing and posting be a red line? | **Resolved: option.** By default these cards are not pressed | **Looser than the ruling:** gets the ordinary Allow, never Always allow |
-| 2 | Should "Allow access to …" count as read-only and get Always allow? | **Resolved: option.** By default it never gets Always allow | **Looser than the ruling:** can get Always allow |
+| 1 | Should publishing and posting be a red line? | **Resolved: option.** By default these cards are not pressed | Implemented |
+| 2 | Should "Allow access to …" count as read-only and get Always allow? | **Resolved: option.** By default it never gets Always allow | Implemented |
 | 3 | Should 已自行暂停 appear when a changed setting stopped the app? | **Resolved: keep it.** Not covered by the options, and this file left the behaviour as it was | Matches |
-| 4 | Should names count as recipients ("message Anna")? | **Resolved: option.** By default they count, so the card is not pressed | **Looser than the ruling:** passes the red line |
-| 5 | Can the text of a real red-line card be saved? | **Resolved: yes, through feature 1 below,** in a local file. Until then, save the text by hand if such a card appears | Not recorded |
-| 6 | Should reading about payments and production stay blocked? | **Resolved: option.** By default it stays blocked | Matches |
+| 4 | Should names count as recipients ("message Anna")? | **Resolved: option.** By default they count, so the card is not pressed | Implemented. Relaxing never allows a real message, see [the difference from the design note](#one-difference-from-the-design-note) |
+| 5 | Can the text of a real red-line card be saved? | **Resolved: yes, through feature 1 below,** in a local file. Until then, save the text by hand if such a card appears | Not built. The log names the matched word, not the card text |
+| 6 | Should reading about payments and production stay blocked? | **Resolved: option.** By default it stays blocked | Implemented |
 
-## Design note: strength options in the next build
+## Design note: strength options
+
+This is the note as agreed before the work. It is implemented, with [one difference](#one-difference-from-the-design-note).
 
 **What an option does.** Each category gets a strength, which sets the most the app may press on a matching card. Strict is the default; relaxed applies only after the user has chosen it.
 
@@ -200,14 +303,12 @@ The owner ruled on all six on December 24, 2026:
 
 **What the user will notice.** With the defaults, more cards wait than on this branch: publishing and posting, and messages to named people. Access requests get asked again instead of a standing grant. The notification in feature 2 therefore becomes more useful. Recognising names may also block harmless cards such as "read message Anna wrote"; those need their own checks.
 
-**Order.** Build 23 is combined with this branch and reviewed, see above. Next, add the options as a separate change, using the category names from the planned settings. That plan is not in this repository, so the names above are placeholders.
-
 ## Five features to consider next
 
-None of these are built. They are in the order I would do them. The strength options were decided later and are described in the design note above.
+None of these are built. They are in the order I would do them. The strength options came later and are built.
 
-1. **Record why a card was left alone.** Keep the matched word and the card text for red-lined and skipped cards, in a local file only you can read. Today a blocked card leaves almost no trace, so neither missed nor false blocks can be corrected. Small.
+1. **Record why a card was left alone.** Keep the card text for red-lined and skipped cards, in a local file only you can read. The log now names the matched word, but without the text neither missed nor false blocks can be corrected. Small.
 2. **Tell the user when a card needs them.** Show a macOS notification and a menu bar count when a red-lined or skipped card is waiting. Otherwise Muse can wait for hours without anyone noticing. Small.
 3. **Run the checks on a Mac for every push.** A GitHub Actions macOS job with `check.sh` and an unsigned build would cover what could not be tested here. Small to medium; the signing step needs a test mode.
-4. **Rules the user can edit.** Extra red-line words, and a choice per connector: never press, ordinary Allow only, or Always allow for reads. The word lists are fixed in code today. Medium. The strength options in the design note cover the choice per category; own words and the choice per connector would come on top.
+4. **Rules the user can edit.** Extra red-line words, and a choice per connector: never press, ordinary Allow only, or Always allow for reads. The word lists are fixed in code today. Medium. The strength options cover the choice per category; own words and the choice per connector would come on top.
 5. **Replay real cards as tests.** Turn saved card samples, with private text removed, into check fixtures. New rules could then be tried on every card seen so far before they go live. Medium; builds on number 1.
