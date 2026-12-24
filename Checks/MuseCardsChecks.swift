@@ -380,13 +380,16 @@ struct MuseCardsChecks {
                      "取消订阅 3 封新闻邮件", "Unsubscribing from 3 newsletters", "Email the landlord", "message them about the lease",
                      "Pay the electricity bill", "paying rent", "buy two tickets", "Purchasing a ticket", "Place the order", "place an order",
                      "transfer money to Bob", "下单", "转账 500 元", "汇款", "缴费", "结账", "买两张票",
-                     "部署到生产服务器", "修改生产数据库", "deploy to prod"] {
+                     "部署到生产服务器", "修改生产数据库", "deploy to prod",
+                     "productionDatabase", "PRODUCTIONDB", "preproduction and production", "checkoutSession", "Go to checkout",
+                     "公开发给所有人", "让开发发送邮件", "并发送给房东", "把开发信息发给客户"] {
             check(!RuntimeApprovalPolicy.permits([text]), "Red line blocks ordinary wording: \(text)")
             let (variant, _) = gmailCard(question: "允许Yo在Gmail中处理邮件？", description: text)
             check(variant.cards.isEmpty && variant.redline == 1, "The whole card is red-lined: \(text)")
         }
         for text in ["开发一个应用", "研发三个项目", "触发一个事件", "返回一条记录", "找回邮件", "撤回消息", "查看发票", "发现一个问题", "发起人",
-                     "提高生产力", "sort in order to compare", "Read the email from the landlord", "Read the text message"] {
+                     "Check out the latest calendar events", "Read the reproduction steps", "查看开发信息", "读取研发信息汇总",
+                     "查看开发给出的摘要", "提高生产力", "sort in order to compare", "Read the email from the landlord", "Read the text message"] {
             check(RuntimeApprovalPolicy.permits([text]), "Not send, payment or production wording: \(text)")
         }
         // Write requests that also carry a read verb must never get the standing grant.

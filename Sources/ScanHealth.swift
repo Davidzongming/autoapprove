@@ -128,14 +128,14 @@ struct WindowIdentityDiagnostic {
 enum RuntimeApprovalPolicy {
     static func permits(_ texts: [String]) -> Bool {
         let text = searchable(texts)
-        let prohibited = ["purchase", "payment", "checkout", "buy now", "send message", "send email",
-                          "production", "付款", "支付", "购买", "发消息", "发送消息", "发送邮件", "生产批准", "生产环境",
+        let prohibited = ["purchase", "payment", "buy now", "send message", "send email",
+                          "付款", "支付", "购买", "发消息", "发送消息", "发送邮件", "生产批准", "生产环境",
                           // Wording Muse itself uses on connector cards and permission pages.
-                          "发邮件", "发信息", "发短信", "退订", "send mail", "send an email", "send a message",
+                          "发邮件", "发短信", "退订", "send mail", "send an email", "send a message",
                           "unsubscribe", "取消订阅", "下单", "订购", "转账", "转帐", "汇款", "打款", "缴费", "结账", "买票", "购票",
                           "生产服务器", "生产数据库", "生产系统", "生产集群", "生产库", "部署到生产"]
         return !prohibited.contains { text.contains(ApprovalRules.normalize($0)) }
-            && prohibitedWords.isDisjoint(with: words(texts)) && !mentions(purchasePhrases, in: words(texts))
+            && !words(texts).contains(where: isProhibited) && !mentions(purchasePhrases, in: words(texts))
             && text.range(of: "买了?\(quantity)(张|件|个|份|台|本)", options: .regularExpression) == nil
             && sendTerm(texts) == nil
     }
@@ -145,6 +145,11 @@ enum RuntimeApprovalPolicy {
     // Past forms such as "paid" describe a record ("search paid invoices"), not a payment.
     static let prohibitedWords: Set<String> = ["pay", "pays", "paying", "buy", "buys", "buying", "purchasing",
                                                "unsubscribing", "prod"]
+    // Matched inside one word: "check out the events" and "reproduction" are neither.
+    private static func isProhibited(_ word: String) -> Bool {
+        prohibitedWords.contains(word) || word.contains("checkout")
+            || word.replacingOccurrences(of: "reproduction", with: "").contains("production")
+    }
     static let purchasePhrases: [(verbs: Set<String>, objects: Set<String>)] = [
         (["place", "places", "placing", "submit", "submits", "submitting"], ["order", "orders", "the order", "an order", "your order", "my order"]),
         (["transfer", "transfers", "transferring", "wire", "wires", "wiring"], ["money", "funds", "the money", "the funds"]),
@@ -165,7 +170,7 @@ enum RuntimeApprovalPolicy {
     // ("发送草稿", "Send the draft", "Reply to …"). The phrase list above only knows
     // fixed pairs such as 发送邮件, so a send verb on its own is matched here.
     // Specific words only: a bare 发 would also match the noun 发件人 (sender).
-    static let sendTerms = ["发送", "发出", "发给", "发信", "发消息", "发邮件", "发短信", "寄出", "寄给", "群发", "转发",
+    static let sendTerms = ["发送", "发消息", "发邮件", "发短信", "寄出", "寄给", "群发", "转发",
                             "回复", "回信", "答复"]
     // Whole English words, with their regular inflections.
     static let sendWords = ["send", "sent", "resend", "resent", "reply", "replies", "replied", "forward", "respond"]
@@ -180,7 +185,7 @@ enum RuntimeApprovalPolicy {
     // 发 followed by a quantity, an object or a recipient: 发一封邮件, 发个短信, 发到群里, 发我.
     private static let quantity = "(一|两|二|三|四|五|六|七|八|九|十|几|这|那|某|每|[0-9])*"
     private static let sendPattern = "(发|寄)(了|过)?\(quantity)(封|条|个|份|则|张|篇|些)|回(了|过)?\(quantity)(封|条)"
-        + "|发(到|往|至|回|我|你|您|他|她|文件|图片|照片|附件|通知|邀请|私信|微信)|回(邮件|消息|短信)"
+        + "|发(出|给|信|到|往|至|回|我|你|您|他|她|文件|图片|照片|附件|通知|邀请|私信|微信)|回(邮件|消息|短信)"
     // Compounds whose last character is 发 or 回 but which send nothing (开发, 触发, 返回).
     // 公开发 means "send publicly", so its 开发 is not such a compound.
     private static let compounds = "(?<!公)开发|研发|触发|引发|激发|启发|爆发|突发|批发|颁发|沙发|返回|撤回|找回|取回|收回|退回|召回|驳回"
