@@ -371,6 +371,7 @@ enum MuseAlwaysEligibility {
 
     /// "reschedule" and "untrash" change something just like "schedule" and "trash".
     private static func unprefixed(_ token: String) -> String {
+        if ["recreation", "recreational", "remark", "remarks"].contains(token) { return token }
         for prefix in ["re", "un"] where token.hasPrefix(prefix) { return String(token.dropFirst(prefix.count)) }
         return token
     }

@@ -440,6 +440,15 @@ struct MuseCardsChecks {
         for text in ["pro\u{2063}duction", "View\u{200B}send draft", "pro\u{2068}duction"] {
             check(!RuntimeApprovalPolicy.permits([text]), "Invisible characters are read both ways: \(text.debugDescription)")
         }
+        for text in ["Search Gmail for Best Buy receipts", "查看生产库存"] {
+            check(RuntimeApprovalPolicy.permits([text]), "A name is not a payment or production term: \(text)")
+        }
+        for text in ["Best time to buy tickets", "Buy from Best Buy", "清理生产库", "Best Buy checkout"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "The real term next to it still counts: \(text)")
+        }
+        for text in ["View recreation events", "Search files and remarks"] {
+            check(Eligible.block([text]) == nil, "re- is not always a prefix: \(text)")
+        }
         // Write requests that also carry a read verb must never get the standing grant.
         for text in ["查看收件箱并起草一封邮件", "查看邮件并清空垃圾箱", "查看邮件并加星标", "查看日程并预定会议室", "查看会议并改到周五",
                      "查看设置并启用转接", "查看文件并替换内容", "Allow Yo to draft emails and look at the inbox", "Read and change labels",

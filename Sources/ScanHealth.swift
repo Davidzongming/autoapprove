@@ -165,9 +165,13 @@ enum RuntimeApprovalPolicy {
                           // Wording Muse itself uses on connector cards and permission pages.
                           "发邮件", "发短信", "退订", "send mail", "send an email", "send a message",
                           "unsubscribe", "取消订阅", "下单", "订购", "转账", "转帐", "汇款", "打款", "缴费", "结账", "买票", "购票",
-                          "生产服务器", "生产数据库", "生产系统", "生产集群", "生产库", "部署到生产"]
+                          "生产服务器", "生产数据库", "生产系统", "生产集群", "部署到生产"]
+        let tokens = words(texts)
+        // "Best Buy" is a shop and 生产库存 is stock, not a production database.
+        let named = tokens.indices.filter { !($0 > 0 && tokens[$0] == "buy" && tokens[$0 - 1] == "best") }.map { tokens[$0] }
         return !prohibited.contains { text.contains(ApprovalRules.normalize($0)) }
-            && !words(texts).contains(where: isProhibited) && !mentions(purchasePhrases, in: words(texts))
+            && !named.contains(where: isProhibited) && !mentions(purchasePhrases, in: tokens)
+            && text.range(of: "生产库(?!存)", options: .regularExpression) == nil
             && !sentences(texts).contains(where: checksOut)
             && text.range(of: "买了?\(quantity)(张|件|个|份|台|本)", options: .regularExpression) == nil
             && sendTerm(texts) == nil
