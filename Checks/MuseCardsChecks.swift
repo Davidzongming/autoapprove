@@ -1145,6 +1145,11 @@ struct MuseCardsChecks {
             }
             soon.skipCard(id, method: .accessibility, now: 1_000)
             check(!soon.retriesSoon(id, now: 1_001) && !spent.retriesSoon(id, now: 200), "Quarantine and a spent budget do not count as soon")
+            var both = DetectionGate()
+            both.clicked(id, method: .accessibility, now: 0)
+            _ = both.preflightFailed(id, method: .accessibility, now: 0)
+            both.skipCard(id, method: .accessibility, now: 0.5)
+            check(!both.retriesSoon(id, now: 1), "Quarantine wins over a retry wait")
         }
         scroll.willScroll("new")
         check(refused(decide(scroll)), "One card is scrolled at most once, whatever the scroll returned")
@@ -1204,6 +1209,10 @@ struct MuseCardsChecks {
         scroll.observe(present: ["new"], now: 1932)
         for _ in 1..<MuseScrollPolicy.maxUnsent { scroll.willScroll("new"); scroll.notSent("new") }
         check(decide(scroll, now: 1933) == .scroll, "Its count starts from zero")
+        scroll.willScroll("new")
+        scroll.observe(present: [], now: 1940); scroll.observe(present: [], now: 1941)
+        scroll.observe(present: ["new"], now: 1942)
+        check(refused(decide(scroll, now: 1943)), "A scroll that was sent after failed attempts is not forgotten early")
         if case .refuse(let reason) = decide(scroll, "unread", now: 1912) {
             check(!reason.contains("已存在"), "A card that has not been read completely is not called left over")
         }

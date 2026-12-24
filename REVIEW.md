@@ -87,16 +87,26 @@ A fresh reviewer read the combined code and both parents. **No critical or high 
 | M4 | Low to medium | After a press that did not remove the card, it counted as new and could be scrolled again | Fixed `46baf49` and `44c83c3` |
 | M5 | Low | Scroll log lines could be missing or wrong after a timeout, a pause or an uncertain result | Fixed `44c83c3` |
 | M6 | Low | The new pause names almost never appeared, because an earlier check in each scan still used the old texts | Fixed `e54f7bb` |
-| M7 | Low | The guard in `check.sh` missed most ways to add a press to the scroll code | Fixed `755bfc0`; six kinds of added press or renaming are now caught |
+| M7 | Low | The guard in `check.sh` missed most ways to add a press to the scroll code | Fixed `755bfc0`; with `edeff36`, all seven kinds of added press or renaming that I tried are caught |
 | M8 | Low | Old cards could look new after Muse restarts | Fixed for a restart `e54f7bb`. If Muse first shows an empty page and then loads old cards, they still look new |
 | M9 | Low, suspected | If Muse drops cards outside the window from its tree, scrolling to one card could make the app think another is gone and release its hold | Not fixed. Scrolling by hand has the same effect today |
 
-The reviewer is now checking these fixes as well; the result will be added here.
+The same reviewer then checked these fixes and found no new way to press anything wrongly. Four small points came up, all fixed:
+
+| # | Severity | Finding | Result |
+| --- | --- | --- | --- |
+| F1 | Low to medium | The fix for M3 could scroll while another card was only seconds from its retry, and move that card out of the window | Fixed `35df516` |
+| F2 | Low | Scroll attempts that sent nothing were counted against later cards with the same question | Fixed `35df516` |
+| F3 | Low | After Muse restarted, the reason for not scrolling could be missing from the log | Fixed `35df516`, type-checked only |
+| F4 | Low | The `check.sh` guard did not notice a press added in a new helper function | Fixed `edeff36` |
+
+These last four fixes have not been read by a second reviewer.
+
 
 ### Choices made in the merge
 
 - A used-up scroll is forgotten after a press once the card is gone, or after the request has been gone for 10 minutes. Build 23's own rule stays: disappearing briefly, or pausing and starting again, does not earn a second scroll.
-- An attempt that sent nothing, for example because the mouse was touched, is given back twice. The third one counts as used.
+- An attempt that sent nothing, for example because the mouse was touched, is given back twice. The third one counts as used until that card is gone.
 - One of build 23's checks was changed: after a press, a card now counts as gone after two complete reads without it instead of one, as everywhere else in the app.
 - **The build number still says 23.** Raise it, for example to 24, before building this source, or the logs cannot tell it from the earlier build 23.
 
@@ -115,6 +125,7 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 | Each new check against the old behaviour | Fails, as it should |
 | Type-check of the whole app in release configuration | Passes, but against hand-written stand-ins for AppKit and Accessibility, not Apple's SDK |
 | `check.sh` | Its flow was run with stand-in tools only |
+| After the merge with build 23 | All of the above pass again on the combined code |
 
 ## Not tested
 
