@@ -338,45 +338,58 @@ struct MuseScrollPolicy {
     private var firstSeen: [String: TimeInterval?] = [:]
     private var missing: [String: Int] = [:]
     private var baselineTaken = false
-    private var scrolled = Set<String>()
+    // Requests that used their one scroll, with the time they were confirmed gone. Many Computer
+    // control cards share one question, so the mark must not last for ever.
+    private var scrolled: [String: TimeInterval?] = [:]
+    private var unsent: [String: Int] = [:]
     private var pressedRequests = Set<String>()
+    /// A request that has been gone for this long is a new one when it returns.
+    static let forgetAfter: TimeInterval = 600
+    static let maxUnsent = 3
 
     /// A new run starts without knowing any card's age. Cards already scrolled stay used up.
     mutating func restart() {
         firstSeen = [:]
         missing = [:]
         baselineTaken = false
+        for request in scrolled.keys { scrolled.updateValue(nil, forKey: request) }
     }
 
     /// Call only with a complete read of the main chat.
     mutating func observe(present: Set<String>, now: TimeInterval) {
-        for request in pressedRequests.subtracting(present) {
-            pressedRequests.remove(request)
-            scrolled.remove(request)
-            firstSeen.removeValue(forKey: request)
-            missing[request] = nil
-        }
         for request in present {
             missing[request] = nil
+            if let gone = scrolled[request], let gone {
+                if now - gone >= Self.forgetAfter { forget(request) } else { scrolled.updateValue(nil, forKey: request) }
+            }
             if firstSeen[request] == nil {
                 firstSeen.updateValue(baselineTaken ? now : nil, forKey: request)
             }
         }
-        for request in Array(firstSeen.keys) where !present.contains(request) {
+        let waiting = scrolled.filter { $0.value == nil }.keys
+        for request in Set(firstSeen.keys).union(pressedRequests).union(waiting).subtracting(present) {
             missing[request, default: 0] += 1
-            if missing[request, default: 0] >= 2 {
-                firstSeen.removeValue(forKey: request)
-                missing[request] = nil
-            }
+            // Two complete reads, like everywhere else: one read can miss a card that is still there.
+            guard missing[request, default: 0] >= 2 else { continue }
+            missing[request] = nil
+            firstSeen.removeValue(forKey: request)
+            if pressedRequests.remove(request) != nil { forget(request) }
+            else if scrolled[request] != nil { scrolled.updateValue(now, forKey: request) }
         }
         baselineTaken = true
     }
 
+    private mutating func forget(_ request: String) {
+        scrolled.removeValue(forKey: request)
+        unsent.removeValue(forKey: request)
+    }
+
     func decide(request: String, unique: Bool, detectOnly: Bool, idle: TimeInterval, now: TimeInterval) -> Decision {
-        if scrolled.contains(request) { return .refuse("该卡已滚动过一次，不再滚动") }
+        if scrolled[request] != nil { return .refuse("相同问题的卡已用掉一次滚动，不再滚动") }
         if detectOnly { return .refuse("仅识别模式不滚动") }
         guard unique else { return .refuse("同一处有多张内容相同的卡，无法确定是哪一张，不滚动") }
-        guard let seen = firstSeen[request], let seen else {
+        guard let known = firstSeen[request] else { return .refuse("待批列表尚未完整读取，不滚动") }
+        guard let seen = known else {
             return .refuse("开始扫描时该卡已存在，无法判断新旧，不滚动")
         }
         guard now - seen <= Self.maxAge else { return .refuse("该卡首次看到已超过 \(Int(Self.maxAge / 60)) 分钟，按遗留卡处理，不滚动") }
@@ -385,7 +398,14 @@ struct MuseScrollPolicy {
     }
 
     /// Recorded before the action, so a failed or uncertain scroll also uses the one attempt.
-    mutating func willScroll(_ request: String) { scrolled.insert(request) }
+    mutating func willScroll(_ request: String) { scrolled.updateValue(nil, forKey: request) }
+
+    /// Nothing was sent, for example because the user touched the mouse. The attempt is given
+    /// back a few times, but not without end: each one reads the whole window again.
+    mutating func notSent(_ request: String) {
+        unsent[request, default: 0] += 1
+        if unsent[request, default: 0] < Self.maxUnsent { scrolled.removeValue(forKey: request) }
+    }
 
     /// A press ends that card once it is gone; a later card with the same text is then a new
     /// one. AX can report success for a card that stays, which must not make it new again.

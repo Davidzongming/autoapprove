@@ -1126,7 +1126,40 @@ struct MuseCardsChecks {
         scroll.pressed("new")
         scroll.observe(present: [], now: 40)
         scroll.observe(present: ["new"], now: 41)
-        check(decide(scroll, now: 42) == .scroll, "After a confirmed press, a later card with the same text is a new card")
+        check(refused(decide(scroll, now: 42)), "One missed read after a press does not make the card new")
+        scroll.observe(present: [], now: 43)
+        scroll.observe(present: ["new"], now: 44)
+        scroll.observe(present: [], now: 45)
+        check(refused(decide(scroll, now: 46)), "Missed reads only count in a row")
+        scroll.observe(present: [], now: 46)
+        scroll.observe(present: ["new"], now: 47)
+        check(decide(scroll, now: 48) == .scroll, "After a press and two complete reads without it, a card with the same text is new")
+        // Trigger: Computer control cards share one question. One was scrolled and then answered by the user.
+        scroll.willScroll("new")
+        scroll.observe(present: [], now: 50)
+        scroll.observe(present: [], now: 51)
+        scroll.observe(present: ["new"], now: 51 + MuseScrollPolicy.forgetAfter - 1)
+        check(refused(decide(scroll, now: 651)), "A short absence does not earn a second scroll")
+        scroll.observe(present: [], now: 700)
+        scroll.observe(present: [], now: 701)
+        scroll.restart()
+        scroll.observe(present: [], now: 1290)
+        scroll.observe(present: ["new"], now: 1301)
+        check(refused(decide(scroll, now: 1302)), "Time during a pause does not count as absence")
+        scroll.observe(present: [], now: 1310)
+        scroll.observe(present: [], now: 1311)
+        scroll.observe(present: ["new"], now: 1311 + MuseScrollPolicy.forgetAfter)
+        check(decide(scroll, now: 1912) == .scroll, "A used-up scroll does not disable scrolling for good")
+        // Trigger: the user touches the mouse between the decision and the scroll.
+        for attempt in 1...MuseScrollPolicy.maxUnsent {
+            check(decide(scroll, now: 1912) == .scroll, "A scroll that was never sent is given back \(attempt)")
+            scroll.willScroll("new")
+            scroll.notSent("new")
+        }
+        check(refused(decide(scroll, now: 1912)), "Attempts that never send anything end")
+        if case .refuse(let reason) = decide(scroll, "unread", now: 1912) {
+            check(!reason.contains("已存在"), "A card that has not been read completely is not called left over")
+        }
         var restarted = MuseScrollPolicy()
         restarted.observe(present: [], now: 0)
         restarted.observe(present: ["new"], now: 1)
@@ -1153,6 +1186,15 @@ struct MuseCardsChecks {
         }
         check(chosenPlace(scrollFixture(sidebar: 0, chat: 1)) == "chat", "A card only in the chat is scrolled there")
         check(chosenPlace(scrollFixture(sidebar: 1, chat: 1)) == "sidebar", "A request shown twice is scrolled in the sidebar, not in the chat")
+        nodes = []
+        do {
+            let window = add(nil, "AXWindow"), web = add(window, "AXWebArea", "Hatch")
+            let chat = add(web, "AXGroup", "Computer control的批准请求"), side = add(add(web, "AXGroup", "需要审核"), "AXGroup", "Computer control的批准请求")
+            for (card, label) in [(chat, "此任务内允许"), (side, "始终允许")] {
+                add(card, "AXStaticText", "Read the name of the active application"); add(card, "AXButton", label); add(card, "AXButton", "拒绝")
+            }
+            check(chosenPlace((MuseApprovalPolicy.inspect(nodes, webArea: web), nodes)) == "chat", "Only a copy with an ordinary Allow is scrolled to")
+        }
         check(chosenPlace(scrollFixture(sidebar: 0, chat: 2)) == nil && chosenPlace(scrollFixture(sidebar: 2, chat: 1)) == nil,
               "Two same-text cards in one place are ambiguous")
         let redScroll = scrollFixture(sidebar: 1, chat: 1, text: "Send the draft").0

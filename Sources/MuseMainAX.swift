@@ -202,24 +202,26 @@ enum MuseMainAX {
     /// window first and never presses, activates Muse, or opens another chat.
     /// `stillIdle` is read again immediately before the action.
     static func scrollIntoView(_ card: MuseOffWindowCard, target: TargetIdentity, pid: pid_t, permit: RunPermit,
-                               stillIdle: () -> Bool) -> String {
+                               stillIdle: () -> Bool) -> MuseScrollResult {
+        func unsent(_ reason: String, retry: Bool = true) -> MuseScrollResult { .init(message: "未滚动：\(reason)", mayRetry: retry) }
         let capture = capture(target: target, pid: pid, permit: permit, windowHint: card.window)
-        guard let current = capture.surface, CFEqual(current.window, card.window) else { return "未滚动：主聊天窗口已改变或读取不完整" }
-        guard current.review.redline == 0 else { return "未滚动：主聊天有红线卡" }
+        guard permit.isActive() else { return unsent("本轮扫描已取消") }
+        guard let current = capture.surface, CFEqual(current.window, card.window) else { return unsent("主聊天窗口已改变或读取不完整") }
+        guard current.review.redline == 0 else { return unsent("主聊天有红线卡") }
         guard let copy = MuseScrollPolicy.copy(of: card.request, cards: current.review.cards, nodes: current.nodes),
-              let index = copy.allow, MuseApprovalPolicy.contains(index, under: copy.container, in: current.nodes) else { return "未滚动：卡片已变化或不唯一" }
+              let index = copy.allow, MuseApprovalPolicy.contains(index, under: copy.container, in: current.nodes) else { return unsent("卡片已变化或不唯一") }
         let button = current.elements[index]
-        guard let before = AXReader.frame(button), !current.frame.contains(before) else { return "未滚动：按钮已在窗口内或位置不可读" }
+        guard let before = AXReader.frame(button), !current.frame.contains(before) else { return unsent("按钮已在窗口内或位置不可读") }
         var names: CFArray?
         guard isPressable(button), AXUIElementCopyActionNames(button, &names) == .success,
-              (names as? [String])?.contains(MuseScrollPolicy.scrollAction) == true else { return "未滚动：按钮不支持滚动到可见" }
-        guard permit.isActive(), AXIsProcessTrusted(), target.matches(pid) else { return "未滚动：运行已取消或目标已变化" }
-        guard stillIdle() else { return "未滚动：电脑刚被使用" }
+              (names as? [String])?.contains(MuseScrollPolicy.scrollAction) == true else { return unsent("按钮不支持滚动到可见", retry: false) }
+        guard permit.isActive(), AXIsProcessTrusted(), target.matches(pid) else { return unsent("运行已取消或目标已变化") }
+        guard stillIdle() else { return unsent("电脑刚被使用") }
         AXUIElementSetMessagingTimeout(button, 0.5)
         defer { AXUIElementSetMessagingTimeout(button, 0) }
         let result = AXUIElementPerformAction(button, MuseScrollPolicy.scrollAction as CFString)
-        guard result == .success else { return "滚动未成功（\(result.rawValue)），不点击" }
-        return "已请求把允许按钮滚动到可见，下一轮重新完整核验后才会点击"
+        guard result == .success else { return .init(message: "已请求滚动，结果未确认（\(result.rawValue)），不点击", sent: true) }
+        return .init(message: "已请求把允许按钮滚动到可见，下一轮重新完整核验后才会点击", sent: true)
     }
 
     static func perform(_ candidate: Candidate, permit: RunPermit) -> ApprovalReport {
@@ -745,7 +747,7 @@ extension Detector {
     }
 
     func scrollMuse(_ card: MuseOffWindowCard, target: TargetIdentity, pid: pid_t, permit: RunPermit,
-                    stillIdle: @Sendable () -> Bool) -> String {
+                    stillIdle: @Sendable () -> Bool) -> MuseScrollResult {
         MuseMainAX.scrollIntoView(card, target: target, pid: pid, permit: permit, stillIdle: stillIdle)
     }
 

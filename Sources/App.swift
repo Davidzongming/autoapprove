@@ -598,17 +598,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                 notes.append("\(tag)：\(reason)")
             case .scroll:
                 scrollPolicy.willScroll(card.request)
-                let result = try await AsyncDeadline.run(seconds: permit.remaining, onTimeout: { permit.cancel() }) {
+                // Logged by onFinish, so a scroll that returns after the deadline still leaves a line.
+                _ = try await AsyncDeadline.run(seconds: permit.remaining, onTimeout: { permit.cancel() },
+                                                onFinish: { [weak self] (result: MuseScrollResult) in
+                    await self?.finishScroll(card.request, tag: tag, result: result)
+                }) {
                     await detector.scrollMuse(card, target: target, pid: pid, permit: permit) {
                         Self.idleSeconds() >= MuseScrollPolicy.idleSeconds
                     }
                 }
-                appendLog("\(tag)：\(result)")
                 return
             }
         }
         for note in notes where !lastScrollNotes.contains(note) { appendLog(note) }
         lastScrollNotes = notes
+    }
+
+    private func finishScroll(_ request: String, tag: String, result: MuseScrollResult) {
+        if !result.sent && result.mayRetry { scrollPolicy.notSent(request) }
+        appendLog("\(tag)：\(result.message)")
     }
 
     private func activeSpaceChanged() {
@@ -704,6 +712,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                     }
                 case .absent(let message, let axConfirmed):
                     gate.absent(axConfirmed: axConfirmed)
+                    lastScrollNotes = []
                     scanMessage("absent:\(axConfirmed)", message)
                     candidateLog.reset()
                     setState(message)

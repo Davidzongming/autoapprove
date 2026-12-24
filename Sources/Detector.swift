@@ -76,6 +76,14 @@ enum Inspection {
     case found([Candidate]), absent(String, axConfirmed: Bool), blocked(String), pauseRun(String)
 }
 
+struct MuseScrollResult {
+    let message: String
+    // The request may have reached Muse, whatever it answered.
+    var sent = false
+    // Nothing was sent for a reason that can pass, so the attempt may be given back.
+    var mayRetry = false
+}
+
 /// A verified, unpressed card whose only problem is that its button lies outside the window.
 struct MuseOffWindowCard {
     let request: String
