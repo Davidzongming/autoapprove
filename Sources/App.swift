@@ -593,7 +593,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         for card in cards {
             let tag = "主聊批准：卡 \(card.fingerprint.prefix(12))"
             switch scrollPolicy.decide(request: card.request, unique: card.unique, detectOnly: detectOnly,
-                                       idle: Self.idleSeconds(), now: ProcessInfo.processInfo.systemUptime) {
+                                       couldPress: gate.couldPress(card.promptID), idle: Self.idleSeconds(), now: ProcessInfo.processInfo.systemUptime) {
             case .wait(let reason), .refuse(let reason):
                 notes.append("\(tag)：\(reason)")
             case .scroll:
@@ -704,12 +704,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                     gate.interrupted()
                     scanMessage("blocked:\(message)", message)
                     setState(message)
-                    if !result.museOffWindow.isEmpty {
-                        try await scrollIfAllowed(result.museOffWindow, detector: detector, target: target, pid: pid,
-                                                  detectOnly: detectOnly, permit: roundPermit)
-                    } else {
-                        lastScrollNotes = []
-                    }
+                    try await scrollIfAllowed(result.museOffWindow, detector: detector, target: target, pid: pid,
+                                              detectOnly: detectOnly, permit: roundPermit)
                 case .absent(let message, let axConfirmed):
                     gate.absent(axConfirmed: axConfirmed)
                     lastScrollNotes = []
@@ -721,7 +717,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
                         gate.interrupted()
                         let message = gate.waitingSummary
                         scanMessage("held:\(message)", "扫描仍在运行：候选全部等待；\(message)")
-                        setState(message); return
+                        setState(message)
+                        // A held card must not keep the ones outside the window waiting too.
+                        try await scrollIfAllowed(result.museOffWindow, detector: detector, target: target, pid: pid,
+                                                  detectOnly: detectOnly, permit: roundPermit)
+                        return
                     }
                     scanMessage("found", "扫描命中待批卡；分别取得两次稳定观测")
                     let ready = gate.observe(candidate.key, promptID: candidate.promptID, contentKey: candidate.contentKey,

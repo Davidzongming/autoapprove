@@ -88,6 +88,7 @@ struct MuseScrollResult {
 struct MuseOffWindowCard {
     let request: String
     let fingerprint: String
+    let promptID: PromptWindowIdentity
     let unique: Bool
     let window: AXUIElement
 }

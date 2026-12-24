@@ -551,6 +551,16 @@ struct DetectionGate {
         return true
     }
 
+    /// Whether a press on this card could follow soon. Asked before scrolling to a card, which
+    /// would be a visible action for nothing while the card is held, cooling or out of presses.
+    func couldPress(_ prompt: PromptWindowIdentity, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard mayInspect(prompt, now: now) else { return false }
+        if let key = reclickKey(for: prompt), let history = reclicks[key], history.attempts >= 1 + Self.reclickLimit { return false }
+        return !latched.contains { key, hold in
+            key.mayReferToSameWindow(as: prompt) && !hold.wasSkipped && hold.clickedAt.map { now - $0 <= 25 } == true
+        }
+    }
+
     mutating func nextCandidate<T>(_ candidates: [T], window: (T) -> PromptWindowIdentity,
                                   now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> T? {
         let eligible = candidates.filter { mayInspect(window($0), now: now) }

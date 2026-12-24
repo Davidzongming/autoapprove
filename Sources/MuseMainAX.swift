@@ -144,7 +144,10 @@ enum MuseMainAX {
                   let plan = chosen.plan else {
                 for copy in copies {
                     buttonIssues.append(contentsOf: copy.issues)
-                    if case .none(let note) = copy.decision { notes.append("\(tag(copy))：\(note)") }
+                    if case .none(let note) = copy.decision {
+                        // "No usable Allow" alone would hide that the button is there but outside the window.
+                        notes.append("\(tag(copy))：\(note)" + (copy.issues.isEmpty ? "" : "（\(copy.issues.joined(separator: "，"))）"))
+                    }
                 }
                 return nil
             }
@@ -166,24 +169,26 @@ enum MuseMainAX {
                     targetIsFrontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, isCovered: false),
                 museCard: chosen.card)
         }
+        // Only an ordinary Allow is ever scrolled to, and nothing while a red-lined card is shown.
+        var listed = Set<String>()
+        let offWindow = review.redline > 0 ? [] : options.filter { option in
+            option.card.allow.map(outside.contains) == true && !candidates.contains { $0.museCard?.requestKey == option.card.requestKey }
+                && listed.insert(option.card.requestKey).inserted
+        }.map { option in
+            MuseOffWindowCard(request: option.card.requestKey, fingerprint: option.card.fingerprint,
+                              promptID: option.card.gateIdentity(in: surface.identity),
+                              unique: MuseScrollPolicy.copy(of: option.card.requestKey, cards: review.cards, nodes: surface.nodes) != nil,
+                              window: surface.window)
+        }
         notes = Array(Set(notes)).sorted()
         if !candidates.isEmpty {
-            return InspectionResult(outcome: .found(candidates), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
+            return InspectionResult(outcome: .found(candidates), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes,
+                                    museOffWindow: offWindow)
         }
         if review.redline > 0 {
             return InspectionResult(outcome: .blocked("主聊批准：命中红线，不发送点击"), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
         }
         if review.pending {
-            // Only an ordinary Allow is ever scrolled to. A red-lined window returned above.
-            var listed = Set<String>()
-            let offWindow = options.filter { option in
-                option.card.allow.map(outside.contains) == true && listed.insert(option.card.requestKey).inserted
-            }.map { option in
-                MuseOffWindowCard(request: option.card.requestKey, fingerprint: option.card.fingerprint,
-                                  unique: MuseScrollPolicy.copy(of: option.card.requestKey, cards: review.cards,
-                                                                nodes: surface.nodes) != nil,
-                                  window: surface.window)
-            }
             let steps = Array(Set(buttonIssues)).sorted()
             let detail = steps.isEmpty ? "" : "（\(steps.joined(separator: "，"))）"
             return InspectionResult(outcome: .blocked("主聊批准：待批卡未能完整核验\(detail)，继续读取"),

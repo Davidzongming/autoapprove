@@ -1095,8 +1095,8 @@ struct MuseCardsChecks {
         }
         // Scrolling an off-window card into view (build 23).
         func decide(_ policy: MuseScrollPolicy, _ fingerprint: String = "new", unique: Bool = true, detectOnly: Bool = false,
-                    idle: TimeInterval = 60, now: TimeInterval = 20) -> MuseScrollPolicy.Decision {
-            policy.decide(request: fingerprint, unique: unique, detectOnly: detectOnly, idle: idle, now: now)
+                    couldPress: Bool = true, idle: TimeInterval = 60, now: TimeInterval = 20) -> MuseScrollPolicy.Decision {
+            policy.decide(request: fingerprint, unique: unique, detectOnly: detectOnly, couldPress: couldPress, idle: idle, now: now)
         }
         func refused(_ decision: MuseScrollPolicy.Decision) -> Bool { if case .refuse = decision { return true }; return false }
         func waits(_ decision: MuseScrollPolicy.Decision) -> Bool { if case .wait = decision { return true }; return false }
@@ -1112,6 +1112,28 @@ struct MuseCardsChecks {
         check(refused(decide(scroll, unique: false)), "Cards with the same content are ambiguous and are not scrolled")
         check(decide(scroll, now: 10 + MuseScrollPolicy.maxAge) == .scroll && refused(decide(scroll, now: 11 + MuseScrollPolicy.maxAge)),
               "A card first seen too long ago counts as left over")
+        do {
+            // Trigger: a card on hold, in quarantine, backing off or out of presses moves out of the window.
+            let id = PromptWindowIdentity(pid: 5, accessibilityID: 6, cardFingerprint: "new")
+            var held = DetectionGate()
+            check(held.couldPress(id, now: 0), "An untouched card could be pressed")
+            held.clicked(id, method: .accessibility, now: 0); held.succeeded(id)
+            check(!held.couldPress(id, now: 25) && held.couldPress(id, now: 26), "Not during the hold after a press")
+            held.skipCard(id, method: .accessibility, now: 30)
+            check(!held.couldPress(id, now: 629) && held.couldPress(id, now: 630), "Not in quarantine")
+            var backing = DetectionGate()
+            backing.clicked(id, method: .accessibility, now: 0)
+            _ = backing.preflightFailed(id, method: .accessibility, now: 0)
+            check(!backing.couldPress(id, now: 1.9) && backing.couldPress(id, now: 2), "Not while backing off")
+            var spent = DetectionGate()
+            for press in 0..<6 {
+                let start = Double(press * 30)
+                _ = spent.observe("a", promptID: id, now: start); _ = spent.observe("a", promptID: id, now: start + 1)
+                spent.clicked(id, method: .accessibility, now: start + 1); spent.succeeded(id)
+            }
+            check(!spent.couldPress(id, now: 200) && !spent.couldPress(id, now: 5_000), "Never once all six presses are used")
+            check(waits(decide(scroll, couldPress: false)), "Such a card is not scrolled")
+        }
         scroll.willScroll("new")
         check(refused(decide(scroll)), "One card is scrolled at most once, whatever the scroll returned")
         scroll.observe(present: [], now: 21)

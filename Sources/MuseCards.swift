@@ -384,7 +384,8 @@ struct MuseScrollPolicy {
         unsent.removeValue(forKey: request)
     }
 
-    func decide(request: String, unique: Bool, detectOnly: Bool, idle: TimeInterval, now: TimeInterval) -> Decision {
+    func decide(request: String, unique: Bool, detectOnly: Bool, couldPress: Bool,
+                idle: TimeInterval, now: TimeInterval) -> Decision {
         if scrolled[request] != nil { return .refuse("相同问题的卡已用掉一次滚动，不再滚动") }
         if detectOnly { return .refuse("仅识别模式不滚动") }
         guard unique else { return .refuse("同一处有多张内容相同的卡，无法确定是哪一张，不滚动") }
@@ -393,6 +394,7 @@ struct MuseScrollPolicy {
             return .refuse("开始扫描时该卡已存在，无法判断新旧，不滚动")
         }
         guard now - seen <= Self.maxAge else { return .refuse("该卡首次看到已超过 \(Int(Self.maxAge / 60)) 分钟，按遗留卡处理，不滚动") }
+        guard couldPress else { return .wait("该卡在等待、冷却或已达点击上限，暂不滚动") }
         guard idle >= Self.idleSeconds else { return .wait("电脑正在使用，空闲 \(Int(Self.idleSeconds)) 秒后再滚动") }
         return .scroll
     }
