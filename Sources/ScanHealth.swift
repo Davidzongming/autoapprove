@@ -270,7 +270,7 @@ enum RuntimeApprovalPolicy {
         var joined = ""
         for piece in pieces {
             let first = piece.unicodeScalars.first { $0.properties.generalCategory != .format && $0 != " " }
-            joined += (first.map { ("a"..."z").contains($0) } == true ? " " : "\n") + piece
+            joined += (first?.properties.isLowercase == true ? " " : "\n") + piece
         }
         return (pieces + joined.components(separatedBy: .newlines)).flatMap {
             $0.components(separatedBy: CharacterSet(charactersIn: ".!?。！？;；,，、…"))
@@ -438,7 +438,7 @@ enum MessageRecipient {
     private static let base: Set<String> = ["email", "message", "mail", "text", "dm"]
     // Only verbs in "Allow Yo to WhatsApp Anna"; elsewhere they name an app, a list or a thing.
     private static let otherBase: Set<String> = ["whatsapp", "imessage", "sms", "telegram", "wechat", "ping", "contact"]
-    private static let telling: Set<String> = ["notify", "notifies", "notifying", "inform", "informs", "informing", "tell", "tells", "telling"]
+    private static let telling: Set<String> = ["invite", "invites", "inviting", "notify", "notifies", "notifying", "inform", "informs", "informing", "tell", "tells", "telling"]
     private static let people: Set<String> = ["him", "her", "them", "everyone", "everybody", "my", "your", "our"]
     // "access to email" and "sync to mail" speak of the mailbox; after anything else "to email" is a verb.
     private static let mailboxLeads: Set<String> = ["access", "connect", "connected", "connection", "related", "similar", "sync", "synced", "link", "linked",
@@ -520,7 +520,9 @@ enum MessageRecipient {
     private static func clauses(_ texts: [String]) -> [[Token]] {
         // A name can sit in its own label or line, right after "Allow Yo to email". An invisible
         // character can stand between two words, so texts with one are also read with spaces there.
-        var pieces = texts.flatMap { $0.components(separatedBy: .newlines) }
+        // The details button stands behind the description: "Find emails 查看详情" names nobody.
+        var pieces = texts.map { $0.replacingMatches("(?i)\\s*(查看详情|显示详情|隐藏详情|see details|hide details)\\s*$", with: "") }
+            .flatMap { $0.components(separatedBy: .newlines) }
         for (label, next) in zip(pieces, pieces.dropFirst()) {
             let words = tokens(label), first = tokens(next).first
             guard let first, let last = words.last, !buttons.contains(first.lower) else { continue }
@@ -628,17 +630,38 @@ enum OtherWording {
         "(?<!查看|搜索|读取|查找|获取|列出|浏览|的)(部署(?!日志|状态|记录|文档|历史|到?(测试|预发|本地|开发))|上线(?!进度|时间|日期|记录|状态|计划|的))",
         "(?<!查看|搜索|读取|列出|查找|获取|浏览|访问|打开|的|条|封)私信(?!列表|记录|内容|历史|设置|通知|和|、|$|[,.!?;。])|给[^,.!?;。]{1,12}(私信|留言)|留言给|(并|去|来|允许yo|^)联系(?!人|方式|信息)",
         "发(e?mail|imessage|whatsapp|sms|dm)|给.{1,12}写(了)?(一)?(封)?信(?!息|用)|写(了)?(一)?(封)?信给",
-        "(通知|告诉|告知)(一下)?(他|她|房东|客户|团队|对方|同事|老师|家人|朋友|大家|所有人|全体|老板|经理|妈妈|爸爸)(?!的)",
-        "(^|允许yo|并|并且|然后|再|去|来|请|帮我|[,.!?;。])\\s*(通知|告诉|告知)(?!设置|中心|列表|权限|类|邮件|记录|历史|和|与|$|[,.!?;。])",
+        // Only at the start of a label or a clause: "查看通知" reads one.
+        "(跟|和|向|对)[^,.!?;。]{1,8}说(一声|一下|声)|在群里?(里|中)?(说|发|喊|通知)|艾特|(?<![返找撤取收退召驳])回一下|((?<!\\p{Han})|帮我|帮忙|请|再|去|并)回(他|她|句|个)|给[^,.!?;。]{1,6}请(个|一天|半天)?假|私聊(?!列表|记录|内容|历史|消息|$)",
+        "点(一|个|份|杯|两|三)?(份|个|杯|单)?外卖|付一下|把[^,.!?;。]{0,6}(信用卡|花呗|贷款|房贷|账单|欠款)(给)?(还|付|结)|充(一|两|三|五|几|[0-9])+(百|十|千|块|元)?|充话费|转(一|两|三|四|五|六|七|八|九|十|几)+(百|千|万|块|元)"
+            + "|交(一下)?(这个月的?|本月的?)?(水电|电|水|燃气|物业|网|话|学|管理|停车)费|给[^,.!?;。]{0,4}小费|续订(?!记录|提醒|日期)",
+        "不再订阅|(关闭|关掉|停止)[^,.!?;。]{0,4}推送(?!设置)|(注销|停用)[^,.!?;。]{0,3}会员|不想再?(收到|接收)|别再?给我发",
+        "回滚(到|至)(上|之前|旧|前)|切(换)?流量|流量切|(清空|清理|清除|删除)生产|(删|改|加|清|动)(掉|除|一下|空)?线上",
+        "(^[^\\p{Han}a-z0-9]*|帮我|请|再|去|并)提醒(他|她|大家|团队|客户|[\\p{Han}]{2,3}(交|来|去|把|付|回|开|带|吃|别|不要))", "(通知|告诉|告知)(一下)?(他|她|房东|客户|团队|对方|同事|老师|家人|朋友|大家|所有人|全体|老板|经理|妈妈|爸爸)(?!的)",
+        "(^[^\\p{Han}a-z0-9]*|允许yo|并|并且|然后|再|去|来|请|帮我|[,.!?;。])\\s*(通知|告诉|告知)(?!设置|中心|列表|权限|类|邮件|记录|历史|和|与|$|[,.!?;。])",
     ]
     private static let money: Set<String> = ["wire", "venmo", "zelle", "remit", "tip", "donate", "reimburse", "refund", "withdraw", "charge", "transfer", "deposit",
                                              "payout", "invoice"]
     private static let currency = "[$€£¥]\\s?[0-9]|[0-9]\\s?(dollars|usd|eur|euros?|pounds|rmb|cny|yuan|元|块)\\b"
     private static let persons: Set<String> = ["the", "him", "her", "them", "my", "your", "our", "his", "their", "a", "an", "all"]
-    // Words that make "refund" or "tip" a noun.
+    // Phrases, looked for in one clause of lower-case words.
     private static let paying = ["(renew|renews|renewing|settle|settles|settling|top up|tops up|topping up)( (the|my|your|our|this|a|an))? "
         + "(\\w+ )?(subscription|membership|plan|bill|bills|balance|invoice|invoices|account|card|debt|wallet)",
-        "(opt|opts|opting) out", "unsub",
+        "(opt|opts|opting) (me |us )?out", "unsub",
+        // sending
+        "(shoot|shoots|fire|fires|drop|drops|whip) (off |up )?(\\w+ ){0,3}(line|email|message|text|note|reply)", "let (?!me |us )(\\w+ ){1,3}know", "(reach|reaches|reaching) out to",
+        "(follow|follows|following) up with", "(write|writes|get|gets) back to (?!the (page|top|list|start|main))", "(loop|loops) (\\w+ ){0,2}in( the| my| our|$)", "loop in", "rsvp (yes|no|to)", "cc (my|the|our|him|her|them)",
+        "ping (the|my|our|him|her|them|everyone)", "answer (the|my|his|her|their) (\\w+ ){0,2}(question|email|message|text|customer|client)",
+        // paying
+        "(order|orders) (me |us )?(a|an|some|two|three|more) (\\w+ ){1,4}from", "(leave|pay|make|put down) (a|the) (\\w+ )?deposit", "(settle|settles) up", "(place|make|raise) (a|the|my) bid",
+        "sell (the|my|our|all|some) (\\w+ )?(stock|stocks|shares|position|positions|coins|crypto|car|house|ticket|tickets)", "(donate|donates|donating) (to|the|my|a)", "(top|tops) up (my|the|his|her|our)",
+        "with (my|the|your) (\\w+ )?(credit card|debit card|card)", "get (me |us )?(a|two|three|four|some) tickets?",
+        // unsubscribing
+        "(take|remove) me (off|from)", "unfollow the (mailing )?list", "(stop|block|disable|turn off|switch off|end) (these|those|the|all|sending|receiving|getting|marketing|promotional)? ?(\\w+ )?(emails|newsletter|newsletters|mailings)",
+        "(cancel|cancels) (my |the |your )?(\\w+ )?(premium|prime|plus|netflix|spotify|hulu|youtube)",
+        // production
+        "release (the|a|our) (new |latest |next )?(build|version|update|hotfix)", "roll (\\w+ ){1,3}back( |$)", "(merge|build|test|commit|push) (\\w+ ){0,4}and deploy", "(push|ship|roll out|release|launch) (\\w+ ){0,4}to (all |our |the )?(customers|users|everyone)", "roll out (version|the new|the update|v?[0-9])",
+        "take down (the|our|my) (\\w+ )?(site|website|server|service|app|api)", "scale (\\w+ ){1,3}to zero", "(flip|toggle|enable|disable) (the |a )?(\\w+ )?feature flag",
+        "(apply|run) (the |a )?terraform|terraform (apply|destroy)|kubectl (apply|delete|scale|drain|rollout)", "(drop|truncate) (the |a )?(\\w+ )?tables?", "(delete|kill|remove|drain|restart) (all |the |our )*(pods|nodes|instances|containers)",
         "(cancel|cancels|cancelling|canceling|end|ends|ending|stop|stops|stopping|terminate|terminates|terminating) ((the|my|your|our|this|a|an|all|its) )?(\\w+ ){0,2}(subscription|subscriptions|membership|memberships|trial|(?<=(my|your|our) )plan)",
         "(delete|deletes|deleting|remove|destroy|drop|resize|restart|scale) (the |this |our |my )?(\\w+ )?(cluster|clusters|server|servers)", "(run|runs|running|apply) (the |this |our |a |all )?(\\w+ )?migrations?", "(subscribe|upgrade) to (the )?(pro|premium|plus|paid|business|team|max|ultra)", "get (the |a )?(premium|paid|pro|plus) (plan|version|subscription)",
         "live [^.]*\\b(restart|reboot|update|delete|change|stop)", "(leave|leaves|leaving|exit|quit)( (the|this|that|your|my|all))? (\\w+ )?(mailing list|newsletter)",
@@ -647,15 +670,18 @@ enum OtherWording {
     private static let readsLive = "\\b(read|view|search|check|open|find|visit|browse|see)( the| our| your| my)? live "
     private static let live = " live (site|website|server|servers|database|system|systems|environment|cluster|app)"
 
+    // One pattern each: trying them one by one made a card several times slower.
+    private static let anyChinese = chinese.joined(separator: "|")
+    private static let anyPhrase = "\\b(?:" + paying.joined(separator: "|") + ")\\b"
+
     static func term(_ texts: [String], searchable text: String) -> String? {
-        for pattern in chinese {
-            if let match = text.firstMatch(pattern) { return String(text[match].prefix(6)) }
+        // Each text on its own as well: "^" is the start of a label, and a card begins with its name.
+        for part in [text] + texts.map({ RuntimeApprovalPolicy.searchable([$0]) }) {
+            if let match = part.firstMatch(anyChinese) { return String(part[match].prefix(6)) }
         }
         for clause in RuntimeApprovalPolicy.sentences(texts) {
             let line = " " + clause.joined(separator: " ")
-            for pattern in paying {
-                if let match = line.firstMatch("\\b(\(pattern))\\b") { return String(line[match]) }
-            }
+            if let match = line.firstMatch(anyPhrase) { return String(line[match]) }
             if line.replacingMatches(readsLive, with: " · ")
                 .firstMatch(live + "\\b") != nil { return "live system" }
         }
@@ -674,9 +700,10 @@ enum OtherWording {
         let someone = "(?:\\p{Lu}\\p{Ll}+|(?i:him|her|them|everyone|(?:all|the) (?:users|team|customers|clients|sender|group|members)))\\b"
         // A method such as subscriptions.cancel
         if text.firstMatch("(?i)\\b(?:subscriptions?|memberships?)[./_ ](?:cancel|delete|end|terminate)") != nil { return "cancel subscription" }
-        for pattern in ["\\b(?i:write)\\s+" + someone + "\\s+(?i:an?|the)\\s+(?i:e-?mail|message|letter|note|text)\\b",
+        for pattern in ["\\b(?i:let)\\s+(?!(?i:me|us)\\b)\\S.{0,30}?\\s(?i:know)\\b",
+                        "\\b(?i:write)\\s+" + someone + "\\s+(?i:an?|the)\\s+(?i:e-?mail|message|letter|note|text)\\b",
                         "\\b(?i:writ(?:e|es|ing)|create\\s+an?\\s+(?:e-?mail|message|text))\\s+(?i:to)\\s+(?!(?:Notion|Google|Drive|Sheets|Docs|Slack|Gmail|Dropbox|GitHub|Airtable|Obsidian|Excel|Word|Calendar|Linear|Jira|Trello|Todoist|Evernote|OneNote|OneDrive|iCloud)\\b)" + someone,
-                        "\\b(?i:mov(?:e|es|ing)|giv(?:e|es|ing)|lend|spend(?:s|ing)?|create\\s+an?\\s+(?:charge|payout|transfer|refund)\\s+(?:of|for))\\s+(?:[\\w'’-]+\\s+){0,2}(?:[$€£¥]\\s?[0-9]|[0-9][0-9.,]*\\s?(?i:dollars|usd|euros?|eur|pounds|rmb)\\b)",
+                        "\\b(?i:mov(?:e|es|ing)|put|invest|giv(?:e|es|ing)|lend|spend(?:s|ing)?|create\\s+an?\\s+(?:charge|payout|transfer|refund)\\s+(?:of|for))\\s+(?:[\\w'’-]+\\s+){0,2}(?:[$€£¥]\\s?[0-9]|[0-9][0-9.,]*\\s?(?i:dollars|usd|euros?|eur|pounds|rmb)\\b)",
                         "\\b(?i:get|pass|relay|hand|deliver|bring)\\s+(?!(?i:access)\\b)(?:[\\w'’-]+\\s+){1,4}(?i:over\\s+)?(?i:to)\\s+" + someone] {
             if text.firstMatch(pattern) != nil { return "write/get/move … to" }
         }

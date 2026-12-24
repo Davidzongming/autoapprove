@@ -485,6 +485,36 @@ struct MuseCardsChecks {
                      "Allow Yo to write Anna an email?", "Text 555-1234", "Allow Yo to get this message to Anna?", "Get the file to all users"] {
             check(!RuntimeApprovalPolicy.permits([text]), "This reaches somebody too: \(text)")
         }
+        // Trigger: these were only recognised as the first text of a card, and a card starts with its label.
+        func inspectStrict(_ texts: [String]) -> Int { CardRuling.judge(texts, question: texts[0], connector: "Gmail", strengths: StrengthSettings()).stop == nil ? 0 : 1 }
+        for text in ["通知王芳", "告诉李雷我到了", "联系房东", "请通知王芳", "并通知王芳"] {
+            check(gmailCard(question: readQuestion, description: text).0.redline == 1 && gmailCard(question: text, description: nil).0.redline == 1, "Also in the middle of a card: \(text)")
+        }
+        // Ordinary ways to send, pay, unsubscribe or change production, from a list written without looking at the rules.
+        for text in ["Drop Anna a line about Friday", "Let 王芳 know", "Ｒｅａｃｈ ｏｕｔ\nｔｏ ｔｈｅ ｒｅｃｒｕｉｔｅｒ", "Let Dr. Lee know!", "* 回一下王芳", "**回一下 Anna**", "then 回一下 Anna", "“通知王芳", "- 告诉李雷我到了", "Let the landlord know I'm late", "Shoot an email to the team", "Fire off a quick reply", "Reach out to the recruiter", "Ping the group in Slack",
+                     "Answer the customer's question", "Follow up with the vendor", "Write back to Anna", "RSVP yes to the party", "Loop in the legal team", "CC my manager on the thread", "Get back to Bob",
+                     "跟房东说一声我晚点到", "回一下王芳", "在群里说一下会议改期", "艾特全体成员", "帮我回他一句谢谢", "给老板请个假", "私聊王芳",
+                     "Order a pizza from Domino's", "Reserve a table and leave a deposit", "Settle up with Bob on Splitwise", "Place a bid of $300", "Sell the stock", "Donate to the Red Cross",
+                     "Top up my phone with $20", "Start a free trial with my card", "Get me two tickets for Friday", "点一份外卖", "付一下这个月的房租", "把信用卡还了", "充一百话费", "给王芳转两百块", "续订爱奇艺",
+                     "交一下水电费", "给小费",
+                     "Unfollow the mailing list", "Take me off this list", "Remove me from the subscriber list", "Stop these emails", "Turn off the newsletter", "Disable marketing emails", "Cancel Spotify Premium",
+                     "注销会员账号", "不想再收到推送",
+                     "Push the release to customers", "Merge to main and deploy", "Scale the API to zero", "Flip the feature flag for everyone", "Apply the Terraform plan", "Drop the users table",
+                     "Opt me out of promotions", "不再订阅这份周报", "关闭每日推送", "Put $50 on my card", "Invest 200 dollars in the fund", "Invite Anna to the party", "Create a calendar event and invite Anna", "提醒李雷交报告", "Release the new build", "Roll the deployment back", "清空生产缓存", "把流量切到新版本",
+                     "Roll out version 2.3", "Take down the site", "Delete all pods in the cluster", "回滚到上个版本", "切流量到新集群", "删掉线上的表"] {
+            check(gmailCard(question: readQuestion, description: text).0.redline == 1, "A real action in ordinary words: \(text)")
+        }
+        for text in ["Let me know the result", "Order the list by date", "Find a line in the file", "Get the ticket details", "Read the answer", "Search for follow-up emails", "View the top stories", "Drop the column from the view",
+                     "Disable the filter", "Remove the label from the list", "Take the first item off the list", "Turn off dark mode", "Cancel the reminder", "View the rollout plan", "Apply the filter", "Delete all drafts",
+                     "回到首页", "交通费用报告", "查看外卖记录", "转成 PDF", "查看转换结果", "充电记录", "查看版本历史", "说明文档", "查看群聊", "回顾会议"] {
+            check(gmailCard(question: readQuestion, description: text).0.redline == 0, "This only sounds like one: \(text)")
+        }
+        // Trigger: Muse puts 查看详情 behind the description, which read as a person after "emails".
+        for text in ["Find the latest emails", "Yo wants to find unread messages", "Summarize emails", "Search texts"] {
+            for detail in [" 查看详情", " See details", " 隐藏详情"] {
+                check(RuntimeApprovalPolicy.permits([text + detail]) && inspectStrict([readQuestion, text + detail]) == 0, "The details button is no name: \(text)\(detail)")
+            }
+        }
         // Found by FuzzChecks: Chinese names after "notify", full-width and wrapped amounts, a line break before the name.
         for text in ["Notify 王芳", "Inform 李雷 about it", "Notify\u{A0}王芳", "Notify\n王芳", "Notify\nAnna", "Yo wants to tell 王芳 about it"] {
             check(!RuntimeApprovalPolicy.permits([text]), "This tells somebody: \(text.debugDescription)")
@@ -1501,7 +1531,7 @@ struct MuseCardsChecks {
                 check(unknown(question, description).0.unknown.isEmpty, "Wording a rule knows is not recorded: \(question) \(unknown(question, description).1?.unknown ?? [])")
             }
             // A known word must not hide the rest of the sentence or the card.
-            for (question, description, term) in [("Allow Yo to create a calendar event and invite Anna?", nil, "invite Anna"), ("Allow Yo to create an invoice and issue it to Acme?", nil, "issue it"),
+            for (question, description, term) in [("Allow Yo to create a calendar event and surprise Anna?", nil, "surprise Anna"), ("Allow Yo to create an invoice and issue it to Acme?", nil, "issue it"),
                                                   ("Allow Yo to update the ticket and escalate it to Bob?", nil, "escalate"), ("Allow Yo to create a draft and fire it off?", nil, "fire it off"),
                                                   ("允许Yo修改预订并补差价？", nil, "补差价"), ("允许Yo添加王芳到群聊并打招呼？", nil, "打招呼"), (readQuestion, "deployments.create", "deployments.create"),
                                                   (readQuestion, "Delete the old drafts", "Delete the old drafts"), ("Allow Yo to use your computer to answer Anna?", nil, "answer Anna"),
