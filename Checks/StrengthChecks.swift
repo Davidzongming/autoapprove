@@ -72,6 +72,16 @@ struct StrengthChecks {
             check(pressed(text) == expected, "Reading something that was published is not publishing: \(text) \(pressed(text))")
         }
 
+        for (label, text) in [("SharePoint", "允许Yo在SharePoint中搜索文件？"), ("ShareFile", "Allow Yo to search ShareFile?"), ("Washington Post", "允许Yo在Washington Post中搜索新闻？"),
+                              ("Gmail", "Allow Yo to search the New York Post for news?"), ("Drive", "允许Yo在共享文件夹中查找？"), ("Drive", "允许Yo在共享日历中查看日程？"),
+                              ("Drive", "允许Yo查看共享的文件？"), ("Drive", "允许Yo查看朋友分享的照片？"), ("Drive", "允许Yo查看今天发布的新闻？"), ("Drive", "允许Yo查看发布说明？"),
+                              ("Drive", "允许Yo查找发表的论文？"), ("LinkedIn", "Allow Yo to read this LinkedIn post?"), ("Gmail", "Allow Yo to view earnings per share?")] {
+            check(pressed([[text]], label: "\(label)的批准请求", StrengthSettings()) != .nothing, "A name or a noun publishes nothing: \(label) \(text)")
+        }
+        for (label, text) in [("SharePoint", "允许Yo在SharePoint中共享文件？"), ("ShareFile", "Share the file"), ("Share", "Share the file"), ("Washington Post", "Post the article")] {
+            check(pressed([[text]], label: "\(label)的批准请求", StrengthSettings()) == .nothing, "The name of the connector hides no publishing: \(label) \(text)")
+        }
+
         // Named person: a real message is never pressed; a card that only reads one is an option.
         let namedReads = ["Read messages Anna wrote", "Search emails Anna received", "List messages Bob left", "Find emails Anna Smith wrote", "Read message Anna wrote",
                           "Find out who emailed Anna", "View emails Anna"]
@@ -196,6 +206,10 @@ struct StrengthChecks {
         check(notes("允许Yo在Gmail中访问邮件？").contains("访问请求（严格）") && notes("Allow access to mail", strengths: everything).contains("访问请求（宽松）"),
               "Access is explained too")
         check(!notes("Read messages Anna wrote").contains("Anna") && !notes("Message Anna").contains("Anna"), "The log does not repeat the name")
+        // Only real actions stop scrolling; a strict category may stay on screen all day.
+        check(inspect([["Pay the bill"]], strengths: StrengthSettings()).realActions == 1
+            && inspect([["Share the file"]], strengths: StrengthSettings()).realActions == 0
+            && inspect([["Share the file"]], strengths: StrengthSettings()).redline == 1, "A strict category is not counted as a real action")
         check(notes(read).isEmpty, "Nothing to explain on a plain read request")
         print("PASS: \(count) strength checks: four categories, two languages, sixteen settings, real actions always blocked")
     }

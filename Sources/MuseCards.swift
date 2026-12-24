@@ -69,6 +69,8 @@ enum MuseApprovalPolicy {
     struct Result {
         var cards: [MuseCard] = []
         var redline = 0
+        // Those of them that are real actions, blocked under every setting.
+        var realActions = 0
         var incomplete = 0
         var pending = false
         // Which category, strength and word decided, for the log.
@@ -151,6 +153,7 @@ enum MuseApprovalPolicy {
             let ruling = CardRuling.judge(allText, question: question, connector: connector, strengths: strengths)
             for finding in [ruling.stop].compactMap({ $0 }) + ruling.limits where !result.rulings.contains(finding) { result.rulings.append(finding) }
             guard ruling.stop == nil else {
+                if ruling.stop?.category == nil { result.realActions += 1 }
                 result.redline += 1
                 redKeys.insert(requestKey)
                 continue

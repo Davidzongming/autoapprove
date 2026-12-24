@@ -50,7 +50,7 @@ struct CardRuling {
             guard MessageRecipient.uses(texts).allSatisfy(\.clearNoun), clearlyReads() else { return stopped(nil, term) }
             ruling.limits.append(Finding(category: .namedPerson, strength: .relaxed, term: term))
         }
-        if let term = PublishingRules.term(texts) {
+        if let term = PublishingRules.term(texts, connector: connector) {
             guard strengths[.publishing] == .relaxed else { return stopped(.publishing, term) }
             ruling.limits.append(Finding(category: .publishing, strength: .relaxed, term: term))
         }
@@ -71,9 +71,11 @@ struct CardRuling {
 enum PublishingRules {
     private static let terms = ["发布", "发帖", "发贴", "发推", "发微博", "发朋友圈", "发动态", "发表", "张贴", "刊登", "分享", "共享", "设为公开", "改为公开"]
     // Things that were published or shared before, read rather than published now.
-    private static let harmless = "(查看|搜索|读取|列出|访问|浏览|打开|查找|获取|查询)(你的|您的|我的|所有|全部)?(共享|分享)"
+    private static let harmless = "(查看|搜索|读取|列出|访问|浏览|打开|查找|获取|查询)(你的|您的|我的|所有|全部)?发布(说明|记录|日志|历史)|(共享|分享|发布|发表)的"
+        + "|在(你的|您的|我的)?共享(文件夹|日历|云端硬盘|云盘|邮箱|收件箱|相册)(中|里|内)"
+        + "|(查看|搜索|读取|列出|访问|浏览|打开|查找|获取|查询)(你的|您的|我的|所有|全部)?(共享|分享)"
         + "(日历|文件夹|云端硬盘|云盘|文件|文档|链接|收件箱|邮箱|表格|相册|记录)(?![^,.!?;。]*(给|到|至))"
-        + "|(与|和)(我|你|您)(共享|分享)|(共享|分享)给(我|你|您)|已(共享|分享|发布|发表)|(新|最近|最新|刚|刚刚|所)发布的|发布(日期|时间|会|者|于)"
+        + "|(与|和)(我|你|您)(共享|分享)|(共享|分享)给(我|你|您)|已(共享|分享|发布|发表)|发布(日期|时间|会|者|于)"
 
     private static let publish: Set<String> = ["publish", "publishes", "publishing", "republish", "republishing"]
     private static let postBase: Set<String> = ["post", "repost", "tweet", "retweet", "crosspost"]
@@ -87,7 +89,14 @@ enum PublishingRules {
     private static let objects: Set<String> = ["a", "an", "the", "this", "that", "these", "those", "it", "them", "your", "my", "his", "her", "their", "our",
                                                "to", "some", "all", "every", "new"]
 
-    static func term(_ texts: [String]) -> String? {
+    // Names that contain one of the words.
+    private static let names = "(?i)\\b(share ?point|share ?file|(washington|new york|huffington|jerusalem|bangkok|denver) post)\\b"
+
+    static func term(_ texts: [String], connector: String?) -> String? {
+        let texts = texts.map { text in
+            guard let connector, PublishingRules.term(in: RuntimeApprovalPolicy.words([connector]) + ["x"]) != connector.lowercased() else { return text }
+            return text.replacingOccurrences(of: connector, with: " · ", options: .caseInsensitive)
+        }.map { $0.replacingOccurrences(of: names, with: " · ", options: .regularExpression) }
         let text = RuntimeApprovalPolicy.withoutCompounds(RuntimeApprovalPolicy.searchable(texts))
             .replacingOccurrences(of: harmless, with: "·", options: .regularExpression)
         if let term = terms.first(where: text.contains) { return term }
@@ -99,7 +108,10 @@ enum PublishingRules {
             let word = tokens[index]
             let before = index > 0 ? tokens[index - 1] : "", next = index + 1 < tokens.count ? tokens[index + 1] : ""
             if publish.contains(word) { return word }
-            let noun = RuntimeApprovalPolicy.nounLeads.contains(before) || postKinds.contains(before)
+            let earlier = index > 1 ? tokens[index - 2] : ""
+            // "this LinkedIn post", "earnings per share"
+            let noun = RuntimeApprovalPolicy.nounLeads.contains(before) || postKinds.contains(before) || before == "per"
+                || before == "in" && earlier == "linked" || ["this", "that", "a", "an", "each", "every"].contains(earlier) && before != "and"
             if postBase.contains(word), !noun, !postCompounds.contains(next) { return word }
             if postDoing.contains(word), !noun { return word }
             // "Yo posts the update" publishes, "search posts" and "posts about housing" do not.

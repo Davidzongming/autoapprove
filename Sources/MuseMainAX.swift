@@ -171,9 +171,9 @@ enum MuseMainAX {
                     targetIsFrontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, isCovered: false),
                 museCard: chosen.card, strengths: strengths)
         }
-        // Only an ordinary Allow is ever scrolled to, and nothing while a red-lined card is shown.
+        // Only an ordinary Allow is ever scrolled to, and nothing while a real action is waiting.
         var listed = Set<String>()
-        let offWindow = review.redline > 0 ? [] : options.filter { option in
+        let offWindow = review.realActions > 0 ? [] : options.filter { option in
             option.card.allow.map(outside.contains) == true && !candidates.contains { $0.museCard?.requestKey == option.card.requestKey }
                 && listed.insert(option.card.requestKey).inserted
         }.map { option in
@@ -188,7 +188,8 @@ enum MuseMainAX {
                                     museOffWindow: offWindow)
         }
         if review.redline > 0 {
-            return InspectionResult(outcome: .blocked("主聊批准：命中红线或严格类别，不发送点击"), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes)
+            return InspectionResult(outcome: .blocked("主聊批准：命中红线或严格类别，不发送点击"), emptyWindows: [], museEvidence: evidence, museDiscovery: recovery, museNotes: notes,
+                                    museOffWindow: offWindow)
         }
         if review.pending {
             let steps = Array(Set(buttonIssues)).sorted()
@@ -214,7 +215,7 @@ enum MuseMainAX {
         let capture = capture(target: target, pid: pid, permit: permit, strengths: card.strengths, windowHint: card.window)
         guard permit.isActive() else { return unsent("本轮扫描已取消") }
         guard let current = capture.surface, CFEqual(current.window, card.window) else { return unsent("主聊天窗口已改变或读取不完整") }
-        guard current.review.redline == 0 else { return unsent("主聊天有红线卡") }
+        guard current.review.realActions == 0 else { return unsent("主聊天有红线卡") }
         guard let copy = MuseScrollPolicy.copy(of: card.request, cards: current.review.cards, nodes: current.nodes),
               let index = copy.allow, MuseApprovalPolicy.contains(index, under: copy.container, in: current.nodes) else { return unsent("卡片已变化或不唯一") }
         let button = current.elements[index]
