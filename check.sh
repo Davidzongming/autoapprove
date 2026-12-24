@@ -61,7 +61,12 @@ if printf '%s\n' "$callers" | grep -n 'PerformAction' ||
 fi
 # A press hidden in a new helper would add an action somewhere: Allow, Always allow and the scroll are all there are.
 [ "$(grep -oE 'PerformAction' Sources/MuseMainAX.swift | wc -l)" -eq 3 ] || scroll_fail 'MuseMainAX.swift must contain exactly three actions'
-if grep -n 'PerformAction' Sources/App.swift; then scroll_fail 'App.swift must not act on Muse itself'; fi
+# Detector.swift holds the older detector, which build.sh leaves out of the app.
+if grep -nE 'PerformAction|CGEvent *\(|CGEventPost|SetAttributeValue' $(ls Sources/*.swift | grep -vE '/(MuseMainAX|Detector)\.swift$'); then
+    scroll_fail 'only MuseMainAX.swift may act on Muse'
+fi
+if grep -nE 'CGEvent *\(|CGEventPost|SetAttributeValue' Sources/MuseMainAX.swift; then scroll_fail 'MuseMainAX.swift may only use AX actions'; fi
+[ "$(grep -oE 'PerformAction' Sources/Detector.swift | wc -l)" -eq 2 ] || scroll_fail 'Detector.swift must contain exactly its two old actions'
 echo 'PASS: 1 scroll path only scrolls (no press, focus or window action)'
 plutil -lint Resources/Info.plist
 if [ -d 'dist/AutoApprove.app' ]; then
