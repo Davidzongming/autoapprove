@@ -135,7 +135,14 @@ enum ReadingRules {
         + "|purchase (?:history|histories|receipts?|confirmations?)|production (?:logs|metrics|alerts|errors|dashboards?|reports|status))\\b"
     private static let records = chinese + "|" + english
     // "messages Anna wrote", "emails Anna", "who emailed Anna": the name and what that person did.
-    private static let named = "\\b(emails?|messages?|mails?|texts?|emailed|messaged|texted)(?:(?:\\s+\\p{Lu}[\\p{L}'’-]*){1,2}\\s+(?:wrote|left|received|got|has|had)\\b|\\s+\\p{Lu}[\\p{L}'’-]*)"
+    private static let named = "\\b(emails?|messages?|mails?|texts?|emailed|messaged|texted)(?:\\s+\\p{Lu}[\\p{L}'’-]*){1,2}\\s+(?:wrote|left|received|got|has|had)\\b"
+        + "|\\b(emails|messages|mails|texts|emailed|messaged|texted)\\s+\\p{Lu}[\\p{L}'’-]*"
+    // Nouns that are also verbs: "email", "page all users". Harmless only right after one of the words
+    // that make them a noun or read them.
+    private static let nounOnly: Set<String> = ["email", "mail", "message", "page", "file", "document", "slack"]
+    private static let nounBefore: Set<String> = ["the", "a", "an", "my", "your", "this", "that", "any", "last", "latest", "past", "recent", "newest", "in", "from", "of",
+                                                  "on", "about", "by", "for", "read", "reads", "reading", "view", "search", "find", "get", "list", "browse", "fetch", "see",
+                                                  "summarize", "query", "google", "gmail", "outlook", "slack", "notion"]
 
     private static let words: Set<String> = [
         "allow", "yo", "your", "assistant", "wants", "want", "would", "like", "to", "needs", "need", "the", "a", "an", "my", "all", "any", "this", "that", "these",
@@ -159,7 +166,10 @@ enum ReadingRules {
     /// and every other word on the card, in every label, is known to be harmless.
     static func onlyReads(_ texts: [String], question: String, connector: String?) -> Bool {
         let rest = texts.map(withoutRecords)
-        return RuntimeApprovalPolicy.redTerm(rest) == nil
+        // The names stay on for this one: "message Bob" is only seen with the name.
+        let unnamed = texts.map(withoutRecordsOnly)
+        return RuntimeApprovalPolicy.redTerm(unnamed) == nil && MessageRecipient.uses(unnamed).allSatisfy(\.clearNoun)
+            && RuntimeApprovalPolicy.redTerm(rest) == nil && texts.allSatisfy(keepsNouns)
             && MuseAlwaysEligibility.block(rest, question: withoutRecords(question), connector: connector) == nil
             && texts.allSatisfy { isButtonOrLabel($0) || (readsItsRecords($0) && isHarmless($0, connector: connector)) }
     }
@@ -174,9 +184,26 @@ enum ReadingRules {
         String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.properties.generalCategory != .format })).precomposedStringWithCompatibilityMapping
     }
 
-    private static func withoutRecords(_ text: String) -> String {
+    private static func withoutRecordsOnly(_ text: String) -> String {
         plain(text).replacingOccurrences(of: records, with: " ▣ ", options: [.regularExpression, .caseInsensitive])
-            .replacingOccurrences(of: named, with: "$1", options: .regularExpression)
+    }
+
+    private static func withoutRecords(_ text: String) -> String {
+        withoutRecordsOnly(text).replacingOccurrences(of: named, with: "$1$2", options: .regularExpression)
+    }
+
+    private static let breaks = CharacterSet(charactersIn: ".!?;:,。！？；：，、…()（）\n")
+
+    private static func keepsNouns(_ text: String) -> Bool {
+        withoutRecordsOnly(text).components(separatedBy: breaks).allSatisfy { clause in
+            // Chinese on either side ends an English phrase: "查看付款记录和email".
+            let tokens = clause.replacingOccurrences(of: "\\p{Han}+|▣", with: " · ", options: .regularExpression).lowercased().split(whereSeparator: \.isWhitespace)
+            return tokens.indices.allSatisfy { index in
+                guard nounOnly.contains(String(tokens[index].filter(\.isLetter))) else { return true }
+                return index > 0 && nounBefore.contains(String(tokens[index - 1])) || index > 0 && tokens[index - 1] == "·" && index + 1 < tokens.count && tokens[index + 1] == "·"
+                    && !clause.contains("和") && !clause.contains("或")
+            }
+        }
     }
 
     private static func isHarmless(_ text: String, connector: String?) -> Bool {

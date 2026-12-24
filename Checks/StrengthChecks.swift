@@ -128,6 +128,16 @@ struct StrengthChecks {
                     && pressed([[lead], [lead, action]], everything) == .nothing, "Nor in its own label or on one copy: \(lead) | \(action)")
             }
         }
+        // Trigger: the name was taken off the card before the red line looked for a recipient.
+        for lead in ["View payment reminders", "Allow Yo to view payment history", "Read messages Anna wrote", "查看付款记录", "Read production logs"] {
+            for action in ["message Bob", "email Bob", "text Bob", "mail Bob", "emailing Bob", "message Bob Smith", "messages Bob", "email Bob the total", "mail it", "email it",
+                           "mail your document to Google", "email my account", "email all users", "mail this to Google", "page all users", "slack users", "file it", "message in Slack", "email", "发给Bob"] {
+                for joint in [" and ", ", ", ". ", "\n", " or ", "，", "和"] {
+                    check(pressed(lead + joint + action, strengths: everything) == .nothing, "A send after a record: \(lead)\(joint)\(action)")
+                }
+                check(pressed(lead, action, strengths: everything) == .nothing, "or in its own label: \(lead) | \(action)")
+            }
+        }
         for text in ["查看账单，支付明细中的金额", "查看邮件，支付明细中的金额", "查看邮件和支付明细中的金额", "查看订单，支付流水中的欠款", "查看商品，购买历史的书", "查看账单并支付流水",
                      "View the bill and pay slips", "View messages, pay slips", "Search and purchase history", "Get the payment receipts over to Bob",
                      "Get payment confirmation from the bank by wiring $500", "支付流水", "Pay stubs"] {
