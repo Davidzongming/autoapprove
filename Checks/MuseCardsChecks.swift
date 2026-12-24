@@ -225,7 +225,7 @@ struct MuseCardsChecks {
 
         // Fixtures copied from live accessibility dumps taken on 2026-12-13 (device name replaced).
         let isolate = "\u{2068}", pop = "\u{2069}"
-        func gmailCard(question: String, description: String, expandedDetails: Bool = false, service: String = "Gmail",
+        func gmailCard(question: String, description: String?, expandedDetails: Bool = false, service: String = "Gmail",
                        details: [(String, String)] = [("主机", "gmail"), ("方法", "users.messages.list"),
                                                       ("路径", "/users.messages.list"),
                                                       ("政策", "connector.gmail.users.messages.list"),
@@ -238,7 +238,7 @@ struct MuseCardsChecks {
             let shell = add(page, "AXGroup", expanded: false)
             let c = add(shell, "AXGroup", "\(service)的批准请求", expanded: false)
             add(c, "AXStaticText", question, expanded: false)
-            add(c, "AXButton", description + (expandedDetails ? " 隐藏详情" : " 查看详情"), expanded: expandedDetails)
+            add(c, "AXButton", (description ?? "") + (expandedDetails ? " 隐藏详情" : " 查看详情"), expanded: expandedDetails)
             if expandedDetails {
                 let list = add(c, "AXList", expanded: false)
                 for (term, value) in details {
@@ -480,6 +480,32 @@ struct MuseCardsChecks {
             check(!RuntimeApprovalPolicy.permits([text]), "This reaches somebody: \(text.debugDescription)")
         }
         check(!RuntimeApprovalPolicy.permits(["Allow Yo to email", "anna"]), "A lower-case name in its own label is still the recipient")
+        for text in ["Email group", "Message group", "Email manager", "Text sender", "Email recipients", "Read notes and email group", "Read notes, email sender",
+                     "Read notes and message group", "允许Yo给王芳私信？", "允许Yo通知王芳？", "允许Yo给王芳留言？", "允许Yo查看并留言给王芳？", "允许Yo查看文件并通知王芳？", "允许Yo搜索并联系房东？",
+                     "Allow Yo to write Anna an email?", "Text 555-1234", "Allow Yo to get this message to Anna?", "Get the file to all users"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "This reaches somebody too: \(text)")
+        }
+        for text in ["允许Yo开通付费会员？", "Allow Yo to transfer 500 to Bob?", "Allow Yo to subscribe to Pro?", "Allow Yo to get the premium plan?", "允许Yo查看航班并订票？", "允许Yo查看并买入股票？",
+                     "Allow Yo to view the invoice and wire 500 to Bob?", "Allow Yo to view the live site and restart it?", "允许Yo查看线上日志并重启？", "Allow Yo to read emails and unsub?"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "A payment, unsubscribe or production change: \(text)")
+        }
+        // Always allow needs one plain read. Anything after "and", a comma or "to" must be known.
+        for text in ["Allow Yo to read the thread and ping Anna?", "Allow Yo to find Anna and WhatsApp Anna?", "Allow Yo to look up Anna and message on Slack?",
+                     "Allow Yo to read notes and email about dinner to Anna?", "Allow Yo to view plans and upgrade?", "Allow Yo to view logs and restart the server?",
+                     "Allow Yo to view pods and terminate them?", "Allow Yo to find newsletters and get off the list?", "Allow Yo to search flights and frobnicate them?",
+                     "Allow Yo to search flights, frobnicate them", "Allow Yo to frobnicate the list?", "Allow Yo to get the gold status?", "Allow Yo to view logs?\nRestart the server",
+                     "允许Yo查看日志并搞定它？", "允许Yo查看日志，搞定它？", "允许Yo把列出的文件搞定？", "允许Yo查看日志然后重启？", "Allow Yo to list files & nuke them?"] {
+            for card in [gmailCard(question: text, description: "x").0, gmailCard(question: readQuestion, description: text).0] {
+                check(card.cards.allSatisfy { $0.alwaysBlock != nil }, "More than one plain read never gets Always allow: \(text)")
+            }
+        }
+        for text in ["Allow Yo to search emails and attachments in Gmail?", "Allow Yo to list events from December 1 to 5?", "Yo wants to find emails related to the trip.",
+                     "Allow Yo to view files, folders and comments?", "Allow Yo to get your calendar events?", "Yo wants to find and read the latest emails.",
+                     "允许Yo搜索并读取邮件？", "允许Yo查看邮件和附件？", "允许Yo从Drive中读取文件？", "允许Yo列出日程、会议和提醒？"] {
+            for card in [gmailCard(question: text, description: nil).0, gmailCard(question: readQuestion, description: text).0] {
+                check(card.cards.count == 1 && card.cards[0].alwaysBlock == nil, "A plain read keeps Always allow: \(text) \(card.cards.first?.alwaysBlock ?? "blocked")")
+            }
+        }
         // Paying, unsubscribing and production in other words.
         for text in ["允许Yo付费？", "付钱", "付定金", "付500元", "付清余额", "充值", "续费", "交房租", "发红包给王芳", "买单", "刷卡", "结清余额", "还信用卡", "打赏主播", "汇500元", "转500元给王芳",
                      "Allow Yo to wire $500 to Bob?", "transfer $500 to Bob", "Venmo Bob $20", "Reimburse Bob", "Refund the customer", "Charge the card", "Tip the driver",
@@ -491,7 +517,7 @@ struct MuseCardsChecks {
         }
         for text in ["查看付费内容", "Find the refund policy", "Search for a refund from Amazon", "Read the tip of the day", "View the live site", "Search live events", "查看私信", "查看通知",
                      "查看通知设置", "联系人列表", "离线上传", "Find the charge on my card", "Read the withdrawal rules", "Deploy the app to staging", "部署到测试环境", "查看部署记录", "查看上线时间", "Read the deploy logs", "View the wire format", "Transfer window news", "支持充电桩查询",
-                     "Read the notes to tell which is newest", "Tell me the result", "Notify me when it is done", "查看转发量统计".replacingOccurrences(of: "转发", with: "阅读")] {
+                     "Read the notes to tell which is newest", "允许Yo查看通知客户的邮件？", "允许Yo列出部署？", "允许Yo查看付费计划？", "允许Yo查看项目上线进度？", "Allow Yo to view rollback history?", "允许Yo查看群聊、私信和频道？", "Allow Yo to view reactions to message 123?", "Allow Yo to convert image to text?", "Allow Yo to subscribe to mail events?", "Email Group", "Message Recipients", "Tell me the result", "Notify me when it is done", "查看转发量统计".replacingOccurrences(of: "转发", with: "阅读")] {
             check(RuntimeApprovalPolicy.permits([text]), "This changes and sends nothing: \(text)")
         }
         // Names of fields, connectors and API methods are not recipients.
@@ -544,7 +570,7 @@ struct MuseCardsChecks {
         }
         for (question, eligible) in [("允许Yo在\(isolate)Google Search\(pop)中\(isolate)后台同步\(pop)？", false),
                                      ("允许Yo在\(isolate)Google Search\(pop)中\(isolate)查看数据\(pop)？", true)] {
-            let (named, _) = gmailCard(question: question, description: "Yo 想要处理数据。", service: "Google Search")
+            let (named, _) = gmailCard(question: question, description: "Yo 想要了解数据。", service: "Google Search")
             check(named.cards.count == 1 && (named.cards[0].alwaysBlock == nil) == eligible,
                   "A read verb in the connector name does not count: \(question)")
         }

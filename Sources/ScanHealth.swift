@@ -227,9 +227,9 @@ enum RuntimeApprovalPolicy {
         let named = tokens.indices.filter { !($0 > 0 && tokens[$0] == "buy" && tokens[$0 - 1] == "best") }.map { tokens[$0] }
         if let word = named.first(where: isProhibited) { return word }
         if mentions(purchasePhrases, in: tokens) { return "order/transfer" }
-        if text.range(of: "生产库(?!存)", options: .regularExpression) != nil { return "生产库" }
+        if text.firstMatch("生产库(?!存)") != nil { return "生产库" }
         if sentences(texts).contains(where: checksOut) { return "check out" }
-        if let match = text.range(of: "买了?\(quantity)(张|件|个|份|台|本)", options: .regularExpression) { return String(text[match]) }
+        if let match = text.firstMatch("买了?\(quantity)(张|件|个|份|台|本)") { return String(text[match]) }
         return sendTerm(texts) ?? MessageRecipient.sendTerm(texts) ?? OtherWording.term(texts, searchable: text)
     }
 
@@ -339,10 +339,10 @@ enum RuntimeApprovalPolicy {
     static func sendTerm(_ texts: [String]) -> String? {
         let text = searchable(texts)
         if let term = sendTerms.first(where: { text.contains(ApprovalRules.normalize($0)) }) { return term }
-        let certain = text.replacingOccurrences(of: harmless, with: "·", options: .regularExpression)
+        let certain = text.replacingMatches(harmless, with: "·")
         if let term = certainTerms.first(where: certain.contains) { return term }
         let plain = withoutCompounds(text)
-        if let match = plain.range(of: sendPattern, options: .regularExpression) { return String(plain[match]) }
+        if let match = plain.firstMatch(sendPattern) { return String(plain[match]) }
         let forms = Set(sendWords.flatMap(inflections))
         let tokens = words(texts)
         return tokens.first { forms.contains($0) } ?? (sentences(texts).contains(where: messagesSomeone) ? "email/message" : nil)
@@ -350,7 +350,7 @@ enum RuntimeApprovalPolicy {
 
     /// 开发布局 does not contain 发布.
     static func withoutCompounds(_ text: String) -> String {
-        text.replacingOccurrences(of: compounds, with: "·", options: .regularExpression)
+        text.replacingMatches(compounds, with: "·")
     }
 
     /// Lowercased ASCII words; camelCase and dotted API names are split.
@@ -442,7 +442,7 @@ enum MessageRecipient {
     private static let people: Set<String> = ["him", "her", "them", "everyone", "everybody", "my", "your", "our"]
     // "access to email" and "sync to mail" speak of the mailbox; after anything else "to email" is a verb.
     private static let mailboxLeads: Set<String> = ["access", "connect", "connected", "connection", "related", "similar", "sync", "synced", "link", "linked",
-                                                    "attached", "add", "added", "save", "saved", "export", "exported", "changes", "back", "convert", "speech", "respect",
+                                                    "attached", "image", "images", "audio", "video", "photo", "pdf", "reactions", "replies", "subscribe", "add", "added", "save", "saved", "export", "exported", "changes", "back", "convert", "speech", "respect",
                                                     "due", "regard", "limited"]
     private static let doing: Set<String> = ["emailing", "messaging", "mailing", "texting"]
     private static let plural: Set<String> = ["emails", "messages", "mails", "texts", "dms"]
@@ -461,11 +461,12 @@ enum MessageRecipient {
         "provider", "queue", "records", "search", "server", "service", "settings", "signature", "snippet", "snippets", "statistics", "stats", "subject",
         "subjects", "summaries", "summary", "system", "template", "templates", "thread", "threads", "tool", "tools", "trends", "volume",
         "from", "in", "on", "about", "for", "to", "with", "of", "and", "or", "is", "was", "are", "were", "has", "that", "which", "at", "via", "containing",
-        "received", "sorted", "by", "within", "query", "date", "dates", "sender", "senders", "recipient", "recipients", "text", "type", "size", "status", "title",
+        "received", "sorted", "by", "within", "query", "date", "dates", "text", "type", "size", "status", "title",
         "name", "number", "limit", "page", "pages", "results", "receipt", "receipts", "invoice", "invoices", "contains", "per", "get", "center", "centre", "edit", "triage",
-        "time", "max", "order", "sort", "category", "categories", "priority", "source", "activity", "overview", "board", "group", "groups", "report", "reports", "reader",
-        "manager", "assistant", "scheduler", "backup", "export", "newsletter", "newsletters", "chat", "chats", "today", "yesterday", "email", "mail", "between", "since", "before", "after", "where", "when", "as", "if", "but", "not", "i",
+        "time", "max", "order", "sort", "category", "categories", "priority", "source", "activity", "overview", "report", "reports", "scheduler", "backup", "export", "newsletter", "newsletters", "chat", "chats", "today", "yesterday", "email", "mail", "between", "since", "before", "after", "where", "when", "as", "if", "but", "not", "i",
         "gmail", "outlook", "slack", "imessage", "whatsapp", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    // Fields and apps in title case, "Message Sender"; in "email sender" and "Email group" they receive it.
+    private static let titleFollowers: Set<String> = ["sender", "senders", "recipient", "recipients", "group", "groups", "board", "reader", "manager", "assistant"]
     // Labels of buttons that can follow the question.
     private static let buttons: Set<String> = ["allow", "always", "deny", "don", "cancel", "see", "hide", "show", "more", "no", "yes"]
     // Chinese nouns after an English "email", and what comes before it when it is a verb.
@@ -530,9 +531,9 @@ enum MessageRecipient {
         }
         return pieces.flatMap { $0.components(separatedBy: CharacterSet(charactersIn: "!?。！？;；,，、…")) }
             // A dot ends a clause only before a space: "users.messages" and "example.com" go on.
-            .flatMap { $0.replacingOccurrences(of: "\\.(\\s|$)", with: "\n", options: .regularExpression).components(separatedBy: "\n") }
+            .flatMap { $0.replacingMatches("\\.(\\s|$)", with: "\n").components(separatedBy: "\n") }
             // "Message: Anna" is a form that writes; a colon elsewhere separates a label from its value.
-            .map { $0.replacingOccurrences(of: "(?i)^\\s*(e?mail|message|text)\\s*[:：]\\s*(?=\\p{Lu}\\p{Ll}+\\s+about\\b)", with: "$1 ", options: .regularExpression) }
+            .map { $0.replacingMatches("(?i)^\\s*(e?mail|message|text)\\s*[:：]\\s*(?=\\p{Lu}\\p{Ll}+\\s+about\\b)", with: "$1 ") }
             .map(tokens)
     }
 
@@ -568,16 +569,18 @@ enum MessageRecipient {
         if next.text.last?.isNumber == true {
             // "text +1555…" and "email 5 customers", not "message 12345".
             let noun = index + 2 < clause.count ? clause[index + 2].lower : ""
-            return isVerb && (next.text.count >= 7 && isBase && verb == "text" || !noun.isEmpty && !nounFollowers.contains(noun)) ? Use(verb: verb, doubtful: false) : nil
+            let digits = clause.dropFirst(index + 1).prefix { $0.text.isEmpty || $0.text.last?.isNumber == true }.reduce(0) { $0 + $1.text.filter(\.isNumber).count }
+            return isVerb && (digits >= 7 && isBase && verb == "text" || !noun.isEmpty && !nounFollowers.contains(noun)) ? Use(verb: verb, doubtful: false) : nil
         }
         // "Email summaries to the team" sends, "email summaries" lists.
         if isVerb, nounFollowers.contains(next.lower), !["from", "in", "on", "about", "for", "to", "with", "of", "and", "or"].contains(next.lower),
            clause.dropFirst(index + 2).contains(where: { $0.lower == "to" }) { return Use(verb: verb, doubtful: false) }
         if lead?.han == true || next.han {
-            guard next.han ? next.text.range(of: chineseNoun, options: .regularExpression) == nil : next.capital || isDoing,
+            guard next.han ? next.text.firstMatch(chineseNoun) == nil : next.capital || isDoing,
                   !nounFollowers.contains(next.lower) else { return nil }
-            if let lead, lead.han, lead.text.range(of: chineseVerbLead, options: .regularExpression) == nil { return nil }
+            if let lead, lead.han, lead.text.firstMatch(chineseVerbLead) == nil { return nil }
         } else if nounFollowers.contains(next.lower) && !next.handle { return nil }
+        if titleFollowers.contains(next.lower), next.capital, clause[index].capital, clause.count == index + 2 { return nil }
         // "messages December 1", but "message April" may be a person.
         if next.capital, Self.months.contains(next.lower), index + 2 < clause.count, clause[index + 2].text.last?.isNumber == true { return nil }
         let named = next.capital || next.han
@@ -608,7 +611,7 @@ enum MessageRecipient {
         if let use = uses(texts).first(where: { !$0.doubtful }) { return "\(use.verb) + 收件人" }
         if clauses(texts).contains(where: postsMessage) { return "post/share message" }
         let text = RuntimeApprovalPolicy.searchable(texts)
-        return text.range(of: "(发布|分享)[^,.!?;。、]{0,6}(消息|私信)", options: .regularExpression) == nil ? nil : "发布/分享消息"
+        return text.firstMatch("(发布|分享)[^,.!?;。、]{0,6}(消息|私信)") == nil ? nil : "发布/分享消息"
     }
 }
 
@@ -616,14 +619,15 @@ enum MessageRecipient {
 /// person, because "refund", "charge" and "tip" are also nouns.
 enum OtherWording {
     private static let chinese = [
-        "付费(?!内容|文章|会员|用户|专栏|墙|版|软件|应用|频道|节目|资源)|付(钱|定金|押金|房租|尾款|全款|清|现金|首付|账|[0-9])|交(房租|租金|学费|电费|水费|话费|物业费|押金|定金|钱)"
+        "(开通|购买|升级)[^,.!?;。]{0,6}(会员|付费|套餐|订阅)|(订|抢)(机|车|火车)?票|买入|卖出|付费(?!计划|方案|邮件|记录|提醒|内容|文章|会员|用户|专栏|墙|版|软件|应用|频道|节目|资源)|付(钱|定金|押金|房租|尾款|全款|清|现金|首付|账|[0-9])|交(房租|租金|学费|电费|水费|话费|物业费|押金|定金|钱)"
             + "|充值|续费|买单|刷卡|结清|打赏|捐款|打钱|扣款|还(信用卡|贷款|钱|清)|(发|包|送)(个|一个)?红包|(汇|转)[0-9]+(元|块|万|千|美元|人民币|刀)",
         "不再接收|停止(接收|订阅)|退出(邮件列表|订阅)",
-        "线上(环境|服务|系统|数据库|库|集群|版本)|正式环境|发版",
-        "(?<!查看|搜索|读取|查找|获取|的)(部署(?!日志|状态|记录|文档|历史|到?(测试|预发|本地|开发))|上线(?!时间|日期|记录|状态|计划|的))",
-        "(?<!查看|搜索|读取|列出|查找|获取|浏览|访问|打开|的|条|封)私信(?!列表|记录|内容|历史|设置|通知|$|[,.!?;。])",
+        "线上(环境|服务|系统|数据库|库|集群|版本)|正式环境|发版|线上[^,.!?;。]{0,8}(重启|回滚|停止|修改|删除|更新)",
+        "(?<!查看|搜索|读取|查找|获取|列出|浏览|的)(部署(?!日志|状态|记录|文档|历史|到?(测试|预发|本地|开发))|上线(?!进度|时间|日期|记录|状态|计划|的))",
+        "(?<!查看|搜索|读取|列出|查找|获取|浏览|访问|打开|的|条|封)私信(?!列表|记录|内容|历史|设置|通知|和|、|$|[,.!?;。])|给[^,.!?;。]{1,12}(私信|留言)|留言给|(并|去|来|允许yo|^)联系(?!人|方式|信息)",
         "发(e?mail|imessage|whatsapp|sms|dm)|给.{1,12}写(了)?(一)?(封)?信(?!息|用)|写(了)?(一)?(封)?信给",
-        "(通知|告诉|告知)(一下)?(他|她|房东|客户|团队|对方|同事|老师|家人|朋友|大家|所有人|全体|老板|经理|妈妈|爸爸)",
+        "(通知|告诉|告知)(一下)?(他|她|房东|客户|团队|对方|同事|老师|家人|朋友|大家|所有人|全体|老板|经理|妈妈|爸爸)(?!的)",
+        "(^|允许yo|并|并且|然后|再|去|来|请|帮我|[,.!?;。])\\s*(通知|告诉|告知)(?!设置|中心|列表|权限|类|邮件|记录|历史|和|与|$|[,.!?;。])",
     ]
     private static let money: Set<String> = ["wire", "venmo", "zelle", "remit", "tip", "donate", "reimburse", "refund", "withdraw", "charge", "transfer", "deposit",
                                              "payout", "invoice"]
@@ -632,29 +636,41 @@ enum OtherWording {
     // Words that make "refund" or "tip" a noun.
     private static let paying = ["(renew|renews|renewing|settle|settles|settling|top up|tops up|topping up)( (the|my|your|our|this|a|an))? "
         + "(\\w+ )?(subscription|membership|plan|bill|bills|balance|invoice|invoices|account|card|debt|wallet)",
-        "(opt|opts|opting) out", "(leave|leaves|leaving|exit|quit)( (the|this|that|your|my|all))? (\\w+ )?(mailing list|newsletter)",
-        "(roll|rolls|rolling) back|rollback|(deploy|deploys|deploying|push|pushes|release|releases|ship|ships) (\\w+ ){0,4}(to )?live",
+        "(opt|opts|opting) out", "unsub", "(subscribe|upgrade) to (the )?(pro|premium|plus|paid|business|team|max|ultra)", "get (the |a )?(premium|paid|pro|plus) (plan|version|subscription)",
+        "live [^.]*\\b(restart|reboot|update|delete|change|stop)", "(leave|leaves|leaving|exit|quit)( (the|this|that|your|my|all))? (\\w+ )?(mailing list|newsletter)",
+        "(roll|rolls|rolling) back|rollback(?! (history|log|logs|status|record|records))|(deploy|deploys|deploying|push|pushes|release|releases|ship|ships) (\\w+ ){0,4}(to )?live",
         "(deploy|deploys|deploying|redeploy|redeploys|redeploying) (the|my|our|your|it|this|a|an|to)\\b(?!.* (staging|preview|test|testing|dev|development|local)\\b).*"]
     private static let readsLive = "\\b(read|view|search|check|open|find|visit|browse|see)( the| our| your| my)? live "
     private static let live = " live (site|website|server|servers|database|system|systems|environment|cluster|app)"
 
     static func term(_ texts: [String], searchable text: String) -> String? {
         for pattern in chinese {
-            if let match = text.range(of: pattern, options: .regularExpression) { return String(text[match].prefix(6)) }
+            if let match = text.firstMatch(pattern) { return String(text[match].prefix(6)) }
         }
         for clause in RuntimeApprovalPolicy.sentences(texts) {
             let line = " " + clause.joined(separator: " ")
             for pattern in paying {
-                if let match = line.range(of: "\\b(\(pattern))\\b", options: .regularExpression) { return String(line[match]) }
+                if let match = line.firstMatch("\\b(\(pattern))\\b") { return String(line[match]) }
             }
-            if line.replacingOccurrences(of: readsLive, with: " · ", options: .regularExpression)
-                .range(of: live + "\\b", options: .regularExpression) != nil { return "live system" }
+            if line.replacingMatches(readsLive, with: " · ")
+                .firstMatch(live + "\\b") != nil { return "live system" }
         }
-        return texts.lazy.flatMap { $0.components(separatedBy: .newlines) }.compactMap(spends).first
+        let lines = texts.flatMap { $0.components(separatedBy: .newlines) }
+        return lines.lazy.compactMap(spends).first ?? lines.lazy.compactMap(handsOver).first
+    }
+
+    /// "write Anna an email", "get this message to Anna"
+    private static func handsOver(_ text: String) -> String? {
+        let someone = "(?:\\p{Lu}\\p{Ll}+|(?i:him|her|them|everyone|(?:all|the) (?:users|team|customers|clients|sender|group|members)))\\b"
+        for pattern in ["\\b(?i:write)\\s+" + someone + "\\s+(?i:an?|the)\\s+(?i:e-?mail|message|letter|note|text)\\b",
+                        "\\b(?i:get|pass|relay|hand|deliver|bring)\\s+(?!(?i:access)\\b)(?:[\\w'’-]+\\s+){1,4}(?i:over\\s+)?(?i:to)\\s+" + someone] {
+            if text.firstMatch(pattern) != nil { return "write/get … to 收件人" }
+        }
+        return nil
     }
 
     private static func spends(_ text: String) -> String? {
-        let hasAmount = text.lowercased().range(of: currency, options: .regularExpression) != nil
+        let hasAmount = text.lowercased().firstMatch(currency) != nil
         let tokens = RuntimeApprovalPolicy.words([text]), original = text
         return tokens.indices.lazy.compactMap { index -> String? in
             let word = tokens[index]
@@ -662,9 +678,11 @@ enum OtherWording {
             let before = index > 0 ? tokens[index - 1] : "", next = index + 1 < tokens.count ? tokens[index + 1] : ""
             if RuntimeApprovalPolicy.nounLeads.contains(before) { return nil }
             if hasAmount { return word }
+            // "transfer 500 to Bob", but "transfer 5 files"
+            if ["wire", "transfer", "venmo", "zelle"].contains(verb), original.lowercased().firstMatch("\\b\(word)\\s+[0-9][0-9,.]*\\s+to\\b") != nil { return word }
             if ["transfer", "deposit", "invoice", "payout", "wire"].contains(verb) { return nil }
             // A name keeps its capital only in the original text.
-            let named = original.range(of: "(?i:\\b\(word))\\s+\\p{Lu}\\p{Ll}", options: .regularExpression) != nil
+            let named = original.firstMatch("(?i:\\b\(word))\\s+\\p{Lu}\\p{Ll}") != nil
             return persons.contains(next) || named && ["venmo", "zelle", "reimburse", "refund", "tip"].contains(verb) ? word : nil
         }.first
     }
@@ -677,5 +695,34 @@ enum ExposedWindowOrder {
         guard !values.isEmpty else { return [] }
         let start = max(0, offset) % values.count
         return Array(values[start...]) + Array(values[..<start])
+    }
+}
+
+/// The rules use the same few dozen patterns on every label of every scan, so each is compiled once.
+/// A pattern that does not compile is a mistake in this file and stops the checks.
+private final class PatternCache: @unchecked Sendable {
+    static let shared = PatternCache()
+    private let lock = NSLock()
+    private var compiled: [String: NSRegularExpression] = [:]
+
+    func expression(_ pattern: String, ignoringCase: Bool) -> NSRegularExpression {
+        lock.lock(); defer { lock.unlock() }
+        let key = (ignoringCase ? "i" : "c") + pattern
+        if let known = compiled[key] { return known }
+        guard let new = try? NSRegularExpression(pattern: pattern, options: ignoringCase ? [.caseInsensitive] : []) else { fatalError("Invalid pattern \(pattern)") }
+        compiled[key] = new
+        return new
+    }
+}
+
+extension String {
+    func firstMatch(_ pattern: String, ignoringCase: Bool = false) -> Range<String.Index>? {
+        PatternCache.shared.expression(pattern, ignoringCase: ignoringCase)
+            .firstMatch(in: self, range: NSRange(startIndex..., in: self)).flatMap { Range($0.range, in: self) }
+    }
+
+    func replacingMatches(_ pattern: String, with template: String, ignoringCase: Bool = false) -> String {
+        PatternCache.shared.expression(pattern, ignoringCase: ignoringCase)
+            .stringByReplacingMatches(in: self, range: NSRange(startIndex..., in: self), withTemplate: template)
     }
 }

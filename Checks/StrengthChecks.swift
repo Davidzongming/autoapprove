@@ -82,6 +82,12 @@ struct StrengthChecks {
             check(pressed([[text]], label: "\(label)的批准请求", StrengthSettings()) == .nothing, "The name of the connector hides no publishing: \(label) \(text)")
         }
 
+        for (label, text) in [("分享", "分享文件给王芳"), ("发布", "发布文章"), ("Blog Post", "Blog Post the article"), ("Easy Share", "Easy Share the file with Bob"), ("S", "Share the file"),
+                              ("Gmail", "View this then share it"), ("Gmail", "Let a friend share the file"), ("Gmail", "Use this to post the update"), ("Gmail", "As a user post the update"),
+                              ("Gmail", "Allow that app share your calendar"), ("Gmail", "允许Yo进行发布的操作？"), ("Gmail", "允许Yo完成分享的操作？"), ("Gmail", "允许Yo把分享的权限开放给王芳？")] {
+            check(pressed([[text]], label: "\(label)的批准请求", StrengthSettings()) == .nothing, "Still publishing: \(label) \(text)")
+        }
+
         // Named person: a real message is never pressed; a card that only reads one is an option.
         let namedReads = ["Read messages Anna wrote", "Search emails Anna received", "List messages Bob left", "Find emails Anna Smith wrote", "Read message Anna wrote",
                           "Find out who emailed Anna", "View emails Anna"]
@@ -138,6 +144,29 @@ struct StrengthChecks {
                 check(pressed(lead, action, strengths: everything) == .nothing, "or in its own label: \(lead) | \(action)")
             }
         }
+        // Trigger: harmless words that add up to an action. Only whole sentence shapes count as reading.
+        for text in ["Allow Yo to view payment history and request 500 from Bob?", "View payment history and request access to the account", "Allow Yo to view payment reminders and chat with the sender?",
+                     "Read messages Anna wrote and chat with all users", "Allow Yo to get the payment receipts to the sender?", "Get payment history by email to all users",
+                     "View payment history and get a message to the sender", "Read messages Anna wrote and get the file to all users", "Get 500 from Chase to my account and view payment history",
+                     "View payment history and get 500 out of the account", "View production logs and get the host out", "Read production status and get all users out",
+                     "View payment history in Slack message all users", "View payment history in Gmail email all users", "View payment history on Google file it",
+                     "View payment history from Terminate the account", "View payment history 500 to Bob", "View payment history in Gmail to Bob", "查看付款记录和金额转给房东"] {
+            check(pressed(text, strengths: everything) == .nothing && pressed(read, text, strengths: everything) == .nothing, "Harmless words can still act: \(text)")
+        }
+        for (label, text) in [("Zelle", "View payment history, Zelle 500 to my account"), ("Deploy", "View production logs and deploy"), ("Zelle", "View payment history and Zelle Bob")] {
+            check(pressed([[text]], label: "\(label)的批准请求", everything) == .nothing, "The name of the connector can be a verb: \(label) \(text)")
+        }
+        // Common wording that relaxing should release.
+        for text in ["Allow Yo to view payment history on Stripe?", "Allow Yo to view your purchase history on Amazon?", "Allow Yo to read the production logs in Datadog?",
+                     "Allow Yo to search Gmail for payment receipts from Whole Foods?", "允许Yo在Gmail中搜索亚马逊的购买记录？", "View payment history from the last 30 days", "允许Yo搜索充值邮件？",
+                     "允许Yo查看续费提醒？", "允许Yo搜索信用卡扣款通知？", "允许Yo搜索刷卡记录？", "允许Yo搜索捐款收据？", "允许Yo查看线上服务状态？"] {
+            check(pressed(text) == .nothing && pressed(text, strengths: settings([.reading])) == .allow, "Relaxed reading releases it: \(text)")
+        }
+        let long = String(repeating: "the inbox, ", count: 2_000)
+        let began = Date()
+        check(pressed("View payment history " + long, strengths: everything) == .nothing && Date().timeIntervalSince(began) < 10, "A very long text is not read as harmless, and does not stall the scan")
+        check(inspect([["Open message Anna"]], strengths: StrengthSettings()).realActions == 1, "The log does not offer a setting that would not help")
+
         for text in ["查看账单，支付明细中的金额", "查看邮件，支付明细中的金额", "查看邮件和支付明细中的金额", "查看订单，支付流水中的欠款", "查看商品，购买历史的书", "查看账单并支付流水",
                      "View the bill and pay slips", "View messages, pay slips", "Search and purchase history", "Get the payment receipts over to Bob",
                      "Get payment confirmation from the bank by wiring $500", "支付流水", "Pay stubs"] {

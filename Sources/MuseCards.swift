@@ -526,7 +526,8 @@ enum MuseAlwaysEligibility {
         var asked = question.map { [$0] } ?? texts
         if let connector { asked = asked.map { plain($0).replacingOccurrences(of: plain(connector), with: " ", options: .caseInsensitive) } }
         let text = requestText(asked)
-        return reads(asked, in: text) ? nil : "无法确认是只读请求"
+        guard reads(asked, in: text) else { return "无法确认是只读请求" }
+        return question.map(startsWithRead) == false ? "问题不是以读取开头" : nil
     }
 
     /// True when there is a read verb.
@@ -535,19 +536,85 @@ enum MuseAlwaysEligibility {
         readTerms.contains { text.contains(ApprovalRules.normalize($0)) } || matches(words(texts), words: readWords, stems: readStems) != nil
     }
 
-    /// Write, sensitive or Computer control wording, or nil when there is none.
+    /// Write, sensitive or Computer control wording, or more than one plain read; nil when there is none.
     static func forbidden(_ texts: [String], rules: ApprovalRules = ApprovalRules()) -> String? {
+        if let term = writes(texts) { return "写入类或敏感请求（\(term)）" }
+        // Checked before the read verbs: "view the page" on a Computer control card
+        // describes the task and does not make the grant read-only.
+        if isComputerControl(texts, rules: rules) { return "电脑控制请求只点普通允许" }
+        return texts.lazy.compactMap(moreThanARead).first.map { "不是单纯的只读请求（\($0)）" }
+    }
+
+    private static let subject = "^(?i:(?:allow|let)\\s+[^\\s,]+(?:\\s+assistant)?\\s+to\\s+|allow\\s+|[^\\s,]+(?:\\s+assistant)?\\s+(?:wants|needs|would\\s+like)\\s+to\\s+)?"
+    private static let reading = "(?:search|read|view|list|look|access|get|fetch|find|browse|see|check|open|query|summari[sz]e|review|compare|understand|learn|know)"
+    private static let readingChinese = "(?:搜索|查看|读取|查找|查询|列出|获取|浏览|访问|总结|汇总|打开|阅读|看看|看一下|了解|找到|找出|检查|核对|统计)"
+    private static let chineseStart = "^(?:是否)?(?:允许)?[^,，。和并给把向对替]{0,24}?(?:想要|需要|想)?(?:[在从][^,，。]{1,40}?[中里上内]?)?" + readingChinese
+
+    /// "Allow Yo to frobnicate the list" contains a read verb but does something else.
+    static func startsWithRead(_ question: String) -> Bool {
+        let text = plain(question)
+        return text.firstMatch(subject + "(?:please\\s+)?(?i:" + reading + ")\\b") != nil
+            || text.firstMatch(chineseStart) != nil
+    }
+
+    /// The question on a normal card: "Allow Yo to search Gmail", 允许Yo在Gmail中搜索邮件.
+    static func isPlainQuestion(_ sentence: String) -> Bool {
+        sentence.firstMatch("^(?i:allow\\s+yo\\s+to\\s+(?:search|read|view|browse)(?:\\s+(?:my|your))?)\\s+(?:(?i:emails?|messages?|mail|files|documents|calendar)(?:\\s+(?i:in)\\s+)?)?(?:\\p{Lu}\\p{L}*)?$") != nil
+            || sentence.replacingOccurrences(of: " ", with: "")
+                .firstMatch("^允许Yo(?:在[A-Za-z]{2,20}[中里上内])?(?:搜索|查看|读取|查找|浏览)(?:邮件|消息|文件|文档|日历|日程|页面)?$") != nil
+    }
+
+    // What may follow "and" or a comma: another read, or more of what is read.
+    private static let moreToRead = "(?i:" + reading + "|the|a|an|my|your|our|their|its|all|any|other|related|recent|latest|upcoming|unread|new|from|in|on|about|with|without|including|within|since"
+        + "|before|after|between|during|by|if|when|where|which|who|what|how|emails|messages|files|documents|docs|events|threads|notes|pages|calendars|contacts|attachments|labels|dates?|times?|subjects?"
+        + "|senders?|amounts?|totals?|folders|spreadsheets|sheets|slides|comments|remarks|issues|pull|reviews|reminders|tasks|meetings|channels|conversations|contents?|details|metadata|information|availability"
+        + "|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|[0-9]+)\\b"
+    private static let joins = "(?i:\\b(?:and|then|or|plus)\\b)|[,;&+]"
+    private static let toLeads = "(?i:access|related|similar|reactions?|connected|linked|due|up|respect|regard)"
+    private static let toNext = "(?i:" + reading + "|me|you|us|[0-9]+|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october"
+        + "|november|december|today|now)\\b"
+    private static let gettable = "(?i:emails?|messages?|mail|files?|documents?|docs?|events?|lists?|details|attachments?|info|information|data|threads?|pages?|calendars?|contacts?|labels?|metadata"
+        + "|weather|history|contents?|results?|profiles?|issues?|comments?|notes?|channels?|users?|schedule|availability|times?|dates?|folders?|links?|summary|summaries|report|reports)\\b"
+    private static let extraWords = ["restart", "reboot", "terminate", "kill", "stop", "deploy", "upgrade", "downgrade", "wire", "ping", "notify", "whatsapp", "venmo", "zelle", "destroy", "purge",
+                                     "erase", "wipe", "drop", "reset", "rotate", "shut", "quit", "unsub", "nuke", "rollback"]
+    private static let extraChinese = "重启|停止|终止|部署(?!日志|状态|记录|文档|历史)|升级|回滚(?!日志|记录|历史)|订票|买入|卖出|开通|销毁|留言给|搞定"
+
+    /// The part of a text that goes beyond one plain read, or nil. Unknown wording counts.
+    private static func moreThanARead(_ text: String) -> String? {
+        if ApprovalRules.equals(text, ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + MuseApprovalPolicy.ordinaryAllow) || MuseApprovalPolicy.requestLabel(text)
+            || text.firstMatch("^\\s*(?i:query|search|搜索词)\\s*[:：]") != nil { return nil }
+        if let match = RuntimeApprovalPolicy.searchable([text]).firstMatch(extraChinese) { return String(RuntimeApprovalPolicy.searchable([text])[match]) }
+        if let word = matches(words([text]), words: extraWords, stems: []) { return word }
+        let cleaned = neutral.reduce(text) { $0.replacingOccurrences(of: $1, with: "\n") }
+        for piece in cleaned.components(separatedBy: .newlines) {
+            var line = plain(piece)
+            // "December 1, 2026", "1,000", "Yo wants to", and commas at the end
+            let asked = line
+            line = line.replacingMatches(subject, with: "")
+            // "Yo wants to frobnicate the list"
+            if asked != line || asked.firstMatch("^允许|想要") != nil, !startsWithRead(asked) { return String(line.prefix(20)) }
+            func found(_ pattern: String) -> String? {
+                line.firstMatch(pattern).map { String(line[$0]).trimmingCharacters(in: .whitespaces) }
+            }
+            if let term = found("(?:" + joins + ")(?:\\s*(?i:and|then|or|also|please)\\b)*(?!\\s*(?i:and|then|or|also|please)\\b)\\s*(?!" + moreToRead + "|\\s)[\\p{Latin}]+") { return term }
+            if let term = found("(?<!\\b" + toLeads + "\\s)(?i:\\bto)\\s+(?!" + toNext + ")\\S+") { return term }
+            if let term = found("(?i:\\bget(?:s|ting)?)\\s+(?!(?!(?i:off|out|rid|away|over|back|into|through)\\b)(?:\\S+\\s+){0,4}" + gettable + ")\\S+") { return term }
+            if let term = found("(?:并且|并|然后|随后|接着|再|[,，;；])(?:且|再|然后|并)*(?!\\s*(?:" + readingChinese + "|并|且|再|然后))\\s*\\p{Han}{1,6}") { return term }
+        }
+        return nil
+    }
+
+    /// The first write or sensitive word, or nil.
+    static func writes(_ texts: [String]) -> String? {
         let text = requestText(texts)
         let tokens = words(texts)
         if let term = writeTerms.first(where: { text.contains(ApprovalRules.normalize($0)) })
             ?? tokens.first(where: writeForms.contains)
             ?? matches(tokens, words: writeWords, stems: writeStems)
             ?? matches(tokens.map(unprefixed), words: writeWords, stems: writeStems) {
-            return "写入类或敏感请求（\(term)）"
+            return term
         }
-        // Checked before the read verbs: "view the page" on a Computer control card
-        // describes the task and does not make the grant read-only.
-        return isComputerControl(texts, rules: rules) ? "电脑控制请求只点普通允许" : nil
+        return nil
     }
 
     static func isComputerControl(_ texts: [String], rules: ApprovalRules = ApprovalRules()) -> Bool {
@@ -556,7 +623,7 @@ enum MuseAlwaysEligibility {
         return (rules.contextPhrases + computerControlTerms).contains {
             let phrase = ApprovalRules.normalize($0)
             return !phrase.isEmpty && text.contains(phrase)
-        } || text.range(of: computerControlPattern, options: .regularExpression) != nil
+        } || text.firstMatch(computerControlPattern) != nil
     }
 }
 
