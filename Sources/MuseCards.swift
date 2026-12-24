@@ -339,6 +339,7 @@ struct MuseScrollPolicy {
     private var missing: [String: Int] = [:]
     private var baselineTaken = false
     private var scrolled = Set<String>()
+    private var pressedRequests = Set<String>()
 
     /// A new run starts without knowing any card's age. Cards already scrolled stay used up.
     mutating func restart() {
@@ -349,6 +350,12 @@ struct MuseScrollPolicy {
 
     /// Call only with a complete read of the main chat.
     mutating func observe(present: Set<String>, now: TimeInterval) {
+        for request in pressedRequests.subtracting(present) {
+            pressedRequests.remove(request)
+            scrolled.remove(request)
+            firstSeen.removeValue(forKey: request)
+            missing[request] = nil
+        }
         for request in present {
             missing[request] = nil
             if firstSeen[request] == nil {
@@ -380,11 +387,9 @@ struct MuseScrollPolicy {
     /// Recorded before the action, so a failed or uncertain scroll also uses the one attempt.
     mutating func willScroll(_ request: String) { scrolled.insert(request) }
 
-    /// A confirmed press ends that card. A later card with the same text is a new card.
-    mutating func pressed(_ request: String) {
-        scrolled.remove(request)
-        firstSeen.removeValue(forKey: request)
-    }
+    /// A press ends that card once it is gone; a later card with the same text is then a new
+    /// one. AX can report success for a card that stays, which must not make it new again.
+    mutating func pressed(_ request: String) { pressedRequests.insert(request) }
 }
 
 /// One request rendered more than once yields exactly one candidate.

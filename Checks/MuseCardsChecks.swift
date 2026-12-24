@@ -1172,6 +1172,13 @@ struct MuseCardsChecks {
             once.willScroll(closed.cards[0].requestKey)
             for time in 2..<5 { once.observe(present: opened.requestKeys, now: Double(time)) }
             check(refused(decide(once, opened.cards[0].requestKey)), "Opening details does not earn a second scroll")
+            // Trigger: AXPress reports success but the card stays, and then it moves out of the window again.
+            policy.pressed(opened.cards[0].requestKey)
+            once.pressed(closed.cards[0].requestKey)
+            policy.observe(present: closed.requestKeys, now: 6)
+            once.observe(present: closed.requestKeys, now: 6)
+            check(refused(decide(policy, closed.cards[0].requestKey)) && refused(decide(once, closed.cards[0].requestKey)),
+                  "A pressed card that is still there is not a new card")
             // One copy red-lined blocks the other, so neither is offered.
             let mixed = twoCopies(sidebarExtra: "Send the draft")
             check(mixed.cards.isEmpty && mixed.redline > 0, "A red line on one copy leaves nothing to scroll")
