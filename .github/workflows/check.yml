@@ -11,12 +11,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    # Both kinds of Mac. GitHub is often short of the first one; then its job fails without starting.
+    # Both kinds of Mac. GitHub is often short of the first one, and then its job ends without ever
+    # starting. So only the Intel job decides whether the run passes; look at the other one as well.
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-15' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4

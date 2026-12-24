@@ -2,7 +2,7 @@
 
 Work is on branch `claude/hopeful-lovelace-stggkd`, starting from `main` at 0.7.2 (build 22). Branch `build-23` was merged into it afterwards, see [Build 23 merged and re-reviewed](#build-23-merged-and-re-reviewed). Nothing was merged to `main`, and the build number is now 24, at the owner's request. [docs/OVERVIEW.md](docs/OVERVIEW.md) explains the app and the terms used here.
 
-**Before you use this build:** none of it has run on a Mac. Run `bash build.sh` and `bash check.sh`, then leave dry run on for a while, because the rules are now stricter and some cards you are used to seeing approved will stay pending. See [Strength options](#strength-options-implemented) for what changes with the default settings.
+**Before you use this build:** the checks pass on a Mac at GitHub, but nobody has run the app itself yet, and nothing has been tried with the real Muse. Run `bash build.sh` and `bash check.sh`, then leave dry run on for a while, because the rules are now stricter and some cards you are used to seeing approved will stay pending. See [Strength options](#strength-options-implemented) for what changes with the default settings.
 
 ## How it was done
 
@@ -128,7 +128,7 @@ Built on top of `a900293`, following the [design note](#design-note-strength-opt
 - **Always allow needs plain reads only,** also with everything strict. Every sentence on the card must start with a read verb or be a known row of the details, and anything unknown after "and", a comma or "to" rules it out. This goes beyond the design note. It was needed because "view logs and restart the server" could get a standing grant.
 - **Strict in doubt.** A missing, unknown or damaged value loads as strict and leaves the other settings alone. The strictest match wins, across categories and across copies of a request.
 - **One set of strengths per press.** The scan, a scroll and the press use the same values. Changing a strength stops the run.
-- **Where to find it.** The button 类别强度 in the main window shows what is relaxed and opens a menu with the four categories. The log records each change, the strengths at the start of a run, and for a card that was held back the category, the strength and the matched word.
+- **Where to find it.** The button 类别强度 in the main window shows what is relaxed and opens a menu with the categories. The log records each change, the strengths at the start of a run, and for a card that was held back the category, the strength and the matched word.
 
 | Commit | What |
 | --- | --- |
@@ -212,6 +212,8 @@ The same reviewer read F1 to F4 again, and the fix for M9.
 
 ## Cards in unknown wording
 
+**Changed since:** with O1 such cards wait by default; the ordinary Allow described here applies when 措辞未识别 is relaxed. The record stays the same.
+
 **Where it landed: collecting is feasible, and it is built** (`c285f04`, improved in `b399143`). The app already reads the full text of every card, and the rule for Always allow already knows which sentence it could not place.
 
 | | |
@@ -276,7 +278,7 @@ Fresh clone, empty build caches, same commit as pushed.
 | `BuildScriptCheck.sh` | 4 | 4 | 0 |
 | Type-check of the app against stand-ins | Passes | Passes | |
 | `check.sh` flow with stand-in tools | Passes | Passes | |
-| `CaptureChecks` | **Not run,** needs macOS | **Not run** | |
+| `CaptureChecks` | **Not run,** needs macOS | **Not run** here; passes on GitHub since O2 | |
 
 - Before this round nothing failed either. Three programs printed a fixed number instead of counting, so my earlier totals were slightly wrong. They now count; `CaptureChecks` still prints fixed numbers.
 - Old rules (`a900293`) against new ones over 63,548 texts: with everything strict, nothing is looser.
@@ -337,7 +339,7 @@ Fixed in this round: T1 to T7. These remain, because they need a Mac or change c
 
 | # | Problem | Why it matters | Next step |
 | --- | --- | --- | --- |
-| N1 | Build 24 has never been built or run | Everything that touches Muse is unproven | Run `build.sh` and `check.sh` on a Mac, then dry run for some days |
+| N1 | Build 24 has never been built or run. *Since then GitHub compiles it and runs all checks on a Mac; the app itself still has to be run* | Everything that touches Muse is unproven | Run `build.sh` and `check.sh` on a Mac, then dry run for some days |
 | N2 | An ordinary Allow is logged only after the press | If the app stops in that moment, no trace is left. Always allow already logs before | Write one line before the press, small |
 | N3 | If Muse nests one request in another, red-line words on the outer one are ignored | A real action could be pressed. Not seen in Muse so far | Let the outer text count for the inner request, small |
 | N4 | `AutoApprove.log` grows without limit and holds card text | Disk space and private text | Start a new file at a size limit and keep one old one, small |
@@ -345,7 +347,7 @@ Fixed in this round: T1 to T7. These remain, because they need a Mac or change c
 
 ### Optional improvements for the owner to decide
 
-None of these is built. Ranked by value.
+**All but O7 are built now,** see [Improvements O1 to O9](#improvements-o1-to-o9). The table is the proposal as it was. Ranked by value.
 
 | # | Proposal | Value | Cost and catch |
 | --- | --- | --- | --- |
@@ -371,6 +373,97 @@ My advice: N1 first, then O1 with "wait" as the default, then O3.
 - Whether Apple's JSON decoder and text patterns behave like those on Linux.
 - How often everyday cards wait or get recorded in real use.
 
+## Improvements O1 to O9
+
+The owner approved the optional improvements from the audit in their ranked order, starting with O1 and O3. Eight are built. **O7 is not,** because it would loosen a red-line rule, and that needs a separate answer, see [below](#o7-waits-for-an-answer). N2 to N5 stay open and were not touched.
+
+| # | What | Commit |
+| --- | --- | --- |
+| O1 | **Unfamiliar wording waits by default.** A fifth category, 措辞未识别. It covers a sentence no rule can place, a write under a question that only reads ("Allow Yo to search Gmail?" beside "Transfer my savings"), and every task described on a Computer control card. Relaxed, such a card gets the ordinary Allow as before. The text is recorded either way | `afc0ceb` |
+| O3 | **Notification and count.** The menu bar shows how many requests wait. Each is announced once, after ten seconds, at most one notification in half a minute. It names the connector and the reason, never the text of the card, because it can show on a locked screen. macOS asks for permission when the first card waits | `0a21d38` |
+| O2 | **Checks on a Mac for every push.** `.github/workflows/check.yml` runs `check.sh` and a test build on GitHub's macOS. `build.sh --test` signs ad hoc, needs no personal certificate and never touches the published app. Nothing is published and no secrets are used | `070a308` |
+| O4 | **The scan loop is plain code.** `ScanLoop` decides everything between reading Muse and pressing or scrolling; `App.swift` only carries it out. Texts and order of the log are unchanged | `4dfec7e` |
+| O5 | **Other alphabets and languages.** Look-alike letters ("Sеnd" with a Cyrillic letter), Traditional Chinese and spelled-out words ("S e n d") are also read in their usual form, only to find more red lines. A word that mixes alphabets, or text mainly in another language, waits under every setting | `8665cca` |
+| O6 | **Replay tool.** `bash replay-cards.sh` shows what the current rules say about every saved card. It changes and sends nothing | `a939679` |
+| O8 | **Switch for Always allow.** In the strengths menu. On, plain reads get the ordinary Allow too | `2562ed0` |
+| O9 | **Own rules.** Own red-line words, and per connector "ordinary Allow only" or "never". They can only take presses away. If they are damaged on disk, the app starts paused instead of losing them silently | `0615e32` |
+
+No red-line rule was weakened. With everything strict, nothing is pressed that `a900293` blocked, over 63,548 texts.
+
+### How it was verified
+
+| Check, on `d69ed7d` | Linux | Mac, on GitHub: Apple silicon, macOS 15.8 |
+| --- | --- | --- |
+| `RulesChecks` / `WorkflowChecks` / `RecoveryChecks` / `CrossSpaceChecks` | 321 / 78 / 97 / 8 | the same |
+| `SettingsChangeChecks` | 92 | 92 |
+| `RunStateChecks` | 67 | 67 |
+| `MuseCardsChecks` | 1,679 | 1,679 |
+| `StrengthChecks`, all 32 settings | 27,615 | 27,615 |
+| `ScanLoopChecks` (new) | 38 | 38 |
+| `ReplayCheck.sh` (new) | 13 | 13 |
+| `FuzzChecks`, now 75 rules | 192,171 | 192,171 |
+| `BuildScriptCheck.sh` | 7 | 7 |
+| `CaptureChecks` | Cannot run | **38, for the first time** |
+| Compiling the app with Apple's SDK | Stand-ins only | **Passes,** for Apple silicon and Intel |
+| Failed | 0 | 0 |
+
+- **The Mac runs are real macOS, but without Muse.** They prove that the app compiles, that the checks pass there, and that Apple's JSON decoder and text patterns give the same results. They do not open the app, its menus or notifications.
+- The fuzz tests now include a stand-in for Muse that drives the whole loop with real wording: no real action pressed, no seventh press, no press in dry run, at most one scroll per card.
+- On the way they found that 最后 ("last") was read as a joining word, and that one damaged letter in the name of a settings entry could have switched Always allow back on. Both are fixed.
+- GitHub is often short of Apple-silicon Macs, and then that job ends without starting ("The job was not acquired"). So only the Intel job decides whether a run passes. A newer push cancels older runs.
+- Three more fuzz seeds, about 268,000 checks each, pass on the final code.
+
+### Independent review
+
+A reviewer read all eight changes. No red-line rule was weakened, and the new scan loop behaves exactly like the old code. They found:
+
+| # | Severity | Finding | Result |
+| --- | --- | --- | --- |
+| V1 | High, my mistake in O4 | Reading 最后 correctly had also given Always allow to "允许Yo查看集群最后关机" ("and finally shut down"), in strict too | Fixed `b59327d`. Only 最后一封, 今后一周 and the like are exempt now |
+| V2 | Medium | A second request with the same question, right after the first, was never announced | Fixed `b59327d` |
+| V3 | Medium | A task behind the row name "Description" was taken for a typed value and not judged | Fixed `b59327d`. "Title" and "To" still count as typed |
+| V4 | Low to medium | Damaged settings could turn Always allow back on | Fixed `23d890a` |
+| V5 | Low to medium | Own words missed other spellings: "rental-lease", "stopped", "don’t" | Fixed `23d890a` |
+| V6 | Low | The count in the menu bar stayed after Muse was closed | Fixed `b59327d` |
+| V7 | Low | A foreign name or a quoted search term made a sentence unreadable | Fixed `b59327d` for names with a capital and for quotes; 查看張偉的郵件 still waits |
+| V8 | Low | A limit needs the name Muse uses. "Google Calendar" does not cover "Google日历" | Open: choose the name as the menu shows it after such a card appeared |
+| V10 | Low | Found by fuzzing afterwards: words spelled with wide gaps or invisible marks ("S  e  n  d"), and settings with two damaged names | Fixed `d69ed7d` |
+| V9 | Low | An older version of the app that saves the settings drops own words and limits | Open, only when going back to an old version |
+
+**The fixes for V1 to V7 and V10 have not been read by the reviewer.** All checks pass on them.
+
+### What it changes in numbers
+
+| List | Before O1 | Now |
+| --- | --- | --- |
+| 187 real actions from the audit, as the description under a read question | 35 pressed | **0 pressed** |
+| The same 187, each as the question itself | 35 pressed | 11 pressed |
+| **50 new ones, never seen by the rules, each as the question** | not measured | **18 pressed, 32 stopped.** Only 4 of the 32 by a red line, the rest by O1 |
+| 64 everyday harmless cards | 4 wait | 14 wait, 30 get Always allow, 20 the ordinary Allow |
+
+"Pressed" means the ordinary Allow. None of them gets Always allow.
+
+**The gap that is left** is an everyday write word on something serious: "delete my account", "sign the lease", "submit the tax return", "change my password", 添加银行卡. The rules know "delete" and take the card for an ordinary write.
+
+**Proposal O10, not built:** treat a write as ordinary only when its object is harmless too, such as a draft, a label, a file or a calendar event. Everything else would wait like unfamiliar wording. That is the same idea that made reading safe. It only makes the app stricter, and a few more everyday cards would wait.
+
+### O7 waits for an answer
+
+Four of the 64 everyday cards are blocked because they mention a reply: "Check whether Anna replied", "draft a reply for you to check", 看看王芳有没有回复, 起草一封回信供你查看. O7 would let exactly two forms through the red line:
+
+1. **Asking about a reply:** "whether/if … replied", 有没有回复, 是否回复, on a card that otherwise only reads.
+2. **Drafting a reply:** "draft a reply", 起草回复/回信, when nothing on the card sends.
+
+**The risk:** if Muse words a card "draft a reply" and then sends it without asking again, the red line would no longer catch it. The first form is low risk, the second is not. My advice: allow only the first.
+
+### Still to test on your Mac
+
+- The menu behind 类别强度 with its new entries: the fifth category, the switch for Always allow, own words, limits per connector.
+- The dialog for own words.
+- The count in the menu bar, the permission request and the notification.
+- That everything is still there after a restart.
+- How many real cards wait now. If it is too many, `replay-cards.sh` shows which wording the rules should learn.
+
 ## Test results
 
 Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not in the repository).
@@ -391,6 +484,7 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 - Anything on macOS: `build.sh` and `check.sh` with Apple's compiler, signing, and `CaptureChecks`, which needs ScreenCaptureKit.
 - Anything against the real Muse app: finding the window, reading cards, pressing.
 - The changes in `App.swift` and `MuseMainAX.swift`. Where possible the decision was moved into plain functions that are checked; the code that calls them is only type-checked.
+- **For O1 to O9:** see [Still to test on your Mac](#still-to-test-on-your-mac).
 - **For the strength options:** the button 类别强度, its menu and check marks, how the row fits in the window, and whether a choice is still there after a restart of the real app. The saving and loading itself is checked.
 - **For the scroll fixes:** whether Muse drops cards outside the window from its tree, and how soon after a scroll the tree is up to date. The five seconds in the code are a guess.
 - **For the record of unknown wording:** that the file appears, and what everyday cards add to it.
@@ -437,7 +531,7 @@ Rulings 1, 2, 4 and 6 are now implemented, see [Strength options](#strength-opti
 | 4 | Should names count as recipients ("message Anna")? | **Resolved: option.** By default they count, so the card is not pressed | Implemented. Relaxing never allows a real message, see [the difference from the design note](#one-difference-from-the-design-note) |
 | 5 | Can the text of a real red-line card be saved? | **Resolved: yes, through feature 1 below,** in a local file. Until then, save the text by hand if such a card appears | Not built. The log names the matched word, not the card text |
 | 6 | Should reading about payments and production stay blocked? | **Resolved: option.** By default it stays blocked | Implemented |
-| 7 | Should cards in unknown wording be left alone? | **Resolved: collect them.** They keep the ordinary Allow, their text is saved, and the rules are improved from it | Implemented `c285f04` |
+| 7 | Should cards in unknown wording be left alone? | **Resolved: collect them, and let them wait by default.** First ruling: they keep the ordinary Allow and are recorded. With better numbers the owner then approved O1: they wait unless 措辞未识别 is relaxed | Implemented `c285f04`, `afc0ceb` |
 
 ## Design note: strength options
 
@@ -469,7 +563,7 @@ This is the note as agreed before the work. It is implemented, with [one differe
 
 ## Five features to consider next
 
-None of these are built. They are in the order I would do them. The strength options and the record of unknown wording came later and are built.
+Written before the strength options. Number 2 is now built (O3), so are 3 (O2) and 4 (O9). Number 5 is partly built: `replay-cards.sh` runs saved cards through the rules (O6). Number 1 is open; the record holds cards in unfamiliar wording, not red-lined ones.
 
 1. **Record why a card was left alone.** Keep the card text for red-lined and skipped cards too. The local file for unknown wording could take them. The log now names the matched word, but without the text neither missed nor false blocks can be corrected. Small.
 2. **Tell the user when a card needs them.** Show a macOS notification and a menu bar count when a red-lined or skipped card is waiting. Otherwise Muse can wait for hours without anyone noticing. Small.

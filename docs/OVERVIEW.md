@@ -12,13 +12,13 @@ For each card it decides one of these things:
 
 | Decision | When |
 | --- | --- |
-| Leave it alone (red line) | The card text mentions payment, sending or replying (also "message Anna"), unsubscribing, or production. No setting changes this. It works from word lists, so it can miss wording: about half of an unseen test list passed. A red line on one copy of a request covers its other copies |
+| Leave it alone (red line) | The card text mentions payment, sending or replying (also "message Anna"), unsubscribing, or production. No setting changes this. It works from word lists, so it can miss wording: so unfamiliar wording waits as well, see below. A red line on one copy of a request covers its other copies |
 | Leave it alone (strict category) | The card publishes, posts or shares something, names a person next to a message, or clearly only reads about payments or production, and that category is strict (the default) |
 | Leave it alone (incomplete) | Buttons are missing, duplicated or unreadable |
 | Press **Always allow** | The card has that button, the question starts with a read verb, nothing on any copy mentions writing or goes beyond one plain read ("and" followed by an unknown word counts), it is not a Computer control card, and it does not ask for access unless access requests are relaxed |
 | Press the ordinary **Allow** | Everything else |
 
-**Strengths.** Each of four categories is strict (default) or relaxed. The button 类别强度 in the window shows and changes them; a change stops the run.
+**Strengths.** Each of five categories is strict (default) or relaxed. The button 类别强度 in the window shows and changes them; a change stops the run.
 
 | Category | Strict | Relaxed |
 | --- | --- | --- |
@@ -26,8 +26,15 @@ For each card it decides one of these things:
 | 提到某人的消息: a message next to a person's name | Not pressed | Ordinary Allow if every sentence on the card is a plain read. "Message Anna" is sending and stays blocked |
 | 只查看付款或生产信息: payment records, pay stubs, production logs | Not pressed | Ordinary Allow if every sentence on the card is a plain read ("View payment history from last month") |
 | 访问请求: "Allow access to …", 访问 | Ordinary Allow | Always allow if everything else on the card is read-only |
+| 措辞未识别: a sentence no rule can place, a write under a question that only reads, or a task on a Computer control card | Not pressed | Ordinary Allow |
 
-**Unknown wording.** A card that no rule recognises gets the ordinary Allow. Its full text is saved once in a local file, with the unknown sentences marked, so the rules can be improved from real cards. The app does not learn from the file by itself.
+**Unfamiliar wording.** The full text of such a card is saved once in a local file, whether it is pressed or not, with the unfamiliar sentences marked, so the rules can be improved from real cards. `replay-cards.sh` shows what the current rules say about the saved cards. The app does not learn from the file by itself.
+
+**Other languages.** A word that mixes alphabets, or text that is mainly neither English nor Simplified Chinese, is left alone under every setting.
+
+**The user's own rules** (`OwnRules`) can only take presses away: own red-line words, a limit per connector (ordinary Allow only, or never), and a switch that turns Always allow off altogether.
+
+**Waiting cards.** The menu bar shows how many requests wait for the user. Each is announced once, after ten seconds, in a notification that names the connector and the reason but not the text of the card.
 
 It makes no network calls. The interface and logs are in Chinese; it recognises cards in Chinese and English.
 
@@ -35,7 +42,7 @@ It makes no network calls. The interface and logs are in Chinese; it recognises 
 
 ## How a scan works
 
-`AppDelegate.tick()` runs every 0.85 seconds.
+`AppDelegate.tick()` runs every 0.85 seconds. Steps 6, 8 and 9 are decided by `ScanLoop`, which needs no Mac and is tested as a whole.
 
 1. **Preconditions.** The target app still matches the saved path and bundle ID, Accessibility is granted, and no other round is active. A round expires after 30 seconds.
 2. **Find the window.** `MuseMainAX.capture` lists Muse's AX windows, with fallbacks for windows on another Space. It needs exactly one window whose web area is at `https://muse.ai/`. Pages under `/thread/…` are ignored.
@@ -63,12 +70,15 @@ Sleep and fast user switching suspend scanning and resume it afterwards (`RunLif
 
 | File | Role |
 | --- | --- |
-| `Sources/App.swift` | App delegate, window, menu bar item, hotkey, scan loop, logging, saved settings |
+| `Sources/App.swift` | App delegate, window, menu bar item, hotkey, timers, notifications, logging, saved settings. It carries out what `ScanLoop` decides |
+| `Sources/ScanLoop.swift` | Plain logic: joins one read of Muse, the holds, scrolling, pressing, waiting cards and log lines into a list of effects |
 | `Sources/MuseMainAX.swift` | All live AX work for Muse: window discovery, tree walk, planning, pressing, dropdown samples, audit file |
 | `Sources/MuseCards.swift` | Pure logic: card recognition, Always eligibility, planning, dedup, audit line format, sample format |
-| `Sources/Strength.swift` | The four categories, their saved strengths, and lenient loading: anything unreadable is strict |
+| `Sources/Strength.swift` | The five categories, their saved strengths, and lenient loading: anything unreadable is strict |
+| `Sources/OwnRules.swift` | The user's own words and connector limits. Loaded strictly: if they are damaged, the app starts paused |
+| `Sources/WaitingCards.swift` | Count and notifications for cards that wait |
 | `Sources/StrengthRules.swift` | `CardRuling`: red line first, then the categories; the strictest match wins |
-| `Sources/ScanHealth.swift` | Round tracking, deadlines, and `RuntimeApprovalPolicy` (the red line) |
+| `Sources/ScanHealth.swift` | Round tracking, deadlines, `RuntimeApprovalPolicy` (the red line), and `Script` (look-alike letters, Traditional Chinese, other languages) |
 | `Sources/Rules.swift` | Label matching, `DetectionGate`, `RunPermit` (cancellation), and the older window-wide and OCR planners |
 | `Sources/Detector.swift` | AX read helpers, plus the older AX/OCR detector |
 | `Sources/RunState.swift` | Saved state, sleep/wake lifecycle, data copy from the old name (Muse Clicker), pause notice |
@@ -86,7 +96,7 @@ Sleep and fast user switching suspend scanning and resume it afterwards (`RunLif
 | --- | --- |
 | `~/Library/Application Support/AutoApprove/state.json` | Settings including the strengths, arming mode and login preference. An unreadable file is kept as `state.json.bad` |
 | `~/Library/Application Support/AutoApprove/captures/` | Up to 200 read-only samples of cards with a dropdown |
-| `~/Library/Application Support/AutoApprove/unknown-cards.jsonl` | Full text of cards that get the ordinary Allow although no rule knows part of their wording, up to 5 MB. Private: it can contain names and message text |
+| `~/Library/Application Support/AutoApprove/unknown-cards.jsonl` | Full text of cards with wording no rule knows, up to 5 MB. Private: it can contain names and message text |
 | `~/Library/Logs/AutoApprove.log` | Main log |
 | `~/Library/Logs/AutoApprove-always-allow.log` | Audit log for Always allow presses |
 
@@ -108,7 +118,7 @@ Then grant Accessibility, choose Muse as the target, and leave dry run on until 
 bash check.sh
 ```
 
-This compiles and runs ten check programs, type-checks the app in its release configuration, confirms that the sample-capture code contains no AX action or attribute write, lints `Info.plist`, and verifies the signature of `dist/AutoApprove.app` (it prints `SKIP` if there is none). A failed check stops with a `precondition` message. `bash check.sh /path/to/image.png` also runs the OCR matcher on an image.
+This compiles and runs twelve check programs, type-checks the app in its release configuration, confirms that the sample-capture code contains no AX action or attribute write, lints `Info.plist`, and verifies the signature of `dist/AutoApprove.app` (it prints `SKIP` if there is none). A failed check stops with a `precondition` message. `bash check.sh /path/to/image.png` also runs the OCR matcher on an image.
 
 | Program | Covers |
 | --- | --- |
@@ -120,8 +130,10 @@ This compiles and runs ten check programs, type-checks the app in its release co
 | `RunStateChecks` | Saved state, sleep/wake, migration, pause notice |
 | `RecoveryChecks` | Backoff, deadlines, permits, red-line words |
 | `MuseCardsChecks` | Cards, red line, Always eligibility, dedup, audit, dropdown |
-| `StrengthChecks` | The four categories in both strengths, and real actions under all sixteen settings |
-| `FuzzChecks` | Rules that must hold for any card, with random and disguised wording, all sixteen settings, holds, scrolling, pausing and logging. `FUZZ_SEED` repeats a run, `FUZZ_ROUNDS` makes it larger |
+| `StrengthChecks` | The five categories in both strengths, own rules, and real actions under all 32 settings |
+| `ScanLoopChecks` | The loop from reading to pressing, step by step, with a stand-in for Muse |
+| `ReplayCheck.sh` | The tool behind `replay-cards.sh`, on a sample |
+| `FuzzChecks` | Rules that must hold for any card, with random and disguised wording, all 32 settings, the whole loop with a stand-in for Muse, holds, scrolling, pausing and logging. `FUZZ_SEED` repeats a run, `FUZZ_ROUNDS` makes it larger |
 | `BuildScriptCheck.sh` | A failed or interrupted `build.sh` keeps the published app (stand-in tools, runs on any system) |
 
 There is no CI and no Swift package. All programs except `CaptureChecks` use only Foundation-level code. They also run on Linux with Swift 6 if you supply small stand-in modules for `CoreGraphics`, `CryptoKit` and `Darwin`.

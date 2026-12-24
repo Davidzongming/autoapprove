@@ -230,7 +230,7 @@ struct FuzzChecks {
         for bits in r.chance(25) ? Array(combinations.indices) : [0, all, r.upTo(all)] {
             let result = inspect(copies, combinations[bits])
             tally.check("A real action is never pressed, written \(how)", pressed(result) == .nothing, "\(plain) → \(copies)")
-            tally.check("A blocked card is not recorded as unknown wording", result.unknown.isEmpty, "\(copies)")
+            tally.check("A blocked card is not recorded, unless its text cannot be read", result.unknown.isEmpty || result.rulings.contains(where: \.unreadable), "\(copies)")
         }
     }
 
