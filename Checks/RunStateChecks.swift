@@ -214,11 +214,16 @@ struct RunStateChecks {
                      "A changed or unreadable bundle ID is named")
         precondition(cause(at: "/tmp/Muse.app") == .pathChanged("/tmp/Muse.app") && cause(at: nil) == .pathChanged(nil),
                      "A changed or unreadable path is named")
-        let causes: [PauseCause] = [.accessibilityLost, .processMissing, .processTerminated, .bundleChanged(nil), .pathChanged(nil)]
+        func installed(_ exists: Bool = true, movedTo: String? = nil, id: String? = "com.meta.endo") -> PauseCause? {
+            PauseCause.installed(exists: exists, movedTo: movedTo, bundleID: id, expectedBundleID: muse)
+        }
+        precondition(installed() == nil && installed(false) == .appMissing && installed(movedTo: "/tmp/Muse.app") == .pathChanged("/tmp/Muse.app")
+            && installed(id: "other") == .bundleChanged("other"), "The check before every scan names the cause too")
+        let causes: [PauseCause] = [.appMissing, .accessibilityLost, .processMissing, .processTerminated, .bundleChanged(nil), .pathChanged(nil)]
         precondition(Set(causes.map(\.message)).count == causes.count, "Every pause cause has its own log text")
         precondition(causes.allSatisfy { PauseNotice.isUnattended(reason: "已暂停：\($0.message)", wasArmed: true) },
                      "Every pause cause is still marked in the menu bar")
 
-        print("PASS: 57 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
+        print("PASS: 58 durable state, launch/wake recovery, legacy data copy, pause notice, and per-card abort checks")
     }
 }

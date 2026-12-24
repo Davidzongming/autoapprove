@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private var lastMuseDiscovery: String?
     private var lastMuseNotes: [String] = []
     private var scrollPolicy = MuseScrollPolicy()
+    private var scrollPID: pid_t?
     private var lastScrollNotes: [String] = []
     private var activeAttempt: (ticket: ScanHealth.Ticket, candidate: Candidate, permit: RunPermit)?
     private var museActions: [MuseActionEvidence] = []
@@ -401,15 +402,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
             return "保存的目标应用仍不可用，请重新选择"
         }
         guard let id = targetBundleID, let url = targetURL else { return "请先选择目标应用" }
-        guard targetStillMatches(id: id, url: url) else { return "目标应用的 bundle ID 或路径已变化" }
+        if let cause = targetChange(id: id, url: url) { return cause.message }
         guard id == MuseApprovalPolicy.bundleID else { return "请选择 Muse 作为目标应用" }
         guard AXIsProcessTrusted() else { return "请点击“授权辅助功能”，在系统设置中开启权限" }
         return nil
     }
 
-    private func targetStillMatches(id: String, url: URL) -> Bool {
-        FileManager.default.fileExists(atPath: url.path) && url.resolvingSymlinksInPath() == url &&
-            Bundle(url: url)?.bundleIdentifier == id
+    private func targetChange(id: String, url: URL) -> PauseCause? {
+        let resolved = url.resolvingSymlinksInPath()
+        return PauseCause.installed(exists: FileManager.default.fileExists(atPath: url.path), movedTo: resolved == url ? nil : resolved.path,
+                                    bundleID: Bundle(url: url)?.bundleIdentifier, expectedBundleID: id)
     }
 
     @objc private func start() {
@@ -639,16 +641,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         let healthLine = scanHealth.heartbeat(now: now)
         if let healthLine { appendLog(healthLine) }
         guard !scanHealth.busy else { return }
-        guard targetStillMatches(id: targetBundleID, url: targetURL) else {
-            stop(reason: "已暂停：目标应用的 bundle ID 或路径已变化"); return
-        }
-        guard AXIsProcessTrusted() else { stop(reason: "已暂停：辅助功能权限已失效"); return }
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: targetBundleID).first(where: {
-            $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == targetURL && !$0.isTerminated
+        if let cause = targetChange(id: targetBundleID, url: targetURL) { stop(reason: "已暂停：\(cause.message)"); return }
+        guard AXIsProcessTrusted() else { stop(reason: "已暂停：\(PauseCause.accessibilityLost.message)"); return }
+        let copies = NSRunningApplication.runningApplications(withBundleIdentifier: targetBundleID).filter { !$0.isTerminated }
+        guard let app = copies.first(where: {
+            $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath() == targetURL
         }) else {
             museWindowHint = nil
             gate.interrupted()
-            scanMessage("waiting-app", "目标应用未运行，继续等待所选路径")
+            let elsewhere = copies.compactMap { $0.bundleURL?.path }.first
+            scanMessage("waiting-app:\(elsewhere ?? "")", elsewhere.map { "Muse 正从另一个路径运行（\($0)），继续等待所选路径" }
+                ?? "目标应用未运行，继续等待所选路径")
             setState("等待 \(targetName) 启动（请打开所选路径的应用）"); return
         }
         guard let ticket = scanHealth.begin(now: now) else { return }
@@ -658,6 +661,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         if let hint = museWindowHint, hint.pid != pid || hint.bundleID != targetBundleID || hint.url != targetURL {
             museWindowHint = nil
         }
+        // A restarted Muse shows its old cards again; none of them may pass for new.
+        if scrollPID != pid { scrollPolicy.restart(); scrollPID = pid }
         let windowHint = museWindowHint?.window
         let roundPermit = RunPermit(parent: permit, deadline: now + ScanHealth.roundTimeout)
         // A stalled AX/Vision operation must not hold a shared detector actor hostage.

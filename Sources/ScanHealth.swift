@@ -111,6 +111,7 @@ enum PauseCause: Equatable {
     case processTerminated
     case bundleChanged(String?)
     case pathChanged(String?)
+    case appMissing
 
     /// What was read about the target process; `nil` fields could not be read.
     struct Reading {
@@ -119,6 +120,13 @@ enum PauseCause: Equatable {
         var terminated = false
         var bundleID: String?
         var path: String?
+    }
+
+    /// The app on disk, checked before every scan: what is wrong at the chosen path, if anything.
+    static func installed(exists: Bool, movedTo: String?, bundleID: String?, expectedBundleID: String) -> PauseCause? {
+        guard exists else { return .appMissing }
+        if let movedTo { return .pathChanged(movedTo) }
+        return bundleID == expectedBundleID ? nil : .bundleChanged(bundleID)
     }
 
     static func classify(_ reading: Reading, expectedBundleID: String, expectedPath: String) -> PauseCause? {
@@ -135,8 +143,9 @@ enum PauseCause: Equatable {
         case .accessibilityLost: "辅助功能权限读取为未授权"
         case .processMissing: "找不到原来的 Muse 进程"
         case .processTerminated: "Muse 进程已退出"
-        case .bundleChanged(let id): "Muse 进程的 bundle ID 不符（读到 \(id ?? "无")）"
-        case .pathChanged(let path): "Muse 进程的应用路径不符（读到 \(path ?? "无")）"
+        case .bundleChanged(let id): "Muse 的 bundle ID 不符（读到 \(id ?? "无")）"
+        case .pathChanged(let path): "Muse 的应用路径不符（读到 \(path ?? "无")）"
+        case .appMissing: "所选路径下已没有 Muse"
         }
     }
 }
