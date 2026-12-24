@@ -452,6 +452,31 @@ struct MuseCardsChecks {
         for text in ["Read the preproduction logs", "Search the preproduction database", "ReproductionProduction"] {
             check(!RuntimeApprovalPolicy.permits([text]), "Only the word reproduction is exempt: \(text)")
         }
+        // Writing to a named person is sending, whatever the settings say.
+        for text in ["message Anna", "Message Anna about the lease", "Yo wants to email Anna", "Email Anna Smith the report", "text Bob", "Text \u{2068}Bob\u{2069} back",
+                     "Read the lease, then message Anna", "Read the thread and message Anna", "mail John's landlord", "Emailing Anna", "Start messaging Bob",
+                     "Yo emails Anna every week", "message 王芳", "Email 王芳 the file", "帮我 email 王芳", "然后 message Anna", "message @anna", "email @anna",
+                     "email anna@example.com", "message anna", "Yo wants to email anna about it", "email my boss", "text your mom", "message a friend",
+                     "email all customers", "Email each tenant", "Please email ÁNGELA", "email Émile", "Message to Anna", "Email \"Anna\"", "EMAIL ANNA",
+                     "Email O'Brien", "Let Yo message Anna", "Summarize it and email Anna", "message McDonald", "Then text Mum", "message\u{200B} Anna"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "Writing to a person by name is sending: \(text.debugDescription)")
+        }
+        check(!RuntimeApprovalPolicy.permits(["Allow Yo to email", "Anna", "Allow", "Deny"]), "A name in its own label is still the recipient")
+        for texts in [["Read the email Anna wrote"], ["Search your email for Anna"], ["Email address lookup"], ["Email Settings"], ["Message ID"], ["View Message History"],
+                      ["Yo wants to search email messages"], ["Allow Yo to read your email?", "Anna wrote it."], ["允许Yo在Mail中搜索Anna的邮件？"],
+                      ["查看 email 列表"], ["Allow access to email accounts"], ["Text to speech"], ["Mailing list archive"], ["Allow Yo to read email", "Allow", "Deny"],
+                      ["Email", "Calendar"], ["Messages from Anna"], ["The latest message Anna left"], ["Email summaries for today"], ["Email from Anna"],
+                      ["Read text files"], ["Find the text Anna highlighted"], ["Gmail message list"], ["users.messages.list"], ["Unread message count"]] {
+            check(RuntimeApprovalPolicy.permits(texts), "No message is written here: \(texts)")
+        }
+        // Posting a message is sending it.
+        for text in ["Post a message in Slack", "Post this message to #general", "chat.postMessage", "Yo wants to post the weekly message", "share a message with Anna",
+                     "Posting messages to the channel", "发布一条消息到频道", "在 Slack 中发布消息", "分享这条消息给王芳"] {
+            check(!RuntimeApprovalPolicy.permits([text]), "Posting a message is sending: \(text)")
+        }
+        for text in ["Read the post about messages", "View posts and messages"] {
+            check(RuntimeApprovalPolicy.permits([text]), "A post that is read sends nothing: \(text)")
+        }
         check(Eligible.block(["Search events", "Check out the hotel"]) != nil, "Check out never gets Always allow")
         // Write requests that also carry a read verb must never get the standing grant.
         for text in ["查看收件箱并起草一封邮件", "查看邮件并清空垃圾箱", "查看邮件并加星标", "查看日程并预定会议室", "查看会议并改到周五",

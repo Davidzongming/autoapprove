@@ -209,7 +209,11 @@ struct WindowIdentityDiagnostic {
 // Keep the established computer-control matcher and its ambiguity checks. Never broaden
 // generic Allow to cover purchases, messaging or production approvals across other chats.
 enum RuntimeApprovalPolicy {
-    static func permits(_ texts: [String]) -> Bool {
+    static func permits(_ texts: [String]) -> Bool { redTerm(texts) == nil }
+
+    /// The wording that makes this card a real send, payment, unsubscribe or production change, or
+    /// nil when there is none. No setting reaches this function: such a card is never pressed.
+    static func redTerm(_ texts: [String]) -> String? {
         let text = searchable(texts)
         let prohibited = ["purchase", "payment", "buy now", "send message", "send email",
                           "付款", "支付", "购买", "发消息", "发送消息", "发送邮件", "生产批准", "生产环境",
@@ -217,15 +221,16 @@ enum RuntimeApprovalPolicy {
                           "发邮件", "发短信", "退订", "send mail", "send an email", "send a message",
                           "unsubscribe", "取消订阅", "下单", "订购", "转账", "转帐", "汇款", "打款", "缴费", "结账", "买票", "购票",
                           "生产服务器", "生产数据库", "生产系统", "生产集群", "部署到生产"]
+        if let term = prohibited.first(where: { text.contains(ApprovalRules.normalize($0)) }) { return term }
         let tokens = words(texts)
         // "Best Buy" is a shop and 生产库存 is stock, not a production database.
         let named = tokens.indices.filter { !($0 > 0 && tokens[$0] == "buy" && tokens[$0 - 1] == "best") }.map { tokens[$0] }
-        return !prohibited.contains { text.contains(ApprovalRules.normalize($0)) }
-            && !named.contains(where: isProhibited) && !mentions(purchasePhrases, in: tokens)
-            && text.range(of: "生产库(?!存)", options: .regularExpression) == nil
-            && !sentences(texts).contains(where: checksOut)
-            && text.range(of: "买了?\(quantity)(张|件|个|份|台|本)", options: .regularExpression) == nil
-            && sendTerm(texts) == nil
+        if let word = named.first(where: isProhibited) { return word }
+        if mentions(purchasePhrases, in: tokens) { return "order/transfer" }
+        if text.range(of: "生产库(?!存)", options: .regularExpression) != nil { return "生产库" }
+        if sentences(texts).contains(where: checksOut) { return "check out" }
+        if let match = text.range(of: "买了?\(quantity)(张|件|个|份|台|本)", options: .regularExpression) { return String(text[match]) }
+        return sendTerm(texts) ?? MessageRecipient.sendTerm(texts)
     }
 
     // Whole English words, so that "display" is not "pay". "order" and "transfer" are
@@ -299,9 +304,9 @@ enum RuntimeApprovalPolicy {
     private static let recipients: Set<String> = ["the", "him", "her", "them", "us", "me", "everyone"]
     // Words that make the next one a noun: "read the email the landlord wrote". "her" is not
     // among them ("let her email the landlord"), and "first" only counts after "the".
-    private static let determiners: Set<String> = ["the", "a", "an", "this", "that", "your", "my", "his", "their", "our", "its", "s",
+    static let determiners: Set<String> = ["the", "a", "an", "this", "that", "your", "my", "his", "their", "our", "its", "s",
                                                    "each", "every", "any", "which"]
-    private static let nounLeads: Set<String> = determiners.union(
+    static let nounLeads: Set<String> = determiners.union(
         ["latest", "newest", "new", "unread", "recent", "oldest", "previous", "original", "of", "from", "for", "by", "via", "about",
          "read", "open", "view", "find", "search", "summarize", "get", "fetch", "see", "show", "list"])
 
@@ -410,6 +415,151 @@ enum RuntimeApprovalPolicy {
             return .unsafe("检测到付款、发消息或生产相关内容，不自动批准")
         }
         return OCRMatcher.plan(regions, rules: rules, frame: frame)
+    }
+}
+
+/// Finds messages that are written to somebody by name ("message Anna", "email 王芳") or posted
+/// ("post a message in Slack"). Only verbs count: "read the email Anna wrote" writes nothing.
+enum MessageRecipient {
+    struct Use {
+        let verb: String
+        /// The word reads as a noun ("search emails Anna received"), but that is not certain.
+        let doubtful: Bool
+    }
+
+    private static let base: Set<String> = ["email", "message", "mail", "text", "dm"]
+    private static let doing: Set<String> = ["emailing", "messaging", "mailing", "texting"]
+    private static let plural: Set<String> = ["emails", "messages", "mails", "texts", "dms"]
+    private static let past: Set<String> = ["emailed", "messaged", "mailed", "texted"]
+    static let readLeads: Set<String> = ["read", "reads", "reading", "open", "view", "viewing", "find", "finding", "search", "searching",
+                                         "summarize", "get", "fetch", "see", "show", "list", "listing"]
+    // Words before which "email" or "text" is certainly a verb, even with a name in lower case.
+    private static let verbLeads: Set<String> = ["to", "and", "then", "please", "or", "let", "will", "can", "should", "must", "would", "could",
+                                                 "may", "might", "also", "now", "just", "yo", "him", "it", "i", "we", "you", "by", "start", "keep"]
+    // What follows the noun: "email address", "message from Anna", "text to speech".
+    private static let nounFollowers: Set<String> = ["account", "accounts", "address", "addresses", "alias", "aliases", "api", "app", "apps", "archive", "archives",
+        "attachment", "attachments", "bodies", "body", "box", "channel", "channels", "client", "content", "contents", "conversation", "conversations", "count",
+        "counts", "data", "details", "digest", "domain", "draft", "drafts", "editor", "extraction", "field", "fields", "file", "files", "filter", "filters",
+        "folder", "folders", "format", "header", "headers", "history", "id", "ids", "inbox", "inboxes", "integration", "label", "labels", "link", "links",
+        "list", "lists", "log", "logs", "lookup", "marketing", "message", "messages", "metadata", "notification", "notifications", "platform", "preview",
+        "provider", "queue", "records", "search", "server", "service", "settings", "signature", "snippet", "snippets", "statistics", "stats", "subject",
+        "subjects", "summaries", "summary", "system", "template", "templates", "thread", "threads", "tool", "tools", "trends", "volume",
+        "from", "in", "on", "about", "for", "to", "with", "of", "and", "or", "is", "was", "are", "were", "has", "that", "which", "at", "via", "containing",
+        "received", "sorted", "by", "within", "between", "since", "before", "after", "where", "when", "as", "if", "but", "not", "i",
+        "gmail", "outlook", "slack", "imessage", "whatsapp", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    // Labels of buttons that can follow the question.
+    private static let buttons: Set<String> = ["allow", "always", "deny", "don", "cancel", "see", "hide", "show", "more", "no", "yes"]
+    // Chinese nouns after an English "email", and what comes before it when it is a verb.
+    private static let chineseNoun = "^(的|列表|地址|内容|附件|标题|正文|主题|账|帐|搜索|记录|里|中|和|或|与|及|设置|草稿|文件|历史|线程|标签|通知|是|有|已|并|，|。)"
+    private static let chineseVerbLead = "(帮我|帮你|请|并|然后|再|去|来|要|让|给|可以)$"
+
+    private struct Token {
+        let text: String
+        let handle: Bool
+        var lower: String { text.lowercased() }
+        var capital: Bool { handle || text.first?.isUppercase == true }
+        var han: Bool { text.unicodeScalars.first?.properties.isIdeographic == true }
+    }
+
+    /// The words of one clause with their capitals. A run of Chinese is one word.
+    private static func tokens(_ clause: String) -> [Token] {
+        let plain = String(String.UnicodeScalarView(clause.precomposedStringWithCompatibilityMapping.unicodeScalars
+            .filter { $0.properties.generalCategory != .format }))
+        // An address such as anna@example.com is one word; it always names a recipient.
+        let pattern = "[@+]?[\\p{Latin}\\p{M}]+(?:['’][\\p{Latin}]+)*(?:@[\\p{Latin}0-9.-]+)?|[\\p{Han}]+|[0-9]+"
+        guard let expression = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let source = plain as NSString
+        var out: [Token] = []
+        var end = 0
+        for match in expression.matches(in: plain, range: NSRange(location: 0, length: source.length)) {
+            let word = source.substring(with: match.range)
+            // Anything but spaces and quotes separates two words: "Email: Anna" is a label.
+            let gap = source.substring(with: NSRange(location: end, length: match.range.location - end))
+            if !out.isEmpty, gap.contains(where: { !$0.isWhitespace && !"\"'“”‘’".contains($0) }) {
+                out.append(Token(text: "", handle: false))
+            }
+            end = match.range.location + match.range.length
+            let pieces = word.contains("@") ? [word] : camel(word)
+            for piece in pieces { out.append(Token(text: piece, handle: word.contains("@") || word.hasPrefix("+"))) }
+        }
+        return out
+    }
+
+    /// "postMessage" is two words, "McDonald" and "EMAIL" are one.
+    private static func camel(_ word: String) -> [String] {
+        guard word.first?.isLowercase == true, word.contains(where: \.isUppercase) else { return [word] }
+        var pieces = [""]
+        for character in word {
+            if character.isUppercase, pieces.last?.last?.isLowercase == true { pieces.append("") }
+            pieces[pieces.count - 1].append(character)
+        }
+        return pieces
+    }
+
+    private static func clauses(_ texts: [String]) -> [[Token]] {
+        // A name can sit in its own label, right after "Allow Yo to email".
+        var pieces = texts.flatMap { $0.components(separatedBy: .newlines) }
+        for (label, next) in zip(texts, texts.dropFirst()) {
+            let last = tokens(label).last?.lower ?? ""
+            let first = tokens(next).first
+            if let first, base.contains(last), first.capital || first.han, !buttons.contains(first.lower), tokens(label).count > 1,
+               verbLeads.contains(tokens(label).dropLast().last?.lower ?? "") { pieces.append(label + " " + next) }
+        }
+        return pieces.flatMap { $0.components(separatedBy: CharacterSet(charactersIn: "!?。！？;；,，、…")) }
+            // A dot ends a clause only before a space: "users.messages" and "example.com" go on.
+            .flatMap { $0.replacingOccurrences(of: "\\.(\\s|$)", with: "\n", options: .regularExpression).components(separatedBy: "\n") }
+            .map(tokens)
+    }
+
+    static func uses(_ texts: [String]) -> [Use] {
+        clauses(texts).flatMap { clause in
+            clause.indices.compactMap { use(at: $0, in: clause) }
+        }
+    }
+
+    private static func use(at index: Int, in clause: [Token]) -> Use? {
+        let verb = clause[index].lower
+        let isBase = base.contains(verb), isDoing = doing.contains(verb), isPlural = plural.contains(verb), isPast = past.contains(verb)
+        guard isBase || isDoing || isPlural || isPast, index + 1 < clause.count else { return nil }
+        var next = clause[index + 1]
+        var addressed = false
+        if next.lower == "to", index + 2 < clause.count, clause[index + 2].capital || clause[index + 2].han { next = clause[index + 2]; addressed = true }
+        guard !next.text.isEmpty, next.text.first?.isNumber != true else { return nil }
+        let lead = index > 0 ? clause[index - 1] : nil
+        let before = lead?.lower ?? ""
+        if lead?.han == true || next.han {
+            guard next.han ? next.text.range(of: chineseNoun, options: .regularExpression) == nil : next.capital || isDoing,
+                  !nounFollowers.contains(next.lower) else { return nil }
+            if let lead, lead.han, lead.text.range(of: chineseVerbLead, options: .regularExpression) == nil { return nil }
+        } else if nounFollowers.contains(next.lower) && !next.handle { return nil }
+        let atStart = lead == nil || before.isEmpty
+        // "access to email Anna" does not exist; "access to email" is about the mailbox.
+        let noun = before == "to" && index > 1 && ["access", "connect", "connected", "related", "similar"].contains(clause[index - 2].lower)
+        let named = next.capital || next.han
+        if isPast { return named ? Use(verb: verb, doubtful: true) : nil }
+        if readLeads.contains(before) { return named ? Use(verb: verb, doubtful: true) : nil }
+        if noun || RuntimeApprovalPolicy.nounLeads.contains(before) && lead?.han != true { return nil }
+        if isPlural { return named ? Use(verb: verb, doubtful: atStart) : nil }
+        if named { return Use(verb: verb, doubtful: false) }
+        guard !addressed, atStart || verbLeads.contains(before) || lead?.han == true else { return nil }
+        return Use(verb: verb, doubtful: false)
+    }
+
+    /// Posting or sharing a message is sending it.
+    private static func postsMessage(_ clause: [Token]) -> Bool {
+        clause.indices.contains { index in
+            guard ["post", "posts", "posting", "share", "shares", "sharing"].contains(clause[index].lower) else { return false }
+            if index > 0, RuntimeApprovalPolicy.nounLeads.contains(clause[index - 1].lower) { return false }
+            let object = clause.dropFirst(index + 1).prefix(4).map(\.lower).prefix { !["and", "or", "about", "from", ""].contains($0) }
+            return object.contains { base.contains($0) && $0 != "text" || plural.contains($0) && $0 != "texts" }
+        }
+    }
+
+    static func sendTerm(_ texts: [String]) -> String? {
+        if let use = uses(texts).first(where: { !$0.doubtful }) { return "\(use.verb) + 收件人" }
+        if clauses(texts).contains(where: postsMessage) { return "post/share message" }
+        let text = RuntimeApprovalPolicy.searchable(texts)
+        return text.range(of: "(发布|分享)[^,.!?;。、]{0,6}(消息|私信)", options: .regularExpression) == nil ? nil : "发布/分享消息"
     }
 }
 
