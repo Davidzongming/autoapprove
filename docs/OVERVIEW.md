@@ -12,7 +12,7 @@ For each card it decides one of these things:
 
 | Decision | When |
 | --- | --- |
-| Leave it alone (red line) | The card text mentions payment, sending or replying (also "message Anna"), unsubscribing, or production. No setting changes this. It works from word lists, so it can miss unusual wording. A red line on one copy of a request covers its other copies |
+| Leave it alone (red line) | The card text mentions payment, sending or replying (also "message Anna"), unsubscribing, or production. No setting changes this. It works from word lists, so it can miss wording: about half of an unseen test list passed. A red line on one copy of a request covers its other copies |
 | Leave it alone (strict category) | The card publishes, posts or shares something, names a person next to a message, or clearly only reads about payments or production, and that category is strict (the default) |
 | Leave it alone (incomplete) | Buttons are missing, duplicated or unreadable |
 | Press **Always allow** | The card has that button, the question starts with a read verb, nothing on any copy mentions writing or goes beyond one plain read ("and" followed by an unknown word counts), it is not a Computer control card, and it does not ask for access unless access requests are relaxed |
@@ -108,7 +108,7 @@ Then grant Accessibility, choose Muse as the target, and leave dry run on until 
 bash check.sh
 ```
 
-This compiles and runs nine check programs, type-checks the app in its release configuration, confirms that the sample-capture code contains no AX action or attribute write, lints `Info.plist`, and verifies the signature of `dist/AutoApprove.app` (it prints `SKIP` if there is none). A failed check stops with a `precondition` message. `bash check.sh /path/to/image.png` also runs the OCR matcher on an image.
+This compiles and runs ten check programs, type-checks the app in its release configuration, confirms that the sample-capture code contains no AX action or attribute write, lints `Info.plist`, and verifies the signature of `dist/AutoApprove.app` (it prints `SKIP` if there is none). A failed check stops with a `precondition` message. `bash check.sh /path/to/image.png` also runs the OCR matcher on an image.
 
 | Program | Covers |
 | --- | --- |
@@ -121,6 +121,7 @@ This compiles and runs nine check programs, type-checks the app in its release c
 | `RecoveryChecks` | Backoff, deadlines, permits, red-line words |
 | `MuseCardsChecks` | Cards, red line, Always eligibility, dedup, audit, dropdown |
 | `StrengthChecks` | The four categories in both strengths, and real actions under all sixteen settings |
+| `FuzzChecks` | Rules that must hold for any card, with random and disguised wording, all sixteen settings, holds, scrolling, pausing and logging. `FUZZ_SEED` repeats a run, `FUZZ_ROUNDS` makes it larger |
 | `BuildScriptCheck.sh` | A failed or interrupted `build.sh` keeps the published app (stand-in tools, runs on any system) |
 
 There is no CI and no Swift package. All programs except `CaptureChecks` use only Foundation-level code. They also run on Linux with Swift 6 if you supply small stand-in modules for `CoreGraphics`, `CryptoKit` and `Darwin`.

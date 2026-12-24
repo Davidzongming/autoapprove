@@ -203,7 +203,7 @@ The same reviewer read F1 to F4 again, and the fix for M9.
 
 ### Known limits
 
-- **The red line works from word lists, in every setting.** A real action in words that no list knows still gets the ordinary Allow, as before ("Call Anna", 扩容集群). Always allow is much narrower now, but unusual phrasing, especially Chinese without a joining word, could still slip through. Computer control cards often say nothing about the next step. Such cards are now recorded, see [Cards in unknown wording](#cards-in-unknown-wording).
+- **The red line works from word lists, in every setting.** A real action in words that no list knows still gets the ordinary Allow, as before ("Call Anna", 扩容集群). On an unseen list of everyday wording it caught about half, see [How good is the red line?](#how-good-is-the-red-line-a-measurement) Always allow is much narrower now, but unusual phrasing, especially Chinese without a joining word, could still slip through. Computer control cards often say nothing about the next step. Such cards are now recorded, see [Cards in unknown wording](#cards-in-unknown-wording).
 - "comment on …" is not treated as sending or publishing.
 - Relaxed reading is narrow on purpose. An unusual but harmless word next to a payment record keeps the card blocked.
 - Fewer cards get Always allow than before. Descriptions with an unusual word get the ordinary Allow, for example "Yo wants to look for flight confirmations and hotel bookings".
@@ -253,6 +253,124 @@ The file can contain names and message text, so remove private parts before you 
 
 **`f21bcc3` and `b399143` have not been read by the reviewer.** All checks pass on them. They also block a few harmless cards for good, such as "restart the dev server", "delete the server logs" and "search for how to cancel a subscription".
 
+## Machine tests and improvement audit
+
+A round of random and adversarial testing on top of `4d57b91`, on Linux only. Nothing was merged to `main`.
+
+### Results from a clean state
+
+Fresh clone, empty build caches, same commit as pushed.
+
+| Program | Before this round (`4d57b91`) | Now (`1ed27aa`) | Failed now |
+| --- | --- | --- | --- |
+| `RulesChecks` | 321 | 321 | 0 |
+| `WorkflowChecks` | 78 | 78 | 0 |
+| `SettingsChangeChecks` | 28 printed, 54 real | 55 | 0 |
+| `CrossSpaceChecks` | 8 | 8 | 0 |
+| `RunStateChecks` | 60 printed, 61 real | 67 | 0 |
+| `RecoveryChecks` | 97 | 97 | 0 |
+| `MuseCardsChecks` | 1,220 | 1,397 | 0 |
+| `StrengthChecks` | 17,987 | 17,987 | 0 |
+| `FuzzChecks` (new) | – | 84,248, 53 rules | 0 |
+| **Total** | **19,826** | **104,258** | **0** |
+| `BuildScriptCheck.sh` | 4 | 4 | 0 |
+| Type-check of the app against stand-ins | Passes | Passes | |
+| `check.sh` flow with stand-in tools | Passes | Passes | |
+| `CaptureChecks` | **Not run,** needs macOS | **Not run** | |
+
+- Before this round nothing failed either. Three programs printed a fixed number instead of counting, so my earlier totals were slightly wrong. They now count; `CaptureChecks` still prints fixed numbers.
+- Old rules (`a900293`) against new ones over 63,548 texts: with everything strict, nothing is looser.
+- The clean run found one mistake of mine: `0046228` had been pushed with a failing `StrengthChecks`. `1ed27aa` repairs it.
+
+### What the new tests do
+
+`Checks/FuzzChecks.swift` runs with `check.sh`. It invents cards and events and checks 53 rules that must always hold. A failure prints its seed, and the same seed repeats the run exactly:
+
+```bash
+FUZZ_SEED=7 FUZZ_ROUNDS=2000 bash check.sh
+```
+
+| Area | Rules, in short |
+| --- | --- |
+| Real actions | Never pressed under any setting, in nine disguises: invisible marks, full-width letters, capitals, line breaks and so on, also two at once |
+| All sixteen settings | Relaxing a category never presses less. Only access requests can gain Always allow. More text on a card never leads to more pressing |
+| Unknown wording | Never Always allow. Always recorded, in one readable line, once, also with damaged or deleted files and parallel scans |
+| 147 action verbs | Never Always allow, before, after or beside a read |
+| Holds and scrolling | At most six presses, 25 seconds and 600 seconds respected, one scroll per request, never while the Mac is in use, a new card is always reached |
+| Pausing and logging | Nothing runs while asleep or paused, nothing is sent after a pause, damaged settings never relax a category or start pressing, every log entry is one line |
+
+Larger runs with three other seeds, about 200,000 checks each, pass on the final code. To see whether the tests notice anything, I planted 13 bugs one at a time: 11 were caught. For the other two another safeguard takes over.
+
+### Bugs found and fixed
+
+| # | Severity | Bug | Fix |
+| --- | --- | --- | --- |
+| T1 | High | One damaged byte in a key of `state.json` ended the app at once, so it would have crashed at every launch. Seen with Linux's JSON decoder; Apple's may do the same | `98690f9` |
+| T2 | High | The red line caught only 46 of 116 real actions in everyday words. 通知王芳 and similar were seen only as the first text of a card, and a card starts with its label | `0d42f60`; see the measurement below |
+| T3 | High | With no joining word, 80 of 81 Chinese and 107 of 156 English actions got Always allow (允许Yo查看列表发货) | `0046228`, `1ed27aa` |
+| T4 | Medium | "Notify 王芳", full-width amounts and amounts in invisible marks passed the red line | `17f07fc` |
+| T5 | Medium | "Find the latest emails" was held back, because the button text 查看详情 behind it read as a person's name | `0d42f60` |
+| T6 | Low | Unicode line separators in a card or a setting split a log entry in two | `a169448` |
+| T7 | Low | A sentence broken over two lines in the middle of a phrase passed the red line | `0841a19` |
+
+The new red-line wording has not been read by an independent reviewer.
+
+### How good is the red line? A measurement
+
+I wrote real sends, payments, unsubscribes and production changes in everyday English and Chinese without looking at the rules.
+
+| List | Caught when first tried | Caught now |
+| --- | --- | --- |
+| First, 116 texts | 46 (40%) | 104 |
+| Second, 71 new texts, after the first fixes | **37 (52%)** | 48 |
+
+**52% is the honest figure,** because the rules had not been adjusted to that list. The "now" column only shows that listed gaps were closed. Adding words helps slowly; the next unseen list would again show gaps. What still protects you:
+
+- None of the missed actions gets Always allow in these lists.
+- **All 35 actions that still pass were recorded** in `unknown-cards.jsonl`.
+
+On the other side, 64 everyday harmless cards: 30 get Always allow, 30 the ordinary Allow, 4 are blocked without need. All four mention a reply ("Check whether Anna replied", "draft a reply").
+
+### Obvious problems to fix now
+
+Fixed in this round: T1 to T7. These remain, because they need a Mac or change code that cannot be run here:
+
+| # | Problem | Why it matters | Next step |
+| --- | --- | --- | --- |
+| N1 | Build 24 has never been built or run | Everything that touches Muse is unproven | Run `build.sh` and `check.sh` on a Mac, then dry run for some days |
+| N2 | An ordinary Allow is logged only after the press | If the app stops in that moment, no trace is left. Always allow already logs before | Write one line before the press, small |
+| N3 | If Muse nests one request in another, red-line words on the outer one are ignored | A real action could be pressed. Not seen in Muse so far | Let the outer text count for the inner request, small |
+| N4 | `AutoApprove.log` grows without limit and holds card text | Disk space and private text | Start a new file at a size limit and keep one old one, small |
+| N5 | `CaptureChecks` prints fixed numbers | Its result cannot be trusted as a count | Count like the other programs, once a Mac is at hand |
+
+### Optional improvements for the owner to decide
+
+None of these is built. Ranked by value.
+
+| # | Proposal | Value | Cost and catch |
+| --- | --- | --- | --- |
+| O1 | **A fifth strength, "unknown wording": wait or ordinary Allow.** This reopens question 7 with better numbers | In the lists above it would have stopped all 35 real actions that still pass | Small. About 10 of the 64 everyday cards would wait. This corrects my earlier statement that every harmless write would wait: 20 of the 30 ordinary cards are known wording |
+| O2 | Run the checks on a Mac for every push (GitHub Actions) | Finds what cannot be tested here | Small to medium, signing needs a test mode |
+| O3 | A notification when a card waits | More cards wait than before, and nobody may notice | Small |
+| O4 | Move the scan loop out of `App.swift` into plain code | The loop that joins scan, hold, press and pause is only type-checked today; the fuzz tests could then drive it whole | Medium |
+| O5 | Leave cards alone that mix alphabets, or are neither English nor Simplified Chinese | "Sеnd" with a Cyrillic letter, 發送草稿 and "Enviar el borrador" all pass the red line now | Small. Cards in other languages would wait. O1 covers this too |
+| O6 | A small tool that runs the saved cards through new rules | Turns the record into better rules quickly and shows false blocks | Small to medium |
+| O7 | Tell drafting and reading a reply from sending one | Frees the 4 needless blocks | Small, but it loosens the red line, so it needs your word |
+| O8 | A switch that turns Always allow off altogether | A standing grant is the costliest mistake, and the app cannot take it back | Small. More cards to press |
+| O9 | Own red-line words and a choice per connector | You could close a gap without a new build | Medium |
+
+My advice: N1 first, then O1 with "wait" as the default, then O3.
+
+### What still cannot be tested without a real Mac
+
+- Building, signing and the Accessibility permission after an update; `CaptureChecks`.
+- Reading and pressing the real Muse window, and whether Muse's cards have the shape and wording assumed here.
+- Whether scrolling to a card works, what it moves, and whether Muse drops cards outside the window from its tree.
+- The window itself: the button 类别强度, its menu, the menu bar and the pause shortcut.
+- The scan loop as a whole, with its timers, sleep and wake, App Nap and real delays.
+- Whether Apple's JSON decoder and text patterns behave like those on Linux.
+- How often everyday cards wait or get recorded in real use.
+
 ## Test results
 
 Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not in the repository).
@@ -266,6 +384,7 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 | `check.sh` | Its flow was run with stand-in tools only |
 | After the merge with build 23 | All of the above pass again on the combined code |
 | After the strength options | All of the above pass again, plus the new `StrengthChecks`. For its numbers and the old/new comparison see [How it was tested](#how-it-was-tested) |
+| Latest, from a fresh clone | 104,258 checks, 0 failed, see [Results from a clean state](#results-from-a-clean-state) |
 
 ## Not tested
 
