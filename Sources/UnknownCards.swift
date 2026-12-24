@@ -44,6 +44,12 @@ final class UnknownCardStore: @unchecked Sendable {
         return decoder
     }()
 
+    /// Nil for a damaged line. JSONDecoder can end the app on one, so JSONSerialization reads it first.
+    static func card(in line: Data) -> UnknownCard? {
+        guard (try? JSONSerialization.jsonObject(with: line)) != nil else { return nil }
+        return try? decoder.decode(UnknownCard.self, from: line)
+    }
+
     private let url: URL
     private let limit: Int
     private let lock = NSLock()
@@ -102,7 +108,7 @@ final class UnknownCardStore: @unchecked Sendable {
 
     /// A line that cannot be read, for example one cut off by a full disk, does not hide the others.
     private func load() throws -> Set<Set<String>> {
-        Set(try Data(contentsOf: url).split(separator: 0x0A).compactMap { try? Self.decoder.decode(UnknownCard.self, from: Data($0)).wording })
+        Set(try Data(contentsOf: url).split(separator: 0x0A).compactMap { Self.card(in: Data($0))?.wording })
     }
 
     private func endsInsideALine() throws -> Bool {

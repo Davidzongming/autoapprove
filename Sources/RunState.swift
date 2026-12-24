@@ -47,8 +47,16 @@ struct ClickerStateStore {
         .appendingPathComponent("Library/Application Support/\(LegacyDataMigration.folder)/state.json")
 
     func load() throws -> SavedClickerState? {
-        do { return try JSONDecoder().decode(SavedClickerState.self, from: Data(contentsOf: url)) }
+        do { return try Self.decode(Data(contentsOf: url)) }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
+    }
+
+    /// JSONDecoder ends the app when a key in a damaged file is not valid. JSONSerialization reports an
+    /// error for the same file, so it reads it first.
+    static func decode(_ data: Data) throws -> SavedClickerState {
+        do { _ = try JSONSerialization.jsonObject(with: data) }
+        catch { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Not valid JSON", underlyingError: error)) }
+        return try JSONDecoder().decode(SavedClickerState.self, from: data)
     }
 
     func save(_ state: SavedClickerState) throws {
