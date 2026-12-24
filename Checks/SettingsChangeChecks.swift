@@ -1,5 +1,14 @@
 import Foundation
 
+/// Counts the checks that really ran; stops at the first one that fails.
+nonisolated(unsafe) private var checked = 0
+private func check(_ holds: @autoclosure () throws -> Bool, _ text: @autoclosure () -> String = "",
+                          file: StaticString = #file, line: UInt = #line) rethrows {
+    let held = try holds()
+    precondition(held, text(), file: file, line: line)
+    checked += 1
+}
+
 @main
 struct SettingsChangeChecks {
     static func main() {
@@ -18,15 +27,15 @@ struct SettingsChangeChecks {
             }
         }
         simulateInteraction(original)
-        precondition(armed && pauseLog.isEmpty, "Focusing, cancelling a menu, or reselecting the current value leaves detection armed")
+        check(armed && pauseLog.isEmpty, "Focusing, cancelling a menu, or reselecting the current value leaves detection armed")
 
         var updated = original
         updated.recognitionMode = 1
         simulateInteraction(updated)
-        precondition(!armed && pauseLog.count == 1 && pauseLog.last?.contains("设置已更改（识别方式），当前暂停") == true
+        check(!armed && pauseLog.count == 1 && pauseLog.last?.contains("设置已更改（识别方式），当前暂停") == true
                      && pauseLog.last?.contains("仅辅助功能") == true, "A real mode change pauses and logs the control name and new value")
         simulateInteraction(updated)
-        precondition(pauseLog.count == 1, "Repeated notifications of the saved value do not generate another pause")
+        check(pauseLog.count == 1, "Repeated notifications of the saved value do not generate another pause")
 
         func reason(after update: (inout SettingsSnapshot) -> Void) -> String {
             var next = original
@@ -34,14 +43,14 @@ struct SettingsChangeChecks {
             var monitor = SettingsChangeMonitor(original)
             return monitor.record(next, recognitionTitle: modeTitle) ?? ""
         }
-        precondition(reason { $0.target = .init(bundleID: "com.example.other", path: "/Applications/Other.app") }
+        check(reason { $0.target = .init(bundleID: "com.example.other", path: "/Applications/Other.app") }
             .contains("目标应用 → com.example.other"), "Switching apps identifies the new bundle")
-        precondition(reason { $0.target = .init(bundleID: "com.example.muse", path: "/tmp/Muse.app") }
+        check(reason { $0.target = .init(bundleID: "com.example.muse", path: "/tmp/Muse.app") }
             .contains("目标应用 → com.example.muse · /tmp/Muse.app"), "A different path for the same bundle is a new target")
-        precondition(reason { $0.detectOnly = true }.contains("仅识别 → 已勾选"), "A real checkbox change reports the new state")
-        precondition(reason { $0.buttonText = "允许此操作" }.contains("允许按钮文字 → \"允许此操作\""), "Allow text changes identify the field and value")
-        precondition(reason { $0.contextText = "请求电脑控制" }.contains("电脑控制说明 → \"请求电脑控制\""), "Context changes identify the field and value")
-        precondition(reason {
+        check(reason { $0.detectOnly = true }.contains("仅识别 → 已勾选"), "A real checkbox change reports the new state")
+        check(reason { $0.buttonText = "允许此操作" }.contains("允许按钮文字 → \"允许此操作\""), "Allow text changes identify the field and value")
+        check(reason { $0.contextText = "请求电脑控制" }.contains("电脑控制说明 → \"请求电脑控制\""), "Context changes identify the field and value")
+        check(reason {
             $0.buttonText = "Allow"
             $0.contextText = "Control your computer"
         }.contains("设置已更改（允许按钮文字、电脑控制说明）"), "A grouped rules reset names both changed fields")
@@ -54,39 +63,39 @@ struct SettingsChangeChecks {
             if debounced.record(current, recognitionTitle: modeTitle, now: now) != nil { pauses += 1 }
         }
         edit({ $0.buttonText = "A" }, at: 100)
-        precondition(pauses == 1 && debounced.takeLog(now: 101.99) == nil, "First edit pauses immediately while its log waits")
+        check(pauses == 1 && debounced.takeLog(now: 101.99) == nil, "First edit pauses immediately while its log waits")
         edit({ $0.buttonText = "Allow" }, at: 101.5)
         edit({ $0.contextText = "New context" }, at: 103)
-        precondition(pauses == 3 && debounced.takeLog(now: 104.99) == nil, "Each real edit pauses immediately and extends the quiet period")
+        check(pauses == 3 && debounced.takeLog(now: 104.99) == nil, "Each real edit pauses immediately and extends the quiet period")
         let combined = debounced.takeLog(now: 105)
-        precondition(combined?.contains("设置已更改（允许按钮文字、电脑控制说明），当前暂停") == true &&
+        check(combined?.contains("设置已更改（允许按钮文字、电脑控制说明），当前暂停") == true &&
                      combined?.contains("允许按钮文字 → \"Allow\"") == true && combined?.contains("New context") == true &&
                      combined?.contains("→ \"A\"") == false, "A burst logs each changed control once with its final value")
-        precondition(debounced.takeLog(now: 1_000) == nil, "Flushing again cannot duplicate a burst log")
+        check(debounced.takeLog(now: 1_000) == nil, "Flushing again cannot duplicate a burst log")
         edit({ $0.recognitionMode = 1 }, at: 200)
-        precondition(debounced.record(current, recognitionTitle: modeTitle, now: 201.5) == nil,
+        check(debounced.record(current, recognitionTitle: modeTitle, now: 201.5) == nil,
                      "Unchanged notifications do not pause or extend the deadline")
-        precondition(debounced.takeLog(now: 202)?.contains("识别方式 → 仅辅助功能") == true,
+        check(debounced.takeLog(now: 202)?.contains("识别方式 → 仅辅助功能") == true,
                      "A later burst logs independently at exactly two seconds")
         edit({ $0.detectOnly = true }, at: 300)
         edit({ $0.detectOnly = false }, at: 301)
-        precondition(debounced.takeLog(now: 303)?.contains("仅识别 → 已取消勾选") == true,
+        check(debounced.takeLog(now: 303)?.contains("仅识别 → 已取消勾选") == true,
                      "A change reverted within a burst still records the pause and final value")
         edit({ $0.contextText = "Final" }, at: 400)
-        precondition(debounced.takeLog(now: 400, force: true)?.contains("Final") == true &&
+        check(debounced.takeLog(now: 400, force: true)?.contains("Final") == true &&
                      debounced.takeLog(now: 402) == nil, "Starting or quitting flushes a pending log exactly once")
         // Strengths: a change stops the run like any other setting and is named in the log.
-        precondition(original.strengths == StrengthSettings() && original.strengths.relaxedCategories.isEmpty, "Every category starts strict")
+        check(original.strengths == StrengthSettings() && original.strengths.relaxedCategories.isEmpty, "Every category starts strict")
         for category in StrengthCategory.allCases {
-            precondition(original.strengths[category] == .strict, "\(category) starts strict")
+            check(original.strengths[category] == .strict, "\(category) starts strict")
             let message = reason { $0.strengths[category] = .relaxed }
-            precondition(message.contains("当前暂停") && message.contains("类别强度 · \(category.title) → 宽松"), "Relaxing \(category) pauses and is named: \(message)")
-            precondition(!message.contains("严格"), "Only the changed category is listed: \(message)")
+            check(message.contains("当前暂停") && message.contains("类别强度 · \(category.title) → 宽松"), "Relaxing \(category) pauses and is named: \(message)")
+            check(!message.contains("严格"), "Only the changed category is listed: \(message)")
         }
         var relaxed = original
         relaxed.strengths[.publishing] = .relaxed
         var back = SettingsChangeMonitor(relaxed)
-        precondition(back.record(original, recognitionTitle: modeTitle)?.contains("类别强度 · 发布与张贴 → 严格") == true, "Going back to strict is named too")
+        check(back.record(original, recognitionTitle: modeTitle)?.contains("类别强度 · 发布与张贴 → 严格") == true, "Going back to strict is named too")
         // What cannot be read, or is not known, is strict. It never costs the other settings.
         func decoded(_ strengths: String?) -> SettingsSnapshot? {
             let field = strengths.map { ",\"strengths\":\($0)" } ?? ""
@@ -97,21 +106,25 @@ struct SettingsChangeChecks {
                         "{\"publishing\":null}", "{\"publishing\":\"Relaxed\"}", "{\"publishing\":\"loose\"}", "{\"publishing\":[\"relaxed\"]}",
                         "{\"payments\":\"relaxed\",\"sending\":\"relaxed\",\"all\":\"relaxed\"}", "{\"publishing\":\"\"}"] {
             let snapshot = decoded(damaged)
-            precondition(snapshot?.strengths == StrengthSettings() && snapshot?.recognitionMode == 1 && snapshot?.buttonText == "A",
+            check(snapshot?.strengths == StrengthSettings() && snapshot?.recognitionMode == 1 && snapshot?.buttonText == "A",
                          "Missing, damaged or unknown strengths are strict and the rest still loads: \(damaged ?? "missing")")
         }
         let partly = decoded("{\"publishing\":3,\"access\":\"relaxed\"}")
-        precondition(partly?.strengths.relaxedCategories == [.access], "One damaged value does not change the others")
+        check(partly?.strengths.relaxedCategories == [.access], "One damaged value does not change the others")
         for chosen in [[], [StrengthCategory.access], [.publishing, .reading], StrengthCategory.allCases] {
             var snapshot = original
             for category in chosen { snapshot.strengths[category] = .relaxed }
             let copy = try? JSONDecoder().decode(SettingsSnapshot.self, from: JSONEncoder().encode(snapshot))
-            precondition(copy == snapshot && copy?.strengths.relaxedCategories == chosen, "Strengths survive saving and loading: \(chosen)")
+            check(copy == snapshot && copy?.strengths.relaxedCategories == chosen, "Strengths survive saving and loading: \(chosen)")
         }
         // The settings offer nothing that could stand for a real action.
-        precondition(StrengthCategory.allCases.map(\.rawValue) == ["publishing", "namedPerson", "reading", "access"] && Strength.allCases.count == 2,
+        check(StrengthCategory.allCases.map(\.rawValue) == ["publishing", "namedPerson", "reading", "access"] && Strength.allCases.count == 2,
                      "A new category or strength needs a new ruling by the owner")
-        precondition(StrengthSettings().summary == "全部严格" && relaxed.strengths.summary == "宽松：发布", "The window says which categories are relaxed")
-        print("PASS: 28 settings change, immediate pause, debounced logging, target identity, and strength checks")
+        check(StrengthSettings().summary == "全部严格" && relaxed.strengths.summary == "宽松：发布", "The window says which categories are relaxed")
+        var separators = SettingsSnapshot(target: nil, recognitionMode: 0, detectOnly: true, buttonText: "", contextText: "")
+        var separatorMonitor = SettingsChangeMonitor(separators)
+        separators.buttonText = "a\u{2028}b\u{2029}c"
+        check(separatorMonitor.record(separators, recognitionTitle: { "\($0)" }, now: 0)?.contains { $0.isNewline } == false, "Typed line separators do not split the log entry")
+        print("PASS: \(checked) settings change, immediate pause, debounced logging, target identity, and strength checks")
     }
 }

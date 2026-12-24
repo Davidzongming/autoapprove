@@ -894,7 +894,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
     private func appendLog(_ message: String) {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
-        let line = "[\(formatter.string(from: Date()))] \(message)"
+        let line = RuntimeLog.oneLine("[\(formatter.string(from: Date()))] \(message)")
         logLines.append(line)
         if logLines.count > 160 { logLines.removeFirst(logLines.count - 160) }
         logView.string = logLines.joined(separator: "\n")

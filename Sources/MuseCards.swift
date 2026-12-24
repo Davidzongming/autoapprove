@@ -203,7 +203,7 @@ enum MuseApprovalPolicy {
                 .flatMap { nodes[$0].labels }.map(withoutDisclosure).filter { !$0.isEmpty }
             let summary = ([nodes[request].labels.first(where: requestLabel)].compactMap { $0 }
                 + Array(body.prefix(1)) + descriptions + Array(body.dropFirst()))
-                .map { $0.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : String($0) }.joined() }
+                .map { $0.unicodeScalars.map { CharacterSet.controlCharacters.union(.newlines).contains($0) ? " " : String($0) }.joined() }
                 .joined(separator: " ")
             let strange = MuseAlwaysEligibility.unknownWording(allText, question: question)
             if !strange.isEmpty {

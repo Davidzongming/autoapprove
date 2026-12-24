@@ -86,6 +86,7 @@ struct SettingsChangeMonitor {
 
     private static func logText(_ value: String) -> String {
         let prefix = value.prefix(100)
-        return String(prefix).debugDescription + (prefix.endIndex == value.endIndex ? "" : "…")
+        // debugDescription escapes \n but leaves the Unicode line separators as they are.
+        return String(prefix).debugDescription.split(omittingEmptySubsequences: false) { $0.isNewline }.joined(separator: " ") + (prefix.endIndex == value.endIndex ? "" : "…")
     }
 }
