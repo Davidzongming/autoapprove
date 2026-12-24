@@ -306,6 +306,9 @@ enum MuseAlwaysEligibility {
     // They are matched anywhere on the card, including the request label.
     static let computerControlTerms = ["computer control", "operate your computer", "电脑控制", "控制电脑",
                                        "操作你的电脑", "操作您的电脑", "操作电脑", "屏幕操控", "屏幕控制"]
+    // Other ways to name the same request. Matching too much here only costs Always allow.
+    static let computerControlPattern = "(control|operat|us)(s|e|es|ing)?(your|the|this|my)(computer|mac|desktop|screen|pc)"
+        + "|(控制|操作|操控|使用|接管)(你|您)?的?(这台)?(电脑|计算机|mac|屏幕|桌面)|(电脑|计算机|屏幕|桌面)(控制|操作|操控)"
     // Button wording that contains a read verb but says nothing about the request.
     static let neutral = ["查看详情", "显示详情", "隐藏详情", "显示批准详情", "See details", "Hide details"]
 
@@ -343,8 +346,12 @@ enum MuseAlwaysEligibility {
     }
 
     static func isComputerControl(_ texts: [String], rules: ApprovalRules = ApprovalRules()) -> Bool {
-        let joined = ApprovalRules.normalize(texts.joined(separator: " "))
-        return rules.hasContext(texts) || computerControlTerms.contains { joined.contains(ApprovalRules.normalize($0)) }
+        // Muse may wrap "your computer" in bidi isolates, so match without format characters.
+        let text = RuntimeApprovalPolicy.searchable(texts)
+        return (rules.contextPhrases + computerControlTerms).contains {
+            let phrase = ApprovalRules.normalize($0)
+            return !phrase.isEmpty && text.contains(phrase)
+        } || text.range(of: computerControlPattern, options: .regularExpression) != nil
     }
 }
 

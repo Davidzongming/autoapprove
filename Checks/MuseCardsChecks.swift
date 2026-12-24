@@ -400,6 +400,16 @@ struct MuseCardsChecks {
         for text in ["Read the request and its result", "View unread emails", "Search users.drafts.list", "查看未读邮件"] {
             check(Eligible.block([text]) == nil, "Still read-only: \(text)")
         }
+        // Computer control named without the words "Computer control", also with bidi isolates.
+        for question in ["允许Yo控制\(isolate)你的电脑\(pop)？", "Yo wants to control \(isolate)your computer\(pop)",
+                         "Yo wants to operate \(isolate)your computer\(pop)", "Allow Yo to control your computer?",
+                         "Yo wants to view and control your computer", "允许Yo操作您的计算机？", "允许Yo使用你的电脑？",
+                         "允许Yo远程控制这台Mac？", "允许Yo进行计算机控制？"] {
+            check(Eligible.isComputerControl([question]) && Eligible.block([question, "查看网页 View the page"]) != nil,
+                  "Computer control is recognised: \(question)")
+        }
+        check(!Eligible.isComputerControl(["允许Yo在Gmail中搜索邮件？", "Search the files listed on the page"]),
+              "An ordinary read request is not Computer control")
         // Sidebar Computer control card, as captured live at 13:42:31.
         nodes = []
         let liveWindow = add(nil, "AXWindow", "Muse")
