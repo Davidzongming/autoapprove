@@ -1,6 +1,6 @@
 # Code review, December 24, 2026
 
-Work is on branch `claude/hopeful-lovelace-stggkd`, starting from `main` at 0.7.2 (build 22). Branch `build-23` was merged into it afterwards, see [Build 23 merged and re-reviewed](#build-23-merged-and-re-reviewed). Nothing was merged to `main`, and I did not change the version number. [docs/OVERVIEW.md](docs/OVERVIEW.md) explains the app and the terms used here.
+Work is on branch `claude/hopeful-lovelace-stggkd`, starting from `main` at 0.7.2 (build 22). Branch `build-23` was merged into it afterwards, see [Build 23 merged and re-reviewed](#build-23-merged-and-re-reviewed). Nothing was merged to `main`, and the build number is now 24, at the owner's request. [docs/OVERVIEW.md](docs/OVERVIEW.md) explains the app and the terms used here.
 
 **Before you use this build:** none of it has run on a Mac. Run `bash build.sh` and `bash check.sh`, then leave dry run on for a while, because the red line and Always allow rules are now stricter and some cards you are used to seeing approved may stay pending.
 
@@ -108,7 +108,7 @@ These last four fixes have not been read by a second reviewer.
 - A used-up scroll is forgotten after a press once the card is gone, or after the request has been gone for 10 minutes. Build 23's own rule stays: disappearing briefly, or pausing and starting again, does not earn a second scroll.
 - An attempt that sent nothing, for example because the mouse was touched, is given back twice. The third one counts as used until that card is gone.
 - One of build 23's checks was changed: after a press, a card now counts as gone after two complete reads without it instead of one, as everywhere else in the app.
-- **The build number still says 23.** Raise it, for example to 24, before building this source, or the logs cannot tell it from the earlier build 23.
+- The build number is 24, so the logs can tell this source from the earlier build 23. The version is still 0.7.2.
 
 ### Still to test on a Mac
 
@@ -153,7 +153,7 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 - The card fingerprint is unchanged, so old and new log lines can be compared.
 - A bare word such as 出发 or 开发 before 到 or 信息 is treated as harmless only in fixed phrases. In doubt the text counts as sending.
 - "Check out" never gets Always allow, even where it only means looking at something.
-- The version number, README release status and release files were left alone. The README has a section on the unreleased changes.
+- The version number (0.7.2) and the release files were left alone. The README has a section on the changes, now under build 24.
 - A changed setting still shows the 已自行暂停 warning while the app is running, since it was not clear whether that is intended. Confirmed, see ruling 3.
 
 ## Questions, all resolved

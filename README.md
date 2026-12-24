@@ -4,7 +4,7 @@ AutoApprove is a native macOS menu bar utility that handles ordinary pending app
 
 AutoApprove was called Muse Clicker up to release 0.7.1. The source is at [github.com/Davidzongming/autoapprove](https://github.com/Davidzongming/autoapprove); links to the former repository name redirect there. On first launch under the new name it copies the saved settings and dropdown samples from `~/Library/Application Support/MuseClicker/` and leaves the old files in place. Logs start fresh as `~/Library/Logs/AutoApprove.log`.
 
-> **Status, December 23, 2026.** This repository contains the source of 0.7.2 (build 23). There is no 0.7.2 download yet: the latest release is still 0.7.1. Build 22 has pressed the ordinary Allow on real Computer control cards, but its newest limits have only been checked offline, and the cause of an unwanted email send on December 21, 2026 is not confirmed. See [Live results and verification limits](#live-results-and-verification-limits).
+> **Status, December 23, 2026.** This repository contains the source of 0.7.2 (build 24), which has not been built or run on a Mac yet. There is no 0.7.2 download yet: the latest release is still 0.7.1. Build 22 has pressed the ordinary Allow on real Computer control cards, but its newest limits have only been checked offline, and the cause of an unwanted email send on December 21, 2026 is not confirmed. See [Live results and verification limits](#live-results-and-verification-limits).
 >
 > **Disclaimer.** AutoApprove is an independent personal project and is **not affiliated with, endorsed by, or sponsored by Meta**. "Muse" is a product name of Meta; it is used here only to describe what this utility works with.
 >
@@ -45,9 +45,9 @@ Use the same local signing identity and application path across builds to retain
 2. Leave Muse on its main chat and turn on its Approvals panel if needed. Use dry run to verify what AutoApprove sees.
 3. To arm automatic handling, turn off dry run and start. The menu bar item and pause shortcut stop sending actions.
 
-## Unreleased changes on top of build 23
+## 0.7.2 (build 24)
 
-These changes are in the source but not in any build that has run. The build number still says 23, so logs cannot tell this source from the earlier build 23; raise it before building. The changes are covered by offline checks only; [REVIEW.md](REVIEW.md) lists each one with its commit, and what could not be tested.
+Build 24 is build 23 plus the changes below. It has not been built or run on a Mac yet. The changes are covered by offline checks only; [REVIEW.md](REVIEW.md) lists each one with its commit, and what could not be tested.
 
 - **Red line.** It also recognises ordinary wording for sending (发一封邮件, "email the landlord"), paying (下单, 转账, "buy", "place an order"), unsubscribing and production, and send verbs hidden behind an acronym, invisible characters or full-width letters. Words that only look like red-line terms ("reproduction", 开发信息) no longer block a card.
 - **Always allow.** The question on the card must itself contain a read verb; a verb in the task description or the connector name is not enough. More write verbs and more Computer control wordings rule it out, and a reason found on one copy of a request applies to every copy.

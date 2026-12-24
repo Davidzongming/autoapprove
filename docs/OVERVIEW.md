@@ -1,6 +1,6 @@
 # AutoApprove: overview
 
-Written from the source of 0.7.2 (build 23) plus the unreleased fixes listed in `REVIEW.md`. The README has the release history, live results and disclaimers. This file explains how the code works and how to run it.
+Written from the source of 0.7.2 (build 24), which includes the fixes listed in `REVIEW.md`. The README has the release history, live results and disclaimers. This file explains how the code works and how to run it.
 
 ## What the app does
 
