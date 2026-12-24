@@ -34,6 +34,10 @@ xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACH
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$MODULE_CACHE" \
     Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Checks/StrengthChecks.swift -o .build/strength-check
 .build/strength-check
+# Random cards. FUZZ_SEED and FUZZ_ROUNDS choose other ones and more of them.
+xcrun swiftc -swift-version 5 -O -parse-as-library -module-cache-path "$MODULE_CACHE" \
+    Sources/Rules.swift Sources/ScanHealth.swift Sources/Strength.swift Sources/StrengthRules.swift Sources/MuseCards.swift Sources/RuntimeLog.swift Sources/UnknownCards.swift Sources/SettingsChange.swift Sources/RunState.swift Checks/FuzzChecks.swift -o .build/fuzz-check
+.build/fuzz-check
 # The app itself, exactly as build.sh compiles it: no check program includes App.swift.
 APP_SOURCES="$(grep -oE 'Sources/[A-Za-z]+\.swift' build.sh)"
 xcrun swiftc -swift-version 5 -parse-as-library -typecheck -D MUSE_MAIN_RELEASE -target "$(uname -m)-apple-macos15.2" \

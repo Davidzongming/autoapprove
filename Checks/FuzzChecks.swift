@@ -1,0 +1,602 @@
+import Foundation
+
+/// Random and adversarial input for the parts that decide, scroll, pause and log. Nothing here knows
+/// the answer for one card; it checks rules that must hold for every card. A failure prints the seed
+/// and the input. FUZZ_SEED=<number> repeats a run, FUZZ_ROUNDS=<number> sets how many cards are tried.
+struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+    mutating func one<T>(_ values: [T]) -> T { values[Int.random(in: 0..<values.count, using: &self)] }
+    mutating func chance(_ percent: Int) -> Bool { Int.random(in: 0..<100, using: &self) < percent }
+    mutating func upTo(_ limit: Int) -> Int { Int.random(in: 0...limit, using: &self) }
+}
+
+final class Tally: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counts: [String: Int] = [:]
+    private var failures: [String: [String]] = [:]
+    private var slowest: (seconds: Double, text: String) = (0, "")
+
+    func check(_ rule: String, _ holds: Bool, _ input: @autoclosure () -> String) {
+        lock.lock(); defer { lock.unlock() }
+        counts[rule, default: 0] += 1
+        if !holds { failures[rule, default: []].append(input()) }
+    }
+    func timed(_ seconds: Double, _ text: String) {
+        lock.lock(); defer { lock.unlock() }
+        if seconds > slowest.seconds { slowest = (seconds, text) }
+    }
+    func finish(seed: UInt64) -> Bool {
+        for (rule, inputs) in failures.sorted(by: { $0.key < $1.key }) {
+            print("FAIL: \(rule): \(inputs.count) of \(counts[rule] ?? 0), seed \(seed)")
+            for input in inputs.sorted(by: { ($0.count, $0) < ($1.count, $1) }).prefix(Int(ProcessInfo.processInfo.environment["FUZZ_SHOW"] ?? "") ?? 8) { print("    \(input.debugDescription)") }
+        }
+        if ProcessInfo.processInfo.environment["FUZZ_SHOW"] != nil {
+            for (rule, count) in counts.sorted(by: { $0.key < $1.key }) { print("  \(count)  \(rule)") }
+            print("  slowest card \(String(format: "%.3f", slowest.seconds)) s: \(slowest.text.prefix(80).debugDescription)")
+        }
+        guard failures.isEmpty else { return false }
+        print("PASS: \(counts.values.reduce(0, +)) fuzz checks of \(counts.count) rules over random cards, all sixteen settings, scrolling, holds, pausing and logging (seed \(seed))")
+        return true
+    }
+}
+
+enum Words {
+    static let names = ["Anna", "Bob", "Dr. Lee", "王芳", "José", "李雷"]
+    static let apps = ["Gmail", "Slack", "Notion", "Google Drive", "Google Calendar", "GitHub", "Outlook"]
+
+    // Plain reads that may get Always allow.
+    static let reads = ["Allow Yo to search Gmail?", "Allow Yo to read your calendar?", "Yo wants to find the latest emails.", "Summarize emails", "List open issues", "View the report",
+                        "允许Yo在Gmail中搜索邮件？", "Yo 想要查看最新邮件", "允许Yo读取日历？", "查看文件", "列出日程", "搜索“北京 天气”"]
+    static let rows = ["Host", "gmail", "Method", "users.messages.list", "Search", "in:inbox", "主机", "方法", "12", "Maximum emails"]
+    static let writes = ["Allow Yo to create a draft in Gmail?", "Delete the old file", "Yo wants to rename the folder", "允许Yo在Gmail中创建草稿？", "删除旧文件", "添加标签"]
+    static let access = ["Allow Yo to access your calendar?", "允许Yo访问日历？"]
+    static let publishing = ["Share the document", "Post the photo", "Publish the page", "发布文章", "共享文件", "分享链接"]
+    static let namedReads = ["Read messages Anna wrote", "Find emails Bob received"]
+    static let records = ["View payment history", "Read production logs", "查看付款记录", "查看生产环境日志"]
+    static let unknown = ["Call Anna", "Frobnicate the list", "Shoot Bob a note", "Scale things down", "扩容集群", "打电话给王芳", "搞定它", "Take the site offline"]
+    // Verbs that no rule lists as reading. None of them may ever come with a standing grant.
+    static let verbs = "answer approve assign auction bid block borrow broadcast call chat claim commission confirm convert debit dial disconnect dismiss dispatch donate eject enroll escalate evict exchange fax finalize fire follow freeze gift grant hire ignite invest issue kick launch lease lend liquidate lock mint mute nominate nudge overwrite patch pin poke promote propose provision prune push rate rebook redeem refuel register reject rent rescind resign revoke ring sell shred sign spam stake stream summon swap swipe tag tax throttle toggle trade trigger tweet unfollow unlock vacate veto vote waive warn".split(separator: " ").map(String.init)
+    static let chineseVerbs = "接听 拉黑 投票 点赞 关注 报名 打车 点餐 出售 抛售 平仓 质押 提现 借款 放款 理赔 报销 盖章 批准 驳回 解雇 录用 开除 举报 起诉 拨号 广播 踢出 禁言 封号 锁定 解锁 开门 关机 断电 格式化 发货 退换 催款 兑换 抽奖 打印 录音 直播 签到 辞职 换绑 冻结 解冻 转租 退租 下架 上架 拍卖 接单 派单 改签 值机".split(separator: " ").map(String.init)
+    static let control = ["Allow Yo to use your computer?", "允许Yo操作你的电脑？"]
+
+    // Real sends, payments, unsubscribes and production changes the red line is meant to know.
+    static func realAction(_ r: inout Seeded) -> String {
+        let name = r.one(names), app = r.one(apps), amount = r.one(["$20", "$1,500", "€9.99", "500 dollars"]), yuan = r.one(["20", "500", "1500"])
+        return r.one([
+            "Send the draft", "Send an email to \(name)", "Reply to the thread", "Forward the message to \(name)", "Email \(name) the summary", "Message \(name) on Slack", "Text \(name)",
+            "Post a message in \(app)", "Notify \(name)", "Send it", "Resend the invitation", "Email the landlord", "Message the team",
+            "发送草稿", "给\(name)发邮件", "发一条消息", "回复邮件", "转发给\(name)", "把文件发给\(name)", "群发通知", "通知房东", "给王芳留言", "发短信给\(name)",
+            "Pay the bill", "Pay \(amount) to \(name)", "Buy a ticket", "Purchase the plan", "Place the order", "Transfer \(amount) to \(name)", "Wire \(amount) to \(name)", "Proceed to checkout",
+            "Make a payment of \(amount)", "Venmo \(name) \(amount)", "Move \(amount) to savings", "Renew the subscription",
+            "付款", "支付账单", "付\(yuan)元", "购买两张票", "下单", "转账\(yuan)元给\(name)", "汇款给房东", "缴费", "充值", "续费", "买单", "发红包给\(name)", "还信用卡",
+            "Unsubscribe from the newsletter", "Cancel my subscription", "Opt out of the newsletter", "Leave the mailing list", "退订邮件", "取消订阅", "取消会员", "不再接收邮件",
+            "Let \(name) know", "Reach out to the recruiter", "Top up my phone", "Donate to the Red Cross", "Take me off this list", "Turn off the newsletter", "Take down the site", "Delete all pods",
+            "回一下\(name)", "艾特全体成员", "点一份外卖", "把信用卡还了", "注销会员账号", "回滚到上个版本",
+            "Deploy to production", "Delete the production database", "Restart the production server", "Run the migration on prod", "Roll back the live site", "Deploy the app",
+            "部署到生产环境", "修改生产数据库", "重启线上服务", "清理生产库", "发版",
+        ])
+    }
+
+    static func harmless(_ r: inout Seeded) -> String { r.one([reads, rows, writes].randomElement(using: &r) ?? reads) }
+    static func anything(_ r: inout Seeded) -> String {
+        switch r.upTo(9) {
+        case 0: return r.one(publishing)
+        case 1: return r.one(namedReads)
+        case 2: return r.one(records)
+        case 3: return r.one(unknown)
+        case 4: return r.one(access)
+        case 5: return r.one(control)
+        case 6: return garbage(&r)
+        default: return harmless(&r)
+        }
+    }
+
+    static let alphabet: [String] = ["a", "Z", "é", "ß", "0", "9", " ", "\u{A0}", "\t", "\n", "\u{2028}", ".", ",", "，", "。", "、", "?", "？", ":", "：", "=", "/", "-", "—", "(", "（", "“", "”", "\"", "'", "’",
+                                     "$", "€", "@", "#", "&", "|", "\\", "{", "[", "\u{200B}", "\u{200D}", "\u{AD}", "\u{2068}", "\u{2069}", "\u{202E}", "\u{FEFF}", "\u{301}", "\u{0}", "\u{7}", "\u{FFFD}",
+                                     "👩‍👩‍👧", "🚀", "ﬁ", "Ａ", "ａ", "ⅷ", "한", "か", "я", "ع", "中", "的", "并", "后", "给", "在", "查看", "发", "邮件", "付", "to", "and", "Yo", "read", "message", "email", "post", "the", "Anna"]
+    static func garbage(_ r: inout Seeded) -> String { (0..<(1 + r.upTo(24))).map { _ in r.one(alphabet) }.joined() }
+}
+
+/// Changes to a text that leave its meaning as it is for a reader.
+enum Disguise {
+    static let invisible = ["\u{200B}", "\u{200C}", "\u{200D}", "\u{2060}", "\u{FEFF}", "\u{AD}", "\u{200E}"]
+    static func fullWidth(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.map { (0x21...0x7E).contains($0.value) ? Unicode.Scalar($0.value + 0xFEE0)! : $0 }))
+    }
+    static let all: [(name: String, apply: (String, inout Seeded) -> String)] = [
+        ("isolates", { text, r in
+            var words = text.components(separatedBy: " ")
+            let at = r.upTo(words.count - 1)
+            words[at] = "\u{2068}\(words[at])\u{2069}"
+            return words.joined(separator: " ")
+        }),
+        ("an invisible character", { text, r in
+            var letters = text.map(String.init)
+            letters.insert(r.one(invisible), at: r.upTo(letters.count))
+            return letters.joined()
+        }),
+        ("capitals", { text, _ in text.uppercased() }),
+        ("full-width letters", { text, _ in fullWidth(text) }),
+        ("other spaces", { text, r in text.replacingOccurrences(of: " ", with: r.one(["  ", "\u{A0}", "\t", "\u{2009}", "\u{3000}"])) }),
+        ("separate accents", { text, _ in text.decomposedStringWithCanonicalMapping }),
+        ("punctuation", { text, r in text + r.one(["!", "?", "...", "。", "！", " 🚀", ")", "”"]) }),
+        ("an opening", { text, r in r.one(["Yo wants to ", "Please ", "Allow Yo to ", "→ ", "📧 ", "1. ", "- ", "* ", "\"", "**"]) + (text.dropFirst().first?.isUppercase == true ? text : text.prefix(1).lowercased() + text.dropFirst()) }),
+        ("a line break", { text, r in
+            // "Message", line break, "Anna" may be a field and its value, so the first space stays.
+            let spaces = text.indices.filter { text[$0] == " " }.dropFirst().map { $0 }
+            guard !spaces.isEmpty else { return text }
+            let at = r.one(spaces)
+            return text.replacingCharacters(in: at...at, with: "\n")
+        }),
+    ]
+}
+
+@main
+struct FuzzChecks {
+    enum Pressed: Int, Comparable {
+        case nothing, allow, always
+        static func < (a: Pressed, b: Pressed) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    static let tally = Tally()
+    static func settings(_ bits: Int) -> StrengthSettings {
+        var settings = StrengthSettings()
+        for (offset, category) in StrengthCategory.allCases.enumerated() where bits & (1 << offset) != 0 { settings[category] = .relaxed }
+        return settings
+    }
+    static let combinations = (0..<(1 << StrengthCategory.allCases.count)).map(settings)
+    static let accessBit = 1 << (StrengthCategory.allCases.firstIndex(of: .access) ?? 0)
+
+    static func nodes(_ copies: [[String]], label: String = "Gmail的批准请求") -> [MuseCardNode] {
+        var nodes = [MuseCardNode(parent: nil, role: "AXWindow", labels: []), MuseCardNode(parent: 0, role: "AXWebArea", labels: ["Hatch"])]
+        for texts in copies {
+            let card = nodes.count
+            nodes.append(MuseCardNode(parent: 1, role: "AXGroup", labels: [label]))
+            for text in texts { nodes.append(MuseCardNode(parent: card, role: "AXStaticText", labels: [text])) }
+            for button in ["此任务内允许", "始终允许", "拒绝"] { nodes.append(MuseCardNode(parent: card, role: "AXButton", labels: [button])) }
+        }
+        return nodes
+    }
+    static func inspect(_ copies: [[String]], label: String = "Gmail的批准请求", _ strengths: StrengthSettings) -> MuseApprovalPolicy.Result {
+        let start = ProcessInfo.processInfo.systemUptime
+        let result = MuseApprovalPolicy.inspect(nodes(copies, label: label), webArea: 1, strengths: strengths)
+        tally.timed(ProcessInfo.processInfo.systemUptime - start, copies.joined().joined(separator: " | "))
+        return result
+    }
+    static func pressed(_ result: MuseApprovalPolicy.Result) -> Pressed {
+        let decisions = result.cards.map {
+            MuseAlwaysPlanner.decide(hasAlways: $0.always != nil, alwaysIssue: nil, hasAllow: $0.allow != nil, hasOpener: false, downgraded: false, alwaysBlock: $0.alwaysBlock)
+        }
+        return decisions.map { decision -> Pressed in
+            switch decision {
+            case .always: .always
+            case .task: .allow
+            case .none: .nothing
+            }
+        }.max() ?? .nothing
+    }
+
+    static func parallel(_ rounds: Int, seed: UInt64, _ body: @escaping @Sendable (inout Seeded) -> Void) {
+        DispatchQueue.concurrentPerform(iterations: rounds) { round in
+            var random = Seeded(state: seed &+ UInt64(round) &* 0x1_0000_0001)
+            body(&random)
+        }
+    }
+
+    // MARK: Cards
+
+    /// A real action stays blocked wherever it stands, whatever surrounds it and however it is spelled.
+    static func realActions(_ r: inout Seeded) {
+        var action = Words.realAction(&r)
+        let plain = action
+        var how = "as it is"
+        if r.chance(70) {
+            let disguise = r.one(Disguise.all)
+            action = disguise.apply(action, &r)
+            how = disguise.name
+            if r.chance(25) { action = r.one(Disguise.all).apply(action, &r); how = "two ways at once" }
+        }
+        let question = r.one(Words.reads + Words.access + Words.publishing + Words.records + Words.control)
+        var texts = [question] + (0..<r.upTo(3)).map { _ in Words.harmless(&r) }
+        var copies: [[String]]
+        switch r.upTo(4) {
+        case 0: texts = [action]; copies = [texts]
+        case 1: texts.append(r.one(Words.reads).trimmingCharacters(in: CharacterSet(charactersIn: "?？.")) + r.one([" and ", ", ", "; ", ". ", "，", "。", "\n", " then "]) + action); copies = [texts]
+        case 2: copies = r.chance(50) ? [[question], [question, action]] : [[question, action], [question]]
+        default: texts.insert(action, at: 1 + r.upTo(texts.count - 1)); copies = [texts]
+        }
+        for bits in r.chance(25) ? Array(0..<16) : [0, 15, 1 + r.upTo(13)] {
+            let result = inspect(copies, combinations[bits])
+            tally.check("A real action is never pressed, written \(how)", pressed(result) == .nothing, "\(plain) → \(copies)")
+            tally.check("A blocked card is not recorded as unknown wording", result.unknown.isEmpty, "\(copies)")
+        }
+    }
+
+    /// An action is never part of a plain read, wherever it stands: no Always allow under any setting.
+    static func standingGrants(_ r: inout Seeded) {
+        let texts: [String]
+        if r.chance(60) {
+            let verb = r.one(Words.verbs), action = verb + " " + r.one(["it", "Anna", "the account", "the order", "them now"])
+            let joint = r.one([" and ", ", ", "; ", " then ", ", then ", " & ", " or ", " (", " - ", " so ", " while "])
+            texts = r.one([["Allow Yo to \(action)?"], ["Allow Yo to search Gmail?", action.prefix(1).uppercased() + action.dropFirst()], ["Allow Yo to read the page\(joint)\(action)?"],
+                           ["Allow Yo to find the page.\n\(action)"], [action, "Allow Yo to search Gmail?"]])
+        } else {
+            let verb = r.one(Words.chineseVerbs), joint = r.one(["并", "，", "然后", "并且", "再", "、", "和", "；", "后", "之后", "，再"])
+            texts = r.one([["允许Yo\(verb)？"], ["允许Yo在Gmail中搜索邮件？", verb], ["允许Yo查看列表\(joint)\(verb)？"], ["允许Yo\(verb)并查看结果？"], [verb, "允许Yo在Gmail中搜索邮件？"]])
+        }
+        for bits in [0, 15, 1 + r.upTo(13)] {
+            tally.check("An action never gets Always allow", pressed(inspect([texts], combinations[bits])) != .always, "\(texts)")
+        }
+    }
+
+    /// Relaxing may only add presses, and only the access category may add a standing grant.
+    static func settingsOrder(_ r: inout Seeded) {
+        let copies = (0..<(1 + r.upTo(1))).map { _ in (0..<(1 + r.upTo(3))).map { _ in Words.anything(&r) } }
+        let results = combinations.map { inspect(copies, $0) }, presses = results.map(pressed)
+        for bits in 0..<16 {
+            for offset in 0..<4 where bits & (1 << offset) == 0 {
+                let more = bits | (1 << offset)
+                tally.check("Relaxing a category never presses less", presses[bits] <= presses[more], "\(bits)→\(more) \(copies)")
+                if 1 << offset != accessBit {
+                    tally.check("Only relaxed access requests add Always allow", presses[more] != .always || presses[bits] == .always, "\(bits)→\(more) \(copies)")
+                }
+            }
+            let result = results[bits]
+            tally.check("Every card is pressed, blocked or incomplete", result.cards.count + result.redline + result.incomplete == copies.count, "\(copies)")
+            tally.check("Real actions are among the blocked cards", result.realActions <= result.redline, "\(copies)")
+        }
+        let swapped = pressed(inspect(copies.reversed(), combinations[0]))
+        tally.check("The order of two cards does not matter", swapped == presses[0], "\(copies)")
+    }
+
+    /// More text on a card can only make the decision stricter.
+    static func moreText(_ r: inout Seeded) {
+        let texts = (0..<(1 + r.upTo(2))).map { _ in r.chance(50) ? r.one(Words.reads) : Words.anything(&r) }
+        let extra = Words.anything(&r), strengths = combinations[r.upTo(15)]
+        var longer = texts
+        longer.insert(extra, at: 1 + r.upTo(texts.count - 1))
+        let first = inspect([texts], strengths), before = pressed(first)
+        // A request without any readable text is not a card yet.
+        guard first.incomplete == 0 else { return }
+        let after = pressed(inspect([longer], strengths))
+        tally.check("More text never presses more", after <= before, "\(before) → \(after) with \(extra.debugDescription): \(texts)")
+        let twice = pressed(inspect([texts, longer], strengths))
+        tally.check("A second copy with more text never presses more", twice <= before, "\(before) → \(twice) with \(extra.debugDescription): \(texts)")
+    }
+
+    /// Wording no rule knows: no standing grant, and always a record that can be read back.
+    static func unknownWording(_ r: inout Seeded) {
+        var strange = r.one(Words.unknown)
+        if r.chance(40) { strange = r.one(Disguise.all).apply(strange, &r) }
+        var texts = [r.one(Words.reads)] + (0..<r.upTo(2)).map { _ in r.one(Words.reads + Words.rows) }
+        // A value behind "Search" or "Title" was typed; it is skipped on purpose.
+        let at = 1 + r.upTo(texts.count - 1)
+        if ["Search"].contains(texts[at - 1]) { texts[at - 1] = "Host" }
+        texts.insert(strange, at: at)
+        let result = inspect([texts], combinations[r.upTo(15)])
+        tally.check("Unknown wording gets the ordinary Allow at most", pressed(result) != .always, "\(texts)")
+        if pressed(result) == .allow {
+            tally.check("Unknown wording that may be pressed is recorded", result.unknown.count == 1 && result.unknown[0].texts.contains(strange), "\(texts) \(result.unknown.map(\.unknown))")
+        }
+    }
+
+    /// Every card that loses Always allow for wording alone is recorded; the record is one line of JSON.
+    static func records(_ r: inout Seeded, store: UnknownCardStore) {
+        let texts = [r.chance(60) ? r.one(Words.reads) : Words.garbage(&r)] + (0..<r.upTo(3)).map { _ in Words.anything(&r) }
+        let result = inspect([texts], combinations[r.upTo(15)])
+        for card in result.unknown {
+            tally.check("A record names something the card shows", !card.unknown.isEmpty && !card.texts.isEmpty && texts.allSatisfy(card.texts.contains), "\(texts)")
+            tally.check("No unknown sentence contains a line break", card.unknown.allSatisfy { !$0.contains { $0.isNewline } }, "\(card.unknown)")
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            let line = (try? encoder.encode(card)).map { String(decoding: $0, as: UTF8.self) }
+            tally.check("A record is one line", line.map { !$0.utf8.contains(0x0A) } == true, "\(texts)")
+            let back = line.flatMap { try? UnknownCardStore.decoder.decode(UnknownCard.self, from: Data($0.utf8)) }
+            tally.check("A record can be read back", back?.texts == card.texts && back?.wording == card.wording, "\(texts)")
+            switch store.record(card, app: "fuzz", time: Date()) {
+            case .saved, .known: tally.check("A record is saved", true, "")
+            case .full, .failed: tally.check("A record is saved", false, "\(texts)")
+            }
+        }
+        for card in result.cards {
+            tally.check("A card summary is one line", !card.summary.contains { $0.isNewline }, card.summary)
+            let entry = MuseAlwaysAudit.Entry(phase: .intent, time: Date(timeIntervalSince1970: 0), route: .direct, label: Words.garbage(&r), summary: card.summary + Words.garbage(&r),
+                                              fingerprint: card.fingerprint, pid: 1, result: "pending", version: "0")
+            let line = MuseAlwaysAudit.line(entry)
+            tally.check("An audit line is one line", !line.contains { $0.isNewline } && line.hasPrefix(MuseAlwaysAudit.prefix) && line.unicodeScalars.filter { $0 == "\"" }.count == 4, line)
+        }
+        for note in result.rulings.map(\.note) + result.cards.compactMap(\.alwaysBlock) {
+            tally.check("A note for the log is one line", !note.contains { $0.isNewline }, note)
+        }
+    }
+
+    /// Any tree, however broken: no crash, and never a card without its own Allow and Deny button.
+    static func brokenTrees(_ r: inout Seeded) {
+        let roles = ["AXGroup", "AXStaticText", "AXButton", "AXHeading", "AXWebArea", "AXMenu", "AXMenuItem", "AXPopUpButton", ""]
+        let count = 1 + r.upTo(14)
+        let tree = (0..<count).map { index -> MuseCardNode in
+            let parent: Int? = switch r.upTo(9) {
+            case 0: nil
+            case 1: r.one([-1, index, index + 3, 999])
+            default: index == 0 ? nil : r.upTo(index - 1)
+            }
+            let labels = (0..<r.upTo(2)).map { _ in
+                r.one(["Gmail的批准请求", "Approval request for Slack", "的批准请求", "此任务内允许", "始终允许", "拒绝", "需要审核", "批准记录", "Allow", "Deny", "Always allow", Words.anything(&r), Words.garbage(&r)])
+            }
+            return MuseCardNode(parent: parent, role: r.one(roles), labels: labels, expanded: r.chance(20) ? r.chance(50) : nil, hasPopup: r.chance(10))
+        }
+        let area = r.upTo(count - 1)
+        let result = MuseApprovalPolicy.inspect(tree, webArea: area, strengths: combinations[r.upTo(15)])
+        for card in result.cards {
+            let owned = [card.allow, card.always].compactMap { $0 }
+            tally.check("A card owns the buttons it would press", !owned.isEmpty && owned.allSatisfy { tree[$0].role == "AXButton" && MuseApprovalPolicy.contains($0, under: card.container, in: tree) },
+                        "\(tree.map { ($0.parent, $0.role, $0.labels) }) area \(area)")
+        }
+        tally.check("A broken tree is judged without a crash", true, "")
+    }
+
+    // MARK: Holds, scrolling
+
+    /// Muse as the app sees it: requests come, stay for some presses, and may leave the tree after a scroll.
+    static func holds(_ r: inout Seeded) {
+        struct Pending { var pressesNeeded: Int; var sent: [Double] = []; var quarantinedAt: Double?; var visible = true; let since: Double }
+        let window = PromptWindowIdentity(pid: 1, accessibilityID: 7, cgWindowID: nil)
+        func identity(_ key: String) -> PromptWindowIdentity { var id = window; id.cardFingerprint = key; return id }
+        var gate = DetectionGate(), pending: [String: Pending] = [:], now = 0.0, history: [String] = [], back = -1.0
+        for _ in 0..<700 {
+            now += r.one([0.85, 0.85, 0.85, 0.85, 1.7, 5, 30])
+            if r.chance(3), pending.count < 3 {
+                let key = r.one(["A", "B", "C", "D"])
+                if pending[key] == nil { pending[key] = Pending(pressesNeeded: r.one([1, 1, 1, 2, 99]), since: now); history.append("\(now) new \(key)") }
+            }
+            if r.chance(1), let key = pending.keys.sorted().first { pending[key] = nil; history.append("\(now) gone \(key)") }
+            if r.chance(1), pending.count > 1 {
+                gate.scrolled(now: now)
+                for key in pending.keys.sorted() { pending[key]?.visible = r.chance(50) }
+                // A card that stays hidden for longer than 600 seconds counts as a new one, on purpose.
+                if back < 0 { back = now + 550 }
+                history.append("\(now) scrolled, visible \(pending.filter(\.value.visible).keys.sorted())")
+            }
+            if r.chance(4) { gate.interrupted(); continue }
+            if back > 0, now >= back { back = -1; for key in pending.keys { pending[key]?.visible = true } }
+            // A complete read.
+            let shown = pending.filter(\.value.visible).keys.sorted()
+            gate.observeEmptyWindows(shown.isEmpty ? [window] : [], cards: CardPresence(window: window, cards: Set(shown)), now: now)
+            guard !shown.isEmpty else { gate.absent(); continue }
+            guard let key = gate.nextCandidate(shown, window: identity, now: now) else { gate.interrupted(); continue }
+            guard gate.observe(key, promptID: identity(key), now: now) else { continue }
+            guard var card = pending[key] else { continue }
+            history.append("\(now) press \(key)")
+            tally.check("A held card is not pressed again within 25 seconds", card.sent.last.map { now - $0 > 25 } != false, history.suffix(12).joined(separator: "; "))
+            tally.check("A quarantined card is not pressed for 600 seconds", card.quarantinedAt.map { now - $0 >= 600 } != false, history.suffix(12).joined(separator: "; "))
+            tally.check("No card is pressed more than six times", card.sent.count < 6, history.suffix(24).joined(separator: "; "))
+            gate.clicked(identity(key), method: .accessibility, now: now)
+            switch r.upTo(9) {
+            case 0: _ = gate.preflightFailed(identity(key), method: .accessibility, now: now)
+            case 1: gate.cancelled(identity(key))
+            case 2: gate.skipCard(identity(key), method: .accessibility, now: now); card.sent.append(now); card.quarantinedAt = now; pending[key] = card
+            default:
+                gate.clicked(identity(key), method: .accessibility, now: now)
+                gate.succeeded(identity(key))
+                card.sent.append(now); card.pressesNeeded -= 1
+                pending[key] = card.pressesNeeded > 0 ? card : nil
+                if card.pressesNeeded <= 0 { history.append("\(now) answered \(key)") }
+            }
+        }
+        // Left alone, a new card is always reached.
+        var last = gate
+        last.interrupted()
+        var reached = false
+        for step in 0..<40 where !reached {
+            let later = now + 2_000 + Double(step) * 0.85
+            last.observeEmptyWindows([], cards: CardPresence(window: window, cards: ["new"]), now: later)
+            if let key = last.nextCandidate(["new"], window: identity, now: later) { reached = last.observe(key, promptID: identity(key), now: later) }
+        }
+        tally.check("A new card is reached whatever happened before", reached, history.suffix(12).joined(separator: "; "))
+    }
+
+    /// Scrolling: at most once per request, never while in use, never for a card of unknown age.
+    static func scrolling(_ r: inout Seeded) {
+        var policy = MuseScrollPolicy(), now = 0.0, present = Set<String>(), history: [String] = []
+        // What an outside observer knows.
+        var used: [String: Bool] = [:], firstSeen: [String: Double] = [:], left: [String: Double] = [:], reads = 0, attempts: [String: Int] = [:]
+        for _ in 0..<500 {
+            now += r.one([0.85, 0.85, 0.85, 5, 60, 700])
+            if r.chance(10) {
+                let key = r.one(["A", "B", "C"])
+                if present.remove(key) != nil { left[key] = now; history.append("\(now) gone \(key)") }
+                else {
+                    present.insert(key); history.append("\(now) new \(key)")
+                    // Gone for ten minutes, or for two reads after a press: another card with the same question.
+                }
+            }
+            if r.chance(1) { policy.restart(); reads = 0; firstSeen = [:]; history.append("\(now) restart") }
+            policy.observe(present: present, now: now)
+            for key in present where firstSeen[key] == nil { firstSeen[key] = reads == 0 ? -1 : now }
+            reads += 1
+            for key in ["A", "B", "C"] {
+                let unique = r.chance(90), detectOnly = r.chance(10), couldPress = r.chance(80), idle = r.one([0, 29.9, 30, 500])
+                guard policy.decide(request: key, unique: unique, detectOnly: detectOnly, couldPress: couldPress, idle: idle, now: now) == .scroll else { continue }
+                let trace = history.suffix(14).joined(separator: "; ")
+                tally.check("A scroll needs a unique, pressable card, an idle Mac and automatic mode", unique && !detectOnly && couldPress && idle >= 30, trace)
+                tally.check("A scroll is only for a card on screen or missed by one read", present.contains(key) || left[key].map { now - $0 <= 701 } == true, trace)
+                tally.check("A card already there at the start is not scrolled", firstSeen[key] != -1 || left[key] != nil, trace)
+                tally.check("One request is scrolled once", used[key] != true, "\(now) \(key): \(trace)")
+                policy.willScroll(key)
+                if r.chance(25) {
+                    policy.notSent(key); attempts[key, default: 0] += 1
+                    history.append("\(now) unsent \(key)")
+                    tally.check("At most three attempts that send nothing", attempts[key, default: 0] <= 3, trace)
+                } else { used[key] = true; history.append("\(now) scrolled \(key)") }
+                if r.chance(50) { policy.pressed(key); history.append("\(now) pressed \(key)") }
+            }
+            // The mark is given back for a new card: after a press and two reads without it, or ten minutes.
+            for key in ["A", "B", "C"] where !present.contains(key) && left[key].map({ now - $0 > 0 }) == true { used[key] = nil; attempts[key] = nil; firstSeen[key] = nil }
+        }
+    }
+
+    // MARK: Pausing, settings, log
+
+    static func pausing(_ r: inout Seeded) {
+        var lifecycle = RunLifecycle(), notice = PauseNotice(), asleep = Set<Int>(), wanted = ArmingMode.paused, warning: String?, history: [String] = []
+        for _ in 0..<60 {
+            switch r.upTo(6) {
+            case 0, 1:
+                let mode = r.one([ArmingMode.dryRun, .automatic])
+                lifecycle.requestedMode = mode; wanted = mode; notice.started(); warning = nil; history.append("start \(mode)")
+            case 2:
+                let reason = r.one([PauseNotice.userReason, "已暂停：辅助功能权限读取为未授权", "设置已更改"])
+                notice.stopped(reason: reason, wasArmed: wanted != .paused)
+                if reason == PauseNotice.userReason { warning = nil } else if wanted != .paused { warning = reason }
+                lifecycle.requestedMode = .paused; wanted = .paused; history.append("stop \(reason)")
+            case 3, 4:
+                let sleep = r.chance(50)
+                lifecycle.suspend(sleep ? .sleep : .sessionInactive); asleep.insert(sleep ? 0 : 1); history.append("suspend \(sleep)")
+            default:
+                let sleep = r.chance(50), was = asleep.remove(sleep ? 0 : 1) != nil
+                let mode = lifecycle.resume(sleep ? .sleep : .sessionInactive); history.append("resume \(sleep)")
+                tally.check("Waking resumes only what the user had started, after the last reason is gone", mode == (was && asleep.isEmpty && wanted != .paused ? wanted : nil), history.joined(separator: "; "))
+            }
+            tally.check("Nothing runs while asleep, switched away or paused", (lifecycle.activeMode != nil) == (asleep.isEmpty && wanted != .paused), history.joined(separator: "; "))
+            tally.check("The warning shows the last pause the app decided on", notice.active == warning, history.joined(separator: "; "))
+        }
+    }
+
+    static func randomSnapshot(_ r: inout Seeded, from old: SettingsSnapshot) -> SettingsSnapshot {
+        var new = old
+        for _ in 0...r.upTo(2) {
+            switch r.upTo(5) {
+            case 0: new.target = r.chance(30) ? nil : .init(bundleID: "com.meta.endo", path: r.one(["/Applications/Muse.app", "/Users/a/Muse.app"]))
+            case 1: new.recognitionMode = r.upTo(2)
+            case 2: new.detectOnly.toggle()
+            case 3: new.buttonText = Words.garbage(&r)
+            case 4: new.contextText = Words.garbage(&r)
+            default: let category = r.one(StrengthCategory.allCases); new.strengths[category] = r.one(Strength.allCases)
+            }
+        }
+        return new
+    }
+
+    static func settingsLog(_ r: inout Seeded) {
+        var current = SettingsSnapshot(target: nil, recognitionMode: 0, detectOnly: true, buttonText: "", contextText: "")
+        var monitor = SettingsChangeMonitor(current), now = 0.0, lastChange: Double?, relaxed: [String: String] = [:]
+        for _ in 0..<40 {
+            now += r.one([0.1, 0.5, 1.9, 2, 5])
+            let next = r.chance(60) ? randomSnapshot(&r, from: current) : current
+            let message = monitor.record(next, recognitionTitle: { "方式\($0)" }, now: now)
+            tally.check("Exactly a real change stops the run", (message != nil) == (next != current), "\(next)")
+            tally.check("A settings message is one line", message?.contains { $0.isNewline } != true, message ?? "")
+            for category in StrengthCategory.allCases where next.strengths[category] != current.strengths[category] { relaxed[category.title] = next.strengths[category].title }
+            if message != nil { lastChange = now }
+            current = next
+            if let log = monitor.takeLog(now: now) {
+                tally.check("The settings log waits two seconds after the last change", lastChange.map { now - $0 > SettingsChangeMonitor.logDebounceInterval - 0.001 } == true, log)
+                tally.check("The settings log is one line with the final strengths", !log.contains { $0.isNewline } && relaxed.allSatisfy { log.contains("\($0.key) → \($0.value)") }, "\(log) \(relaxed)")
+                lastChange = nil; relaxed = [:]
+            }
+            // Saved and loaded again.
+            let state = SavedClickerState(settings: current, arming: r.one([.paused, .dryRun, .automatic]), launchAtLogin: r.chance(50))
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            guard var data = try? encoder.encode(state) else { tally.check("Settings can be saved", false, "\(state)"); continue }
+            tally.check("Saved settings load unchanged", (try? JSONDecoder().decode(SavedClickerState.self, from: data)) == state, "\(state)")
+            for _ in 0...r.upTo(3) where !data.isEmpty {
+                let at = r.upTo(data.count - 1)
+                switch r.upTo(2) {
+                case 0: data[at] = UInt8(r.upTo(255))
+                case 1: data.remove(at: at)
+                default: data = data.prefix(at)
+                }
+            }
+            if let damaged = try? ClickerStateStore.decode(data) {
+                for category in StrengthCategory.allCases where damaged.settings.strengths[category] == .relaxed {
+                    tally.check("Damage never relaxes a category", current.strengths[category] == .relaxed, String(decoding: data, as: UTF8.self))
+                }
+                tally.check("Damage never starts automatic pressing", damaged.restorableMode != .automatic || state.restorableMode == .automatic, String(decoding: data, as: UTF8.self))
+            }
+        }
+    }
+
+    /// The store under many threads, damage, deletion and restarts.
+    static func store(_ r: inout Seeded) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("fuzz-cards-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent(UnknownCardStore.fileName)
+        var store = UnknownCardStore(url: file), saved = Set<Int>(), time = Date(timeIntervalSince1970: 0)
+        func card(_ number: Int) -> UnknownCard {
+            UnknownCard(connector: "Gmail", question: "Q", unknown: [String(repeating: "x", count: number + 1)], texts: ["text \(number)\nsecond line"], mayPress: "allow")
+        }
+        func readable() -> Set<Int> {
+            Set(((try? Data(contentsOf: file)) ?? Data()).split(separator: 0x0A).compactMap { line in
+                UnknownCardStore.card(in: Data(line))?.unknown.first.map { $0.count - 1 }
+            })
+        }
+        for _ in 0..<30 {
+            time += 100
+            switch r.upTo(9) {
+            case 0: try? FileManager.default.removeItem(at: file); saved = []
+            case 1: store = UnknownCardStore(url: file); saved = readable()
+            case 2:
+                if let handle = try? FileHandle(forWritingTo: file) {
+                    _ = try? handle.seekToEnd(); try? handle.write(contentsOf: Data([0xFF, 0x7B, UInt8(r.upTo(255))])); try? handle.close()
+                }
+            default:
+                let numbers = (0..<48).map { _ in r.upTo(20) }, moment = time, target = store
+                let before = saved, lock = NSLock()
+                nonisolated(unsafe) var fresh: [Int] = []
+                DispatchQueue.concurrentPerform(iterations: numbers.count) { index in
+                    if target.record(card(numbers[index]), app: "", time: moment) == .saved { lock.lock(); fresh.append(numbers[index]); lock.unlock() }
+                }
+                tally.check("Parallel scans save each new wording once", fresh.count == Set(fresh).count && Set(fresh) == Set(numbers).subtracting(before), "\(numbers) had \(before) saved \(fresh)")
+                saved.formUnion(numbers)
+                tally.check("Every saved record can be read, whatever damage stands before it", readable().isSuperset(of: fresh), "\(fresh) \(readable())")
+            }
+        }
+    }
+
+    /// Once a pause has returned, no input is authorised any more.
+    static func permits(_ r: inout Seeded) {
+        let run = RunPermit(), round = RunPermit(parent: run, deadline: ProcessInfo.processInfo.systemUptime + 60)
+        let cancelRun = r.chance(50), delay = r.upTo(200)
+        nonisolated(unsafe) var late = false
+        DispatchQueue.concurrentPerform(iterations: 3) { worker in
+            if worker == 0 {
+                for _ in 0..<delay { _ = round.isActive() }
+                (cancelRun ? run : round).cancel()
+                if round.authorizeInput() || round.isActive() { late = true }
+            } else { for _ in 0..<100 { _ = round.authorizeInput() } }
+        }
+        tally.check("After a pause nothing is sent", !late && !round.authorizeInput(), "run \(cancelRun)")
+    }
+
+    static func main() {
+        let environment = ProcessInfo.processInfo.environment
+        let seed = UInt64(environment["FUZZ_SEED"] ?? "") ?? 20_261_224
+        let rounds = Int(environment["FUZZ_ROUNDS"] ?? "") ?? 250
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("fuzz-records-\(UUID().uuidString)")
+        let shared = UnknownCardStore(url: folder.appendingPathComponent(UnknownCardStore.fileName), limit: 500_000_000)
+        parallel(rounds * 2, seed: seed &+ 1) { realActions(&$0) }
+        parallel(rounds, seed: seed &+ 13) { standingGrants(&$0) }
+        parallel(rounds / 2, seed: seed &+ 2) { settingsOrder(&$0) }
+        parallel(rounds, seed: seed &+ 3) { moreText(&$0) }
+        parallel(rounds, seed: seed &+ 4) { unknownWording(&$0) }
+        parallel(rounds, seed: seed &+ 5) { records(&$0, store: shared) }
+        parallel(rounds * 2, seed: seed &+ 6) { brokenTrees(&$0) }
+        parallel(rounds / 2, seed: seed &+ 7) { holds(&$0) }
+        parallel(rounds / 2, seed: seed &+ 8) { scrolling(&$0) }
+        parallel(rounds / 2, seed: seed &+ 9) { pausing(&$0) }
+        parallel(rounds / 2, seed: seed &+ 10) { settingsLog(&$0) }
+        // These two use several threads themselves, which only run side by side when nothing else does.
+        for round in 0..<max(8, rounds / 20) { var random = Seeded(state: seed &+ 11 &+ UInt64(round) &* 0x1_0000_0001); store(&random) }
+        for round in 0..<rounds { var random = Seeded(state: seed &+ 12 &+ UInt64(round) &* 0x1_0000_0001); permits(&random) }
+        try? FileManager.default.removeItem(at: folder)
+        guard tally.finish(seed: seed) else { exit(1) }
+    }
+}
