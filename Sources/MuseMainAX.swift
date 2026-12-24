@@ -224,8 +224,7 @@ enum MuseMainAX {
             return unsent("控件未通过新主聊窗口子树归属复核（\(owner)）\(detail)")
         }
 
-        let currentNames = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
-            .compactMap { AXReader.string(reference, $0) }
+        let currentNames = labelAttributes.compactMap { AXReader.string(reference, $0) }
         // An Always press additionally requires the fresh label to be an Always label.
         let pressedLabel = currentNames.first { name in
             ApprovalRules.equals(name, [candidate.plan.primary.label])
@@ -492,11 +491,14 @@ enum MuseMainAX {
         (value as? URL) ?? (value as? String).flatMap(URL.init(string:))
     }
 
+    // Where a control may carry its label. The scan and the re-check before a press use the same
+    // list, or a button found by its help text could never be pressed. `walk` relies on there being four.
+    private static let labelAttributes = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute]
+
     private static func walk(_ root: AXUIElement, budget: AXSnapshotBudget,
                              permit: RunPermit) -> Result<Tree, WalkFailure> {
         let deadline = ProcessInfo.processInfo.systemUptime + min(permit.remaining, budget.seconds)
-        let names = [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute,
-                     kAXURLAttribute, kAXChildrenAttribute, "AXContents", "AXHidden", "AXExpanded", "AXHasPopup"]
+        let names = [kAXRoleAttribute] + labelAttributes + [kAXURLAttribute, kAXChildrenAttribute, "AXContents", "AXHidden", "AXExpanded", "AXHasPopup"]
         var tree = Tree()
         var stack: [(AXUIElement, Int?)] = [(root, nil)]
         var visited = Set<AXUIElement>()
