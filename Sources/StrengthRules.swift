@@ -310,7 +310,7 @@ enum OrdinaryWrites {
     private static let newName = "to\\s+(?:" + quoted + "|" + fileName + "|(?-i:\\p{Lu}\\p{Ll}+))"
     private static let inPlace = "(?:in|on|to|into|from)\\s+(?:(?:the|my|your|an?|this)\\s+)?(?:" + app + "|inbox|archive|drafts?|document|doc|spreadsheet|sheet|event|calendar|to-do list)"
     // Mail may get any label and go to any folder but the ones where it gets lost.
-    private static let labelName = "(?:[\"“]\\s*(?!" + lost + ")[^\"“”]{1,60}[\"”]|(?!" + lost + ")(?-i:\\p{Lu}\\p{Ll}+))"
+    private static let labelName = "(?:[\"“](?![^\"“”]*\\b" + lost + ")[^\"“”]{1,60}[\"”]|(?!" + lost + ")(?-i:\\p{Lu}\\p{Ll}+))"
     private static let lost = "(?i:Junk|Spam|Trash|Garbage|Rubbish|Recycle|Hidden|Deleted|Bin|Outbox|Sent|Send|Public|Shared|Blocked|Auto|Forward|Inbox)"
     private static let mailFolder = "(?:to|into|in|from)\\s+(?:(?:the|my|your)\\s+)?" + labelName + "\\s+(?:folder|label)"
     private static let sender = "from\\s+(?-i:\\p{Lu}\\p{Ll}+)"
@@ -362,7 +362,7 @@ enum OrdinaryWrites {
     private static let chineseWhen = "(?:(?:" + chineseNumber + "月(?:" + chineseNumber + "[日号])?|今天|明天|后天|本周|下周[一二三四五六日天]?|周[一二三四五六日天]|早上|上午|中午|下午|晚上|" + chineseNumber + "[点时](?:半|" + chineseNumber + "分)?|[0-9]{1,2}:[0-9]{2})+的?)?"
     private static let chineseWhich = chineseWhen + "(?:在?(?:Gmail|Outlook|Notion|Drive|GoogleDrive)[中里]?的?)?(?:" + chineseNumber + "[封个份条张项页]|这[封个份条张]|该|你的|您的|我的)?(?:新的?|旧的?|空白?的?)?"
     private static let chineseName = "(?:(?:名为|叫做|标题为)?[“\"「][^”\"」“]{1,40}[”\"」]的?)?"
-    private static let chineseFree = "(?:(?!.{0,6}(?:[到给至向往外]|覆盖|替换|官网|公开|共享|账|密码|合同|协议|网站|所有|全部))\\p{Han}{1,6}?)?"
+    private static let chineseFree = "(?:(?!.{0,6}(?:[到给至向往外进入换]|覆盖|官网|公开|共享|账|密码|合同|协议|网站|所有|全部))\\p{Han}{1,6}?)?"
     private static let chinesePapers = "(?:文件夹?|文档|(?:电子)?表格|幻灯片|附件|笔记|备忘录|(?:Notion)?页面)"
     private static let chineseSmall = "(?:(?:邮件)?草稿|标签|日历活动|日历事件|日程|提醒|待办(?:事项)?|任务|" + chineseNumber + "?[行列])"
     private static let chineseMade = "(?:" + chineseSmall + "|" + chinesePapers + "|(?:读书|阅读|购物|待办|行李|愿望)清单)"

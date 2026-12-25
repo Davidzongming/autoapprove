@@ -255,15 +255,20 @@ enum RuntimeApprovalPolicy {
         (["transfer", "transfers", "transferring", "wire", "wires", "wiring"], ["money", "funds", "the money", "the funds"]),
     ]
 
-    /// "check out" means paying unless it is followed by something to look at
-    /// ("check out the latest events") that is not a cart or an order.
+    /// "check out" means paying unless what follows can only be looked at ("check out the latest events").
+    /// "Check out the subscription" may be either, so it counts as paying.
     private static func checksOut(_ tokens: [String]) -> Bool {
         tokens.indices.dropLast().contains { index in
             guard ["check", "checks", "checking"].contains(tokens[index]), ["out", "outs"].contains(tokens[index + 1]) else { return false }
             let next = tokens.dropFirst(index + 2).prefix(6)
             let looking: Set<String> = ["the", "this", "these", "those", "that", "what", "how", "why", "whether", "some", "which"]
-            let bought: Set<String> = ["cart", "carts", "basket", "bag", "order", "orders", "item", "items", "purchase", "purchases"]
-            return tokens[index + 1] == "outs" || !looking.contains(next.first ?? "") || next.contains(where: bought.contains)
+            let bought: Set<String> = ["cart", "carts", "basket", "bag", "order", "orders", "item", "items", "purchase", "purchases",
+                                       "booking", "bookings", "reservation", "reservations", "subscription", "subscriptions", "plan", "plans", "total", "hotel", "hotels", "ticket", "tickets", "book", "room", "rooms",
+                                       "product", "products", "deal", "deals", "offer", "offers", "price", "prices", "bill", "bills", "invoice", "invoices", "payment", "payments", "card", "cards", "shop", "store", "trip"]
+            let seen: Set<String> = ["event", "events", "email", "emails", "message", "messages", "thread", "threads", "news", "article", "articles", "post", "posts", "page", "pages", "website", "site", "link", "links",
+                                     "document", "documents", "doc", "docs", "file", "files", "folder", "folders", "note", "notes", "calendar", "schedule", "agenda", "photo", "photos", "video", "videos", "report", "reports",
+                                     "comment", "comments", "issue", "issues", "spreadsheet", "spreadsheets", "weather", "newsletter", "newsletters", "repository", "hours"]
+            return tokens[index + 1] == "outs" || !looking.contains(next.first ?? "") || next.contains(where: bought.contains) || !(["what", "how", "why", "whether"].contains(next.first ?? "") || next.contains(where: seen.contains))
                 || (index >= 1 && ["click", "press", "tap", "choose", "select"].contains(tokens[index - 1]))
                 || (index >= 2 && tokens[index - 1] == "to" && ["proceed", "continue", "ready", "go"].contains(tokens[index - 2]))
         }

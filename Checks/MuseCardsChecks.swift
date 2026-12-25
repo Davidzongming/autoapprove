@@ -422,11 +422,11 @@ struct MuseCardsChecks {
             check(RuntimeApprovalPolicy.permits([text]), "Departures and similar words send nothing: \(text)")
         }
         for text in ["Proceed to check out", "Check out your shopping cart", "Click Check out on Amazon", "Check out now", "Check out",
-                     "Check out the cart", "Go to check out the order", "Checking out with PayPal", "Click check out the book", "Search flights, then check out"] {
+                     "Check out the cart", "Go to check out the order", "Checking out with PayPal", "Click check out the book", "Search flights, then check out", "Check out the shop's opening hours"] {
             check(!RuntimeApprovalPolicy.permits([text]), "Checking out is paying: \(text)")
         }
         check(!RuntimeApprovalPolicy.permits(["Check out", "The shop opens at nine"]), "A checkout button is not joined with the next label")
-        check(RuntimeApprovalPolicy.permits(["Check out what is on this week", "Check out the shop's opening hours"]),
+        check(RuntimeApprovalPolicy.permits(["Check out what is on this week", "Check out the museum's opening hours"]),
               "Checking out something to look at is not paying")
         // "email" is a noun in these, also when the next label starts with "The".
         for texts in [["Allow Yo to read your email?", "The assistant wants to view the newest one."], ["Read your email", "The newest one"],

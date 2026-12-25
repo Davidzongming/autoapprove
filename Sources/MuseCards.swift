@@ -704,8 +704,8 @@ enum MuseAlwaysEligibility {
         + "|items?|results?|attachments?|details|metadata|info|databases?|blocks?|scheduled|shared|recent|latest|unread|all|gmail|outlook|notion|slack|drive|calendar|google|inbox)"
     // users.messages.list, but not accounts.close.info: the last part reads what stands before it.
     private static let readMethod = "/?(?:[A-Za-z0-9_-]+[./])*(?i:" + readable + "|users|people|connections|freebusy|calendarList|repos|pulls|drives|revisions|changes|web|search)[./]" + read + "(?:[A-Z][A-Za-z]*)?"
-    private static let path = "(?i:GET)\\s+(?:/(?:repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|api|gmail|calendar|drive|v[1-9][0-9]?|users|me|primary|search|list|query|threads|[A-Za-z0-9_-]*[0-9][A-Za-z0-9_-]{5,}|\\{[A-Za-z_]+\\}|" + readable + "))+/?"
-    private static let row = "^(?:[0-9][0-9.,:-]*|(?:-?" + key + "|(?i:to)(?=:me\\b))[:=][^\\s\\p{Han}]+(?:\\s+-?(?:" + key + "|(?i:to)(?=:me\\b))[:=][^\\s\\p{Han}]+)*"
+    private static let path = "(?i:GET)\\s+(?:/(?:repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/" + readable + "|api|gmail|calendar|drive|v[1-9][0-9]?|users|me|primary|search|list|query|threads|[A-Za-z0-9_-]*[0-9][A-Za-z0-9_-]{5,}|\\{[A-Za-z_]+\\}|" + readable + "))+/?"
+    private static let row = "^(?:[0-9][0-9.,:-]*|(?:-?" + key + "|(?i:to)(?=:me\\b))[:=][^\\s\\p{Han}&]+(?:\\s+-?(?:" + key + "|(?i:to)(?=:me\\b))[:=][^\\s\\p{Han}&]+)*"
         + "|(?i:max(?:imum)?)\\s+(?:[0-9]+|(?i:size|count|" + readable + "))|(?i:page size|host|method|path|policy|action|search|query|connector|account|limit|details|scope|type|service|name|subject|label|labels|date|folder|calendar)"
         + "|(?i:gmail|outlook|slack|notion|google|google drive|google calendar|drive|dropbox|github|primary|inbox|me|true|false|none)"
         + "|" + path + "|(?i:https?://)[A-Za-z0-9.-]+/?|/?[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*[./](?:com|org|net|ai|io)|" + readMethod + "|" + actionKey + "(?:" + readMethod + "|(?i:" + read + "(?:[_-]" + readable + "){1,4}))"
@@ -814,7 +814,8 @@ enum MuseAlwaysEligibility {
         let sentence = label.replacingMatches(rowName, with: "")
         if sentence.firstMatch(row) != nil { return nil }
         // "view=public", "get.account.closed": a row only looks like a sentence that reads.
-        guard startsWithRead(sentence), sentence.replacingMatches(subject, with: "").firstMatch("^(?:(?i:" + reading + ")|" + readingChinese + ")[^\\s=:.]*[=:.][^\\s=:.]") == nil else { return String(sentence.prefix(20)) }
+        guard startsWithRead(sentence), !sentence.contains("="),
+              sentence.replacingMatches(subject, with: "").firstMatch("^(?:(?i:" + reading + ")|" + readingChinese + ")(?:[^\\s:./]*[:./][^\\s:.]|-[^\\s-]+-)") == nil else { return String(sentence.prefix(20)) }
         // "Anna and Bob", "Drive, Slack": one more name after a name is one more thing to read.
         let line = sentence.replacingMatches(subject, with: "")
             .replacingMatches("(?<=[\\p{L}])\\s*(?:,|(?:,\\s*)?\\b(?:and|or)\\b)\\s*" + apps, with: "")

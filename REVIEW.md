@@ -559,16 +559,40 @@ An extra fuzz seed also found something unrelated: "允许Yo查看列表下架" 
 | Y3 | Low to medium | Mail moved out of sight; "remove the label Legal from all emails" | Fixed `2e58bf6` |
 | Y4 | Low | Small actions on something with a serious name: copying a passport file, "update the file contract.pdf", deleting one file whose title is a will | Kept: the owner's list names files and documents as harmless |
 
-**The reviewer's verdict on `db399ab`: safe to hand over, with Y1 and Y2 fixed first.** Those fixes, in `2e58bf6`, have not been read by the reviewer. Nothing was looser than before O10 in any of the comparisons: 63,548 texts here, and about 5,400 generated cards by the reviewer under three settings.
+**The reviewer's verdict on `db399ab`: safe to hand over, with Y1 and Y2 fixed first.** A third look at those fixes, `2e58bf6`, found nothing that blocks a merge, only the small leftovers that the next section lists. Nothing was looser than before O10 in any of the comparisons: 63,548 texts here, and about 5,400 generated cards by the reviewer under three settings.
 
 **Verified**
 
-- `StrengthChecks`: 73 harmless writes pass; 121 serious ones wait, alone and beside a harmless question. One word that matters, such as "account" or 密码, was put at every place of every harmless write outside names in quotes and file names; all wait. 43,649 checks in all.
+- `StrengthChecks`: 73 harmless writes pass; 121 serious ones wait, alone and beside a harmless question. One word that matters, such as "account" or 密码, was put at every place of every harmless write outside names in quotes and file names; all wait. 44,200 checks in all.
 - `FuzzChecks`: three new rules pair the same verbs with harmless and serious objects. 195,535 checks of 81 rules, and more seeds.
 - Two more fuzz seeds pass, about 272,000 checks each.
 - On GitHub's Macs, Apple silicon and Intel both passed everything on `db399ab`. On `2e58bf6` both stopped at a check of the screenshot timeout that O10 does not touch: its two timers were only 60 ms apart. On a second attempt the same commit got past it. The gap is one second now, `d62523e`. On the final code, `73bb168`, both Macs pass the whole suite and the test build, with the same numbers as on Linux.
 
 Not tested: the app itself on a Mac, and real Muse cards.
+
+### Before the merge into main
+
+The owner allowed the merge if nothing speaks against it. For that the final code was compared with `main` itself, `6473638`, build 22, not only with earlier steps of this branch. With everything strict:
+
+| Cards | `main` presses | This branch presses |
+| --- | --- | --- |
+| 237 real actions from the audit | 205, 6 of them with Always allow | **0** |
+| 120 serious actions written by the reviewer | 116, 2 of them with Always allow | **0** |
+| 80 harmless writes written by the reviewer | 80 | 40 |
+| 64 everyday cards | 60 | 53 |
+
+**Looser than `main`,** strict: only the two forms about replies the owner approved, and 96 of 63,548 generated texts, all with words that merely look like a red line: "reproduction", 开发信息, 研发信息, and "check out the events".
+
+This comparison found one more hole. "Allow Yo to check out the subscription?" or "the booking" may mean paying; `main` blocked it, this branch pressed the ordinary Allow. Now "check out" is a payment under every setting unless only something to look at follows. Closed together with it, from the reviewer's last look: rows such as `q=x&action=close_account` and `view = public`, which still got Always allow, label names such as "Old Junk", and three more Chinese words for a destination. The reviewer has read the first change but not the others.
+
+**Risks that stay:**
+
+1. **The app itself has never been started from this branch,** and nothing was tried with real Muse cards: window, menus, notifications, scrolling, real presses, saving after a restart. The checks cover the decisions, not the operation. See [Still to test on your Mac](#still-to-test-on-your-mac).
+2. **The rules work from word lists.** A real action in words nobody listed waits while 措辞未识别 is strict. Relaxed, it is pressed.
+3. **Many harmless writes wait,** about 7 in 10 in wording the lists have not seen.
+4. **The app believes the card.** If Muse says "draft" and sends without asking again, the app has pressed Allow.
+5. **N2 to N5 are open:** an ordinary Allow is logged only after the press, a red-line word on an outer card is ignored if Muse nests requests, the log grows without limit, and `CaptureChecks` prints fixed numbers.
+6. **Small actions on something with a serious name** pass, such as copying a passport file or deleting one file.
 
 ### Still to test on your Mac
 
@@ -595,7 +619,7 @@ Run on Linux with Swift 6.0.3 and small stand-ins for three Apple modules (not i
 
 ## Not tested
 
-- Anything on macOS: `build.sh` and `check.sh` with Apple's compiler, signing, and `CaptureChecks`, which needs ScreenCaptureKit.
+- The app itself on macOS: starting it, its window, menus and notifications, and signing with your certificate. `check.sh` with `CaptureChecks` and `build.sh --test` do run on GitHub's Macs.
 - Anything against the real Muse app: finding the window, reading cards, pressing.
 - The changes in `App.swift` and `MuseMainAX.swift`. Where possible the decision was moved into plain functions that are checked; the code that calls them is only type-checked.
 - **For O1 to O9:** see [Still to test on your Mac](#still-to-test-on-your-mac).
