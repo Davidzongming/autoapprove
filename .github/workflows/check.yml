@@ -1,4 +1,4 @@
-# For every push. A red mark here means that something is wrong.
+# For every push. If a run fails without a single step, GitHub had no free Mac: start it again.
 name: Check on macOS (Intel)
 on:
   push:

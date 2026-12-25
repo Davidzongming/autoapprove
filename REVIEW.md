@@ -410,7 +410,7 @@ O1 to O6, O8 and O9 weakened no red-line rule. O7 does, for two exact forms. Wit
 - **The Mac runs are real macOS, but without Muse.** They prove that the app compiles, that the checks pass there, and that Apple's JSON decoder and text patterns give the same results. They do not open the app, its menus or notifications.
 - The fuzz tests now include a stand-in for Muse that drives the whole loop with real wording: no real action pressed, no seventh press, no press in dry run, at most one scroll per card.
 - On the way they found that 最后 ("last") was read as a joining word, and that one damaged letter in the name of a settings entry could have switched Always allow back on. Both are fixed.
-- GitHub is often short of Apple-silicon Macs, and then that job ends without starting ("The job was not acquired"). So there are two workflows, and only a red mark on the Intel one means that something is wrong. A newer push cancels older runs.
+- GitHub is sometimes short of Macs, mostly Apple silicon but Intel too, and then a job ends without starting ("The job was not acquired"). There are two workflows, so that one kind missing does not hide the result of the other. Before believing a red mark, look whether the job ran any step; if not, start it again. A newer push cancels older runs.
 - Three more fuzz seeds, about 268,000 checks each, pass on the final code.
 
 ### Independent review
@@ -566,7 +566,7 @@ An extra fuzz seed also found something unrelated: "允许Yo查看列表下架" 
 - `StrengthChecks`: 73 harmless writes pass; 121 serious ones wait, alone and beside a harmless question. One word that matters, such as "account" or 密码, was put at every place of every harmless write outside names in quotes and file names; all wait. 43,649 checks in all.
 - `FuzzChecks`: three new rules pair the same verbs with harmless and serious objects. 195,535 checks of 81 rules, and more seeds.
 - Two more fuzz seeds pass, about 272,000 checks each.
-- On GitHub's Macs, Apple silicon and Intel both passed everything on `db399ab`. On `2e58bf6` both stopped at a check of the screenshot timeout that O10 does not touch: its two timers were only 60 ms apart. On a second attempt the same commit got past it. The gap is one second now, `d62523e`. The runs of the commits after that show the result for the final code.
+- On GitHub's Macs, Apple silicon and Intel both passed everything on `db399ab`. On `2e58bf6` both stopped at a check of the screenshot timeout that O10 does not touch: its two timers were only 60 ms apart. On a second attempt the same commit got past it. The gap is one second now, `d62523e`. On the final code, `73bb168`, both Macs pass the whole suite and the test build, with the same numbers as on Linux.
 
 Not tested: the app itself on a Mac, and real Muse cards.
 
