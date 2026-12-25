@@ -698,15 +698,17 @@ enum MuseAlwaysEligibility {
     // Only keys that choose what is read or how it is listed: "visibility=public" and "action=close_account"
     // are rows too, and links and paths can do anything.
     private static let key = "(?i:from|in|is|has|label|labelIds?|category|filename|subject|before|after|since|until|newer|older|newer_than|older_than|larger|smaller|max|max_?results|limit|page|page_?size|per_page|page_?token"
-        + "|order|order_?by|sort|sort_?by|q|query|search|start|end|date|time_?min|time_?max|updated_?min|created_?after|time_?zone|tz|single_?events|show_?deleted|fields|format|(?:message|thread|event|calendar|file|page|draft)_?id|user_?id(?=.me$))"
+        + "|order|order_?by|sort|sort_?by|q|query|search|start|end|date|time_?min|time_?max|updated_?min|created_?after|time_?zone|tz|single_?events|show_?deleted|fields|format|alt|corpora|spaces|mime_?type|supports_?all_?drives|include_?spam_?trash|channel|filter|range|repo|state(?=.(?:open|closed|all)$)|(?:message|thread|event|calendar|file|page|draft|spreadsheet|channel|database|block)_?id|user_?id(?=.me$))"
     private static let read = "(?:list|get|search|history|read|query|fetch|find|info)"
     private static let readable = "(?:messages?|emails?|threads?|drafts?|labels?|events?|files?|folders?|documents?|docs?|pages?|spreadsheets?|values|calendars?|contacts?|settings|profile|channels?|conversations?|comments?|issues?|notes?|tasks?|reminders?|posts?"
         + "|items?|results?|attachments?|details|metadata|info|databases?|blocks?|scheduled|shared|recent|latest|unread|all|gmail|outlook|notion|slack|drive|calendar|google|inbox)"
-    private static let path = "(?i:GET)\\s+(?:/(?:api|gmail|calendar|drive|v[1-9][0-9]?|users|me|primary|search|list|query|threads|[A-Za-z0-9_-]*[0-9][A-Za-z0-9_-]{5,}|\\{[A-Za-z_]+\\}|" + readable + "))+/?"
+    // users.messages.list, but not accounts.close.info: the last part reads what stands before it.
+    private static let readMethod = "/?(?:[A-Za-z0-9_-]+[./])*(?i:" + readable + "|users|people|connections|freebusy|calendarList|repos|pulls|drives|revisions|changes|web|search)[./]" + read + "(?:[A-Z][A-Za-z]*)?"
+    private static let path = "(?i:GET)\\s+(?:/(?:repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|api|gmail|calendar|drive|v[1-9][0-9]?|users|me|primary|search|list|query|threads|[A-Za-z0-9_-]*[0-9][A-Za-z0-9_-]{5,}|\\{[A-Za-z_]+\\}|" + readable + "))+/?"
     private static let row = "^(?:[0-9][0-9.,:-]*|(?:-?" + key + "|(?i:to)(?=:me\\b))[:=][^\\s\\p{Han}]+(?:\\s+-?(?:" + key + "|(?i:to)(?=:me\\b))[:=][^\\s\\p{Han}]+)*"
         + "|(?i:max(?:imum)?)\\s+(?:[0-9]+|(?i:size|count|" + readable + "))|(?i:page size|host|method|path|policy|action|search|query|connector|account|limit|details|scope|type|service|name|subject|label|labels|date|folder|calendar)"
         + "|(?i:gmail|outlook|slack|notion|google|google drive|google calendar|drive|dropbox|github|primary|inbox|me|true|false|none)"
-        + "|" + path + "|(?i:https?://)[A-Za-z0-9.-]+/?|/?[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*[./](?:" + read + "|com|org|net|ai|io)(?:[A-Z][A-Za-z]*)?|" + actionKey + "(?i:[A-Za-z0-9_.-]*[./]" + read + "|" + read + "(?:[_-]" + readable + "){1,4})"
+        + "|" + path + "|(?i:https?://)[A-Za-z0-9.-]+/?|/?[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*[./](?:com|org|net|ai|io)|" + readMethod + "|" + actionKey + "(?:" + readMethod + "|(?i:" + read + "(?:[_-]" + readable + "){1,4}))"
         + "|主机|方法|路径|政策|策略|连接器|操作|动作|参数|详情|任务|账号|账户|发件人|收件人|主题|标题|搜索|数量|日期|时间|最多[\\p{Han}]{1,4})$"
     // "Host: api.notion.com" in one text.
     private static let rowName = "^(?i:host|method|path|policy|action|主机|方法|路径|政策|操作)\\s*[:：]\\s*(?=\\S)"
@@ -811,7 +813,8 @@ enum MuseAlwaysEligibility {
         if let term = extra(label) { return term }
         let sentence = label.replacingMatches(rowName, with: "")
         if sentence.firstMatch(row) != nil { return nil }
-        guard startsWithRead(sentence) else { return String(sentence.prefix(20)) }
+        // "view=public", "get.account.closed": a row only looks like a sentence that reads.
+        guard startsWithRead(sentence), sentence.replacingMatches(subject, with: "").firstMatch("^(?:(?i:" + reading + ")|" + readingChinese + ")[^\\s=:.]*[=:.][^\\s=:.]") == nil else { return String(sentence.prefix(20)) }
         // "Anna and Bob", "Drive, Slack": one more name after a name is one more thing to read.
         let line = sentence.replacingMatches(subject, with: "")
             .replacingMatches("(?<=[\\p{L}])\\s*(?:,|(?:,\\s*)?\\b(?:and|or)\\b)\\s*" + apps, with: "")

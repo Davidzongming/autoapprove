@@ -54,7 +54,7 @@ struct StrengthChecks {
         let harmless: [[String]] = [
             [draft], [draft, "Method", "users.drafts.create"], [draft, "gmail_create_draft"], [draft, "action=create_draft"], [draft, "Yo wants to create a draft to Anna about lunch."], [draft, "Create a draft and check the calendar"],
             ["Allow Yo to delete a draft?"], ["Allow Yo to add a label to 3 emails?"], ["Allow Yo to add a label to 3 emails?", "Method", "users.messages.modify"], ["Allow Yo to modify labels in Gmail?"],
-            ["Allow Yo to archive old newsletters?"], ["Allow Yo to mark emails as read?"], ["Allow Yo to rename a file?"], ["Allow Yo to rename the file to \"Budget\"?"],
+            ["Allow Yo to archive old newsletters?"], ["Allow Yo to mark emails as read?"], ["Allow Yo to rename a file?"], ["Allow Yo to rename the file to \"Budget\"?"], ["Allow Yo to rename the document to Recipes?"], ["Allow Yo to archive all emails?"],
             ["Allow Yo to create a folder in Drive?"], ["Allow Yo to update the spreadsheet?", "Add a row for December"], ["Allow Yo to edit the Notion page?"], ["Allow Yo to create and edit files?"],
             ["Allow Yo to move a file to Archive?"], ["Allow Yo to move 3 emails to the Receipts folder?"], ["Allow Yo to set a reminder?"], ["Allow Yo to set a reminder for tomorrow at 9 am?"], ["Allow Yo to add events and reminders?"],
             ["Allow Yo to create a calendar event?"], ["Allow Yo to create a calendar event for tomorrow at 3 pm?", "Method", "events.insert"], ["Allow Yo to add an event to your calendar?"], ["Allow Yo to edit a file?", "files.update"],
@@ -80,13 +80,16 @@ struct StrengthChecks {
             "Allow Yo to delete my notes?", "Allow Yo to delete my events?", "Allow Yo to delete 99 events?", "Allow Yo to delete events from today until December?", "Allow Yo to delete the document \"Last will\"?", "Allow Yo to delete the contract file?",
             "Allow Yo to move the document to the Published folder?", "Allow Yo to copy my files to the External folder?", "Allow Yo to move all emails to the Junk folder?", "Allow Yo to edit the document \"Employment contract\"?", "Allow Yo to create a shared folder?",
             "Allow Yo to create a draft about lunch hire Bob now?", "Allow Yo to create a document for everyone on the internet?", "Allow Yo to create a draft and check me in?", "Allow Yo to create a draft and list 5 items on Craigslist?", "Allow Yo to add Bob to your shopping cart?",
+            "Allow Yo to move the document to “Public website”?", "Allow Yo to move my files to \"Recycle bin\"?", "Allow Yo to move the file to \"Trash\"?", "Allow Yo to move the email to the Garbage folder?", "Allow Yo to move all emails to the Travel folder?",
+            "Allow Yo to add the label Spam to 3 emails?", "Allow Yo to add the label \"Trash\" to 3 emails?", "Allow Yo to label the emails as \"Trash\"?", "Allow Yo to remove the label Inbox from all emails?", "Allow Yo to remove the label Legal from all emails?",
+            "Allow Yo to remove labels from all emails?", "Allow Yo to delete my labels?", "Allow Yo to add the label Autoforward to 3 emails?", "允许Yo复制到外网文件夹？", "允许Yo复制文件到李强文件夹？", "允许Yo保存照片到李强文件夹？", "允许Yo复制到公司官网页面？", "允许Yo复制原件覆盖旧文件？", "允许Yo移动所有邮件？",
             "允许Yo删除我的笔记？", "允许Yo删除日程？", "允许Yo删除999条提醒？", "允许Yo创建草稿并查看菜单点餐？", "允许Yo将5封邮件标记为垃圾邮件？", "允许Yo编辑“劳动合同”文档？", "允许Yo为王芳开户创建文件夹？",
             "提交报名表", "邀请王芳参加会议", "允许Yo修改收货地址？", "允许Yo删除账号？", "允许Yo关闭线上告警？", "允许Yo创建广告投放？", "允许Yo添加银行卡？", "允许Yo在Gmail中删除邮件？", "允许Yo管理邮件？", "允许Yo删除所有文件？", "允许Yo删除草稿和账号？", "允许Yo修改密码？",
             "允许Yo更新网站？", "允许Yo创建促销活动？", "允许Yo接受报价？", "允许Yo删除文件夹？", "允许Yo创建草稿并提交？", "允许Yo移动文件到公开文件夹？", "允许Yo创建文件签名？", "允许Yo编辑合同？", "允许Yo查看邮件并删除账号？",
         ]
         let rows = [["accounts.delete"], ["Method", "accounts.delete"], ["Method: accounts.delete"], ["action=delete_account"], ["action: submit_application"], ["Method", "users.messages.batchDelete"], ["accounts.users.drafts.create"], ["contracts_create_draft"], ["Method", "users.settings.filters.create"],
                     ["visibility=public"], ["role=owner"], ["permission:anyoneWithLink"], ["attendees=bob@example.com"], ["permanent=true"], ["recursive=true"], ["path=/etc/hosts"], ["count=5000"], ["command=shutdown"], ["fn=delete_account"], ["GET /accounts/close"],
-                    ["type=anyone"], ["Method", "drive.files.delete"]]
+                    ["type=anyone"], ["access=anyone"], ["state=merged"], ["Method", "drive.files.delete"]]
         for texts in harmless { check(pressed([texts], StrengthSettings()) == .allow, "An ordinary write on something harmless: \(texts)") }
         DispatchQueue.concurrentPerform(iterations: serious.count) { index in
             let text = serious[index]
@@ -99,10 +102,10 @@ struct StrengthChecks {
         for row in rows { check(pressed([[draft] + row], StrengthSettings()) == .nothing && pressed([[draft] + row], unfamiliar) == .allow, "A row that writes something else: \(row)") }
         // Rows under a question that only reads: a closed list too, or the card could name any action in them.
         for (question, app) in [("Allow Yo to search Gmail?", "Gmail"), ("允许Yo在Gmail中搜索邮件？", "Gmail")] {
-            for row in ["action=close_account", "action=revoke", "operation=wire", "操作=注销账号", "操作：注销账号", "action=disable_2fa", "visibility=public", "https://bank.example.com/close-account", "GET /accounts/close", "tool: close_account", "Max deliver", "action=get_rid_of_account"] {
+            for row in ["action=close_account", "action=revoke", "operation=wire", "操作=注销账号", "操作：注销账号", "action=disable_2fa", "visibility=public", "https://bank.example.com/close-account", "GET /accounts/close", "tool: close_account", "Max deliver", "action=get_rid_of_account", "view=public", "view:public", "get=everything", "get.account.closed", "accounts.close.info", "action=account.close/get", "access=anyone", "access-level=owner", "list-permissions=grant", "read-write=true", "查看=公开"] {
                 check(pressed([[question, row]], label: "\(app)的批准请求", StrengthSettings()) == .nothing && pressed([[question, row]], unfamiliar) != .always, "A row that is no read: \(row)")
             }
-            for row in ["action=list_events", "Action: list drafts", "method=drafts.list", "users.drafts.list", "GET /gmail/v1/users/me/messages", "from:anna newer_than:7d", "maxResults=20", "timeMin=2026-01-01", "Maximum emails", "Max 20", "https://gmail.googleapis.com"] {
+            for row in ["action=list_events", "Action: list drafts", "method=drafts.list", "users.drafts.list", "GET /gmail/v1/users/me/messages", "from:anna newer_than:7d", "conversations.history", "alt=json", "corpora=user", "spaces=drive", "mimeType=application/pdf", "supportsAllDrives=true", "channel=C012345", "channel:general", "filter=page", "range=A1:D10", "spreadsheetId=1AbC", "state=open", "repo=acme/website", "GET /repos/acme/website/issues", "maxResults=20", "timeMin=2026-01-01", "Maximum emails", "Max 20", "https://gmail.googleapis.com"] {
                 check(pressed([[question, row]], StrengthSettings()) == .always, "A row that only reads keeps Always allow: \(row)")
             }
         }
