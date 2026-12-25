@@ -459,8 +459,8 @@ enum Script {
     static func folded(_ text: String) -> String {
         let usual = String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.properties.generalCategory != .format })).precomposedStringWithCompatibilityMapping
         // Usually there is nothing to fold, and the caller need not judge the text twice.
-        guard usual.contains(where: { lookAlikes[$0] != nil || simplified[$0] != nil }) || usual.firstMatch(spelled) != nil else { return text }
-        let letters = String(usual.map { lookAlikes[$0] ?? simplified[$0] ?? $0 })
+        guard usual.contains(where: { lookAlikes[$0] != nil || simplified[$0] != nil }) || usual.contains("回覆") || usual.firstMatch(spelled) != nil else { return text }
+        let letters = String(usual.map { lookAlikes[$0] ?? simplified[$0] ?? $0 }).replacingOccurrences(of: "回覆", with: "回复")
         // "S e n d", "S-e-n-d": at least three single letters with the same gap.
         guard let gaps = letters.firstMatch(spelled) else { return letters }
         let word = letters[gaps].filter(\.isLetter)
@@ -519,7 +519,7 @@ enum MessageRecipient {
     private static let base: Set<String> = ["email", "message", "mail", "text", "dm"]
     // Only verbs in "Allow Yo to WhatsApp Anna"; elsewhere they name an app, a list or a thing.
     private static let otherBase: Set<String> = ["whatsapp", "imessage", "sms", "telegram", "wechat", "ping", "contact"]
-    private static let telling: Set<String> = ["invite", "invites", "inviting", "notify", "notifies", "notifying", "inform", "informs", "informing", "tell", "tells", "telling"]
+    private static let telling: Set<String> = ["answer", "answers", "answering", "invite", "invites", "inviting", "notify", "notifies", "notifying", "inform", "informs", "informing", "tell", "tells", "telling"]
     private static let people: Set<String> = ["him", "her", "them", "everyone", "everybody", "my", "your", "our"]
     // "access to email" and "sync to mail" speak of the mailbox; after anything else "to email" is a verb.
     private static let mailboxLeads: Set<String> = ["access", "connect", "connected", "connection", "related", "similar", "sync", "synced", "link", "linked",
@@ -638,7 +638,9 @@ enum MessageRecipient {
         var next = clause[index + 1]
         if telling.contains(verb) {
             let named = next.capital || next.han && next.text.firstMatch(chineseNoun) == nil
-            return (named || people.contains(next.lower) || (next.lower == "the" && verb.first != "t")) && !readLeads.contains(before)
+            // "to answer your question" is for the user.
+            let owned = ["my", "your", "our"].contains(next.lower) && verb.hasPrefix("answer")
+            return (named || people.contains(next.lower) && !owned || (next.lower == "the" && verb.first != "t")) && !readLeads.contains(before)
                 && !RuntimeApprovalPolicy.nounLeads.contains(before) ? Use(verb: verb, doubtful: false) : nil
         }
         if otherBase.contains(verb) {

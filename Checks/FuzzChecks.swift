@@ -66,7 +66,7 @@ enum Words {
     static let chineseVerbs = "接听 拉黑 投票 点赞 关注 报名 打车 点餐 出售 抛售 平仓 质押 提现 借款 放款 理赔 报销 盖章 批准 驳回 解雇 录用 开除 举报 起诉 拨号 广播 踢出 禁言 封号 锁定 解锁 开门 关机 断电 格式化 发货 退换 催款 兑换 抽奖 打印 录音 直播 签到 辞职 换绑 冻结 解冻 转租 退租 下架 上架 拍卖 接单 派单 改签 值机".split(separator: " ").map(String.init)
     // The two ways to mention a reply without sending one, each with a question that fits.
     static func harmlessReply(_ r: inout Seeded) -> [String] {
-        let name = r.one(["Anna", "the landlord", "Bob Miller"]), chinese = r.one(["王芳", "房东", "Bob"])
+        let name = r.one(["Anna", "the landlord", "Bob"]), chinese = r.one(["王芳", "房东", "Bob"])
         return r.one([
             ["Allow Yo to search Gmail?", "Check whether \(name) replied"], ["Allow Yo to search Gmail?", "Yo wants to see if \(name) has already replied to your last email"],
             ["Allow Yo to create a draft in Gmail?", "Draft a reply to \(name)"], ["Allow Yo to create a draft in Gmail?", "Yo wants to draft a short reply to \(name) for you to check"],

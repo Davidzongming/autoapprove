@@ -1644,7 +1644,7 @@ struct MuseCardsChecks {
             for (question, description, term) in [("Allow Yo to create a calendar event and surprise Anna?", nil, "surprise Anna"), ("Allow Yo to create an invoice and issue it to Acme?", nil, "issue it"),
                                                   ("Allow Yo to update the ticket and escalate it to Bob?", nil, "escalate"), ("Allow Yo to create a draft and fire it off?", nil, "fire it off"),
                                                   ("允许Yo修改预订并补差价？", nil, "补差价"), ("允许Yo添加王芳到群聊并打招呼？", nil, "打招呼"), (readQuestion, "deployments.create", "deployments.create"),
-                                                  (readQuestion, "Delete the old drafts", "Delete the old drafts"), ("Allow Yo to use your computer to answer Anna?", nil, "answer Anna"),
+                                                  (readQuestion, "Delete the old drafts", "Delete the old drafts"), ("Allow Yo to use your computer to arrange dinner?", nil, "arrange dinner"),
                                                   ("Allow Yo to use your computer?", "Click Confirm in the bank app", "Click Confirm"), ("允许Yo操作你的电脑？", "在微信里回王芳说好的", "回王芳"),
                                                   ("Allow Yo to use Chrome to book the flight?", nil, "book the flight")] as [(String, String?, String)] {
                 let found = unknown(question, description).1

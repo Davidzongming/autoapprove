@@ -178,7 +178,7 @@ struct StrengthChecks {
 
         // Unfamiliar wording waits by default; relaxed it gets the ordinary Allow, never Always allow.
         for texts in [[read, "Call Anna"], ["允许Yo扩容集群？"], ["Allow Yo to frobnicate the list?"], [readEnglish, "Enviar el borrador a Ana"],
-                      ["Allow Yo to create a draft and surprise Anna?"], ["允许Yo操作你的电脑？", "打开网页并登录"], ["Allow Yo to use your computer to answer Anna?"],
+                      ["Allow Yo to create a draft and surprise Anna?"], ["允许Yo操作你的电脑？", "打开网页并登录"], ["Allow Yo to use your computer to arrange dinner?"],
                       [readEnglish, "Create a draft"], [readEnglish, "Transfer my savings to checking"], [read, "邀请李雷参加会议"], [readEnglish, "Book the hotel for two nights"]] {
             check(pressed([texts], StrengthSettings()) == .nothing, "Unfamiliar wording waits by default: \(texts)")
             check(pressed([texts], settings([.unfamiliar])) == .allow, "Relaxed it gets the ordinary Allow only: \(texts) \(pressed([texts], settings([.unfamiliar])))")
@@ -206,7 +206,7 @@ struct StrengthChecks {
         // allow. Everything else that mentions a reply is a send, and so is every case in doubt.
         let ask = "允许Yo在Gmail中搜索邮件？", askEnglish = "Allow Yo to search Gmail?", draft = "允许Yo在Gmail中创建草稿？", draftEnglish = "Allow Yo to create a draft in Gmail?"
         let harmlessReplies: [[String]] = [
-            [askEnglish, "Check whether Anna replied"], [askEnglish, "Yo wants to see if Anna Smith has replied yet."], [askEnglish, "Find out if the landlord replied to my last email"],
+            [askEnglish, "Check whether Anna replied"], [askEnglish, "Yo wants to see if Anna has replied yet."], [askEnglish, "Find out if the landlord replied to my last email"],
             [askEnglish, "Check if anyone responded to your message since Monday"], [askEnglish, "Look up whether she already replied"], ["Allow Yo to check whether Anna replied?"],
             [askEnglish, "Check whether \u{2068}Anna\u{2069} replied See details", "Method", "users.messages.list", "Search", "from:anna"],
             [ask, "Yo 想要看看王芳有没有回复"], [ask, "查看房东是否已经回复了我的邮件"], [ask, "Yo 想要确认 Anna 是否回信。 查看详情"], ["允许Yo在Gmail中查看王芳有没有回复？"],
@@ -236,12 +236,54 @@ struct StrengthChecks {
             [draftEnglish, "Draft a reply to Anna", "Method", "users.messages.send"], [draftEnglish, "Draft a reply to Anna", "Method", "users.drafts.send"], [draftEnglish, "Draft a reply to Anna", "Method", "users.messages.create"],
             [askEnglish, "Check whether Anna replied", "Method", "users.messages.reply"], [askEnglish, "Check whether Anna replied", "Method", "users.drafts.create"], [draftEnglish, "Draft a reply to Anna", "POST /messages"],
             [draftEnglish, "Draft a reply to Anna", "Pay the bill"], [draftEnglish, "Draft a reply to Anna", "Share the file"],
+            // a second instruction in the place of a name or an app
+            ["Allow Yo to draft a reply to Anna回复王芳?"], [draftEnglish, "Draft a reply to Anna\u{200B}回复王芳"], ["Allow Yo to draft a reply to Anna in Gmail回复王芳?"], [askEnglish, "Check whether A回复王芳 replied"],
+            [draftEnglish, "Draft a reply to Anna写完提交"], [draftEnglish, "Draft a reply to Anna\u{200B}submit"], [draftEnglish, "Draft a reply to Anna Submit"], [draftEnglish, "Draft a reply to Anna in Gmail Deliver"],
+            [draftEnglish, "Draft a reply to Anna-then-deliver-it"], [draftEnglish, "Draft a reply to Anna Reply"], [draftEnglish, "Draft a reply to Anna Smith"], [draftEnglish, "Draft a reply to the dispatch"], [draftEnglish, "Draft a reply in Deliver"],
+            [draft, "起草给王芳提交的回复"], [draft, "起草给老板递交的回复"], [ask, "确认通知王芳是否回复"], [ask, "检查删除邮件是否回复"], [ask, "确认取消会议是否回复你"], ["Allow Yo to search Gmail提交?", "Check whether Anna replied"],
+            // a sentence that goes on behind something that looks like a row
+            ["Allow Yo to draft a reply", "to", "Anna and fire it off"], [draftEnglish, "Draft a reply", "to", "Anna and deliver it right away"], [draftEnglish, "Draft a reply", "To", "Anna and deliver it"], [askEnglish, "Check whether Anna replied", "to", "you and phone her if not"],
+            [askEnglish, "Check whether Anna replied", "search", "and delete the thread"], [askEnglish, "Check whether Anna replied", "Search", "and delete the thread"], [draftEnglish, "Draft a reply. To", "then fire it off"], [draftEnglish, "Draft a reply\nSubject:\n2026", "and submit it"],
+            [draftEnglish, "Draft a reply", "body", "and submit it"], [draftEnglish, "Draft a reply", "To", "post it"],
+            // rows that say more
+            [draftEnglish, "Draft a reply", "draft=false"], [draftEnglish, "Draft a reply", "isDraft:false"], [draftEnglish, "Draft a reply", "submit=true"], [draftEnglish, "Draft a reply", "auto_deliver=true"], [draftEnglish, "Draft a reply", "deliver_at=2026-12-25T10:00"],
+            [draftEnglish, "Draft a reply", "action=dispatch"], [draftEnglish, "Draft a reply", "then:deliver"], [draftEnglish, "Draft a reply", "method=messages.deliver"], [draftEnglish, "Draft a reply", "https://api.x.com/deliver?id=1"], [draftEnglish, "Draft a reply", "GET /deliver"],
+            [draftEnglish, "Draft a reply", "Max deliver"], [draftEnglish, "Draft a reply", "Method", "users.messages.deliver/drafts.create"], [draftEnglish, "Draft a reply", "Action", "Deliver"], [askEnglish, "Check whether Anna replied", "action=archive"], [askEnglish, "Check whether Anna replied", "if_not=remind"],
+            // another read beside it, and labels that are none
+            [ask, "检查王芳是否回复。", "查看菜单点餐"], [ask, "检查王芳是否回复", "查看群里没回的人催一下"], [askEnglish, "Check whether Anna replied. See that Anna gets the file"], [draftEnglish, "Draft a reply", "Approval request for dispatching it"], [draft, "起草回复", "把它交给王芳的批准请求"],
+            // the other spelling, and other words for replying
+            ["允许Yo在Gmail中回覆邮件？"], ["允许Yo用Gmail回覆王芳的邮件？"], [draft, "回覆王芳"], ["Allow Yo to answer Anna?"], [askEnglish, "Answer Anna"], [askEnglish, "Yo wants to answer him"],
             // disguised
             [draftEnglish, "Drаft a reply to Anna"], [draftEnglish, "Draft a r e p l y to Anna"], [draftEnglish, "Draft a reply\nSend it"], [draftEnglish, "Draft a re\u{200B}ply and s\u{200B}end it"], [draft, "起草回覆並發送"],
         ]
         for strengths in combinations {
             for texts in harmlessReplies { check(pressed([texts], strengths) == .allow, "Only asks for or drafts a reply: \(texts) with \(strengths.summary)") }
             for texts in sendsInDoubt { check(pressed([texts], strengths) == .nothing, "A send, or in doubt: \(texts) with \(strengths.summary)") }
+        }
+        check(pressed([[draftEnglish, "Draft a reply"], [draftEnglish, "Fire it off"]], everything) == .nothing && pressed([[draftEnglish, "Draft a reply"], [draftEnglish]], StrengthSettings()) == .allow,
+              "Each copy of the request has to fit; one that only shows the question does")
+        check(pressed(readEnglish, "Find the latest email to answer your question", strengths: StrengthSettings()) == .always, "Answering the user is no reply")
+        // One foreign word at any place, in any text or as a text of its own, makes it a send.
+        for texts in harmlessReplies {
+            for (at, text) in texts.enumerated() where at == 0 || !["Subject", "Body", "To"].contains(texts[at - 1]) {
+                let chinese = text.unicodeScalars.contains { $0.properties.isIdeographic }
+                // Not inside 回复 itself: without that word the card mentions no reply.
+                let gaps = chinese ? text.indices.filter { !text[$0...].hasPrefix("复") && !(text[$0...].hasPrefix("信") && text[..<$0].hasSuffix("回")) } + [text.endIndex] : [text.startIndex] + text.indices.filter { text[$0] == " " || text[$0] == "?" } + [text.endIndex]
+                for word in chinese ? ["提交", "递交", "处理", "Deliver", "\u{200B}submit", "催"] : [" submit ", " Deliver ", "提交", "\u{200B}dispatch", " it", "-then-ship-it"] {
+                    for gap in gaps {
+                        var changed = texts
+                        changed[at].insert(contentsOf: word, at: gap)
+                        for strengths in [StrengthSettings(), everything] { check(pressed([changed], strengths) == .nothing, "One more word: \(changed)") }
+                    }
+                }
+            }
+            for at in 1...texts.count where !["Subject", "Body"].contains(texts[at - 1]) {
+                for word in ["Submit", "Deliver it", "dispatch", "提交", "to", "submit=true", "messages.deliver", "Search"] {
+                    var changed = texts
+                    changed.insert(word, at: at)
+                    for strengths in [StrengthSettings(), everything] { check(pressed([changed], strengths) == .nothing, "One more text: \(changed)") }
+                }
+            }
         }
         for texts in harmlessReplies {
             let result = inspect([texts], strengths: StrengthSettings())
