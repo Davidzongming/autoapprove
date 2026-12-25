@@ -263,6 +263,26 @@ struct StrengthChecks {
         check(pressed([[draftEnglish, "Draft a reply"], [draftEnglish, "Fire it off"]], everything) == .nothing && pressed([[draftEnglish, "Draft a reply"], [draftEnglish]], StrengthSettings()) == .allow,
               "Each copy of the request has to fit; one that only shows the question does")
         check(pressed(readEnglish, "Find the latest email to answer your question", strengths: StrengthSettings()) == .always, "Answering the user is no reply")
+        // Whatever makes one card a send does so on a second copy as well, in either order.
+        let moreCopies = sendsInDoubt + ["submit it", "Submit the draft", "Schedule", "submit=true", "https://x.com/deliver?a=1", "Archive the thread", "Post it in Slack", "Read the latest email"].map { [draftEnglish, $0] }
+            + [[draftEnglish, "Body", "Fire it off"], [draft, "提交草稿"], [draft, "并提交"], [askEnglish, "dispatch=now"], [askEnglish, "https://x.com/deliver?a=1"], [askEnglish, "Submit the form"]]
+        for texts in harmlessReplies {
+            for other in moreCopies where other[0] == texts[0] {
+                for strengths in [StrengthSettings(), everything] {
+                    check(pressed([texts, other], strengths) == .nothing && pressed([other, texts], strengths) == .nothing, "A second copy says more: \(texts) and \(other)")
+                }
+            }
+            check(pressed([texts, texts], StrengthSettings()) == .allow && pressed([texts, [texts[0]]], everything) == .allow && pressed([[texts[0]], texts], everything) == .allow, "The same card twice, or folded up, is fine: \(texts)")
+        }
+        for text in ["Allow Yo to answer my landlord?", "Allow Yo to answer your boss for you?", "Allow Yo to answer emails?", "Allow Yo to answer your emails?", "Submit the draft", "Submit draft 3", "提交草稿", "把草稿提交"] {
+            check(pressed(text, strengths: everything) == .nothing && pressed(draftEnglish, text, strengths: everything) == .nothing, "Also a reply that is sent: \(text)")
+        }
+        for text in ["允许Yo查看撤回覆盖的文件？", "允许Yo查看收回覆盖率报告？", "Read questions and answers", "Find the answer to your question"] {
+            check(pressed(text, strengths: everything) != .nothing, "No reply at all: \(text)")
+        }
+        for texts in [[draftEnglish, "Draft a reply", "Body", "Deliver immediately"], [draftEnglish, "Draft a reply", "Subject", "Lunch"]] {
+            check(pressed([texts], everything) == .nothing, "Subject and body only count behind a draft method or an address: \(texts)")
+        }
         // One foreign word at any place, in any text or as a text of its own, makes it a send.
         for texts in harmlessReplies {
             for (at, text) in texts.enumerated() where at == 0 || !["Subject", "Body", "To"].contains(texts[at - 1]) {

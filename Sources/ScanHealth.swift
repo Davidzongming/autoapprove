@@ -459,8 +459,8 @@ enum Script {
     static func folded(_ text: String) -> String {
         let usual = String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.properties.generalCategory != .format })).precomposedStringWithCompatibilityMapping
         // Usually there is nothing to fold, and the caller need not judge the text twice.
-        guard usual.contains(where: { lookAlikes[$0] != nil || simplified[$0] != nil }) || usual.contains("回覆") || usual.firstMatch(spelled) != nil else { return text }
-        let letters = String(usual.map { lookAlikes[$0] ?? simplified[$0] ?? $0 }).replacingOccurrences(of: "回覆", with: "回复")
+        guard usual.contains(where: { lookAlikes[$0] != nil || simplified[$0] != nil }) || usual.firstMatch(replied) != nil || usual.firstMatch(spelled) != nil else { return text }
+        let letters = String(usual.map { lookAlikes[$0] ?? simplified[$0] ?? $0 }).replacingMatches(replied, with: "回复")
         // "S e n d", "S-e-n-d": at least three single letters with the same gap.
         guard let gaps = letters.firstMatch(spelled) else { return letters }
         let word = letters[gaps].filter(\.isLetter)
@@ -469,6 +469,8 @@ enum Script {
         let readings = [word, shorter, later].map { letters.replacingCharacters(in: gaps, with: $0) } + [word]
         return readings.joined(separator: "\n")
     }
+    // The Traditional spelling of 回复, but not 撤回覆盖.
+    private static let replied = "回覆(?![盖蓋])"
     private static let spelled = "(?<![\\p{L}\\p{N}])[A-Za-z](\\s+|[._*-])(?:[A-Za-z]\\1){1,20}[A-Za-z](?![\\p{L}\\p{N}])"
 
     /// A word that mixes Latin letters with look-alikes, or nil. Nobody writes that by accident.
@@ -607,7 +609,7 @@ enum MessageRecipient {
         for (label, next) in zip(pieces, pieces.dropFirst()) {
             let words = tokens(label), first = tokens(next).first
             guard let first, let last = words.last, !buttons.contains(first.lower) else { continue }
-            if telling.contains(last.lower) || base.contains(last.lower) && words.count > 1 && verbLeads.contains(words[words.count - 2].lower) { pieces.append(label + " " + next) }
+            if telling.contains(last.lower) && last.lower != "answers" || base.contains(last.lower) && words.count > 1 && verbLeads.contains(words[words.count - 2].lower) { pieces.append(label + " " + next) }
         }
         pieces += pieces.filter { $0.unicodeScalars.contains { $0.properties.generalCategory == .format } }.map { piece in
             piece.unicodeScalars.map { $0.properties.generalCategory == .format ? " " : String($0) }.joined()
@@ -639,7 +641,7 @@ enum MessageRecipient {
         if telling.contains(verb) {
             let named = next.capital || next.han && next.text.firstMatch(chineseNoun) == nil
             // "to answer your question" is for the user.
-            let owned = ["my", "your", "our"].contains(next.lower) && verb.hasPrefix("answer")
+            let owned = ["my", "your", "our"].contains(next.lower) && verb.hasPrefix("answer") && index + 2 < clause.count && ["question", "questions"].contains(clause[index + 2].lower)
             return (named || people.contains(next.lower) && !owned || (next.lower == "the" && verb.first != "t")) && !readLeads.contains(before)
                 && !RuntimeApprovalPolicy.nounLeads.contains(before) ? Use(verb: verb, doubtful: false) : nil
         }
@@ -717,7 +719,7 @@ enum OtherWording {
         "(跟|和|向|对)[^,.!?;。]{1,8}说(一声|一下|声)|在群里?(里|中)?(说|发|喊|通知)|艾特|(?<![返找撤取收退召驳])回一下|((?<!\\p{Han})|帮我|帮忙|请|再|去|并)回(他|她|句|个)|给[^,.!?;。]{1,6}请(个|一天|半天)?假|私聊(?!列表|记录|内容|历史|消息|$)",
         "点(一|个|份|杯|两|三)?(份|个|杯|单)?外卖|付一下|把[^,.!?;。]{0,6}(信用卡|花呗|贷款|房贷|账单|欠款)(给)?(还|付|结)|充(一|两|三|五|几|[0-9])+(百|十|千|块|元)?|充话费|转(一|两|三|四|五|六|七|八|九|十|几)+(百|千|万|块|元)"
             + "|交(一下)?(这个月的?|本月的?)?(水电|电|水|燃气|物业|网|话|学|管理|停车)费|给[^,.!?;。]{0,4}小费|续订(?!记录|提醒|日期)",
-        "不再订阅|(关闭|关掉|停止)[^,.!?;。]{0,4}推送(?!设置)|(注销|停用)[^,.!?;。]{0,3}会员|不想再?(收到|接收)|别再?给我发",
+        "提交[^,.!?;。]{0,4}草稿|草稿[^,.!?;。]{0,3}提交|不再订阅|(关闭|关掉|停止)[^,.!?;。]{0,4}推送(?!设置)|(注销|停用)[^,.!?;。]{0,3}会员|不想再?(收到|接收)|别再?给我发",
         "回滚(到|至)(上|之前|旧|前)|切(换)?流量|流量切|(清空|清理|清除|删除)生产|(删|改|加|清|动)(掉|除|一下|空)?线上",
         "(^[^\\p{Han}a-z0-9]*|帮我|请|再|去|并)提醒(他|她|大家|团队|客户|[\\p{Han}]{2,3}(交|来|去|把|付|回|开|带|吃|别|不要))", "(通知|告诉|告知)(一下)?(他|她|房东|客户|团队|对方|同事|老师|家人|朋友|大家|所有人|全体|老板|经理|妈妈|爸爸)(?!的)",
         "(^[^\\p{Han}a-z0-9]*|允许yo|并|并且|然后|再|去|来|请|帮我|[,.!?;。])\\s*(通知|告诉|告知)(?!设置|中心|列表|权限|类|邮件|记录|历史|和|与|$|[,.!?;。])",
@@ -733,7 +735,7 @@ enum OtherWording {
         // sending
         "(shoot|shoots|fire|fires|drop|drops|whip) (off |up )?(\\w+ ){0,3}(line|email|message|text|note|reply)", "let (?!me |us )(\\w+ ){1,3}know", "(reach|reaches|reaching) out to",
         "(follow|follows|following) up with", "(write|writes|get|gets) back to (?!the (page|top|list|start|main))", "(loop|loops) (\\w+ ){0,2}in( the| my| our|$)", "loop in", "rsvp (yes|no|to)", "cc (my|the|our|him|her|them)",
-        "ping (the|my|our|him|her|them|everyone)", "answer (the|my|his|her|their) (\\w+ ){0,2}(question|email|message|text|customer|client)",
+        "ping (the|my|our|him|her|them|everyone)", "(answer|answers|answering) (all |the |my |your |our |these |new |unread )*(emails?|messages?|mails?|letters?)", "(submit|submits|submitting) (the |a |my |your |this |that )?(\\w+ )?drafts?", "answer (the|my|his|her|their) (\\w+ ){0,2}(question|email|message|text|customer|client)",
         // paying
         "(order|orders) (me |us )?(a|an|some|two|three|more) (\\w+ ){1,4}from", "(leave|pay|make|put down) (a|the) (\\w+ )?deposit", "(settle|settles) up", "(place|make|raise) (a|the|my) bid",
         "sell (the|my|our|all|some) (\\w+ )?(stock|stocks|shares|position|positions|coins|crypto|car|house|ticket|tickets)", "(donate|donates|donating) (to|the|my|a)", "(top|tops) up (my|the|his|her|our)",

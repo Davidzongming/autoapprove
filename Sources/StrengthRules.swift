@@ -214,7 +214,7 @@ enum ReplyRules {
         else if !asked.isEmpty, asked.allSatisfy({ asksAboutReply($0) || matches($0, mayRead, mayReadChinese) }) { kind = .asking }
         else { return nil }
 
-        var mentioned = false, rest: [String] = [], index = 0
+        var mentioned = false, isDraftCard = false, rest: [String] = [], index = 0
         while index < texts.count {
             let text = texts[index].trimmingCharacters(in: .whitespacesAndNewlines), value = index + 1 < texts.count ? texts[index + 1].trimmingCharacters(in: .whitespacesAndNewlines) : nil
             index += 1
@@ -223,6 +223,7 @@ enum ReplyRules {
             if text.isEmpty || text == connector || ApprovalRules.equals(text, buttons + MuseAlwaysEligibility.neutral) { continue }
             if text.firstMatch(rowName) != nil {
                 guard let value, value.firstMatch(host) != nil || value.firstMatch(kind == .asking ? readMethod : draftMethod) != nil else { return nil }
+                if value.firstMatch(draftMethod) != nil { isDraftCard = true }
                 index += 1
                 continue
             }
@@ -233,12 +234,14 @@ enum ReplyRules {
             }
             if kind == .drafting, text.firstMatch("^(?:To|Cc|Bcc|收件人|抄送)$") != nil {
                 guard let value, value.firstMatch(address) != nil else { return nil }
+                isDraftCard = true
                 index += 1
                 continue
             }
             if kind == .drafting, text.firstMatch("^(?:Subject|Body|主题|正文)$") != nil {
-                // What the draft says. It is no instruction, but it is still read for red lines.
-                guard let value else { return nil }
+                // What the draft says. It is no instruction, but it is still read for red lines. Only
+                // behind a draft method or an address: "Body" without a value could be followed by anything.
+                guard let value, isDraftCard else { return nil }
                 rest.append(value)
                 index += 1
                 continue

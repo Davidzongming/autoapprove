@@ -140,7 +140,8 @@ enum MuseApprovalPolicy {
             nodes[index].labels.contains { ApprovalRules.equals($0, review) }
         }
         var redKeys = Set<String>()
-        var replyKeys = Set<String>(), strangeKeys = Set<String>()
+        // What each copy of a request shows, and whether it passed as a reply that is not sent.
+        var shownTexts: [String: [(isReply: Bool, texts: Set<String>)]] = [:]
         // Those of them held back by a red line or another category than unfamiliar wording.
         var decidedKeys = Set<String>()
         // Requests with write or Computer control wording on at least one rendered copy.
@@ -179,8 +180,10 @@ enum MuseApprovalPolicy {
                                                       mayPress: allowed ? "allow" : "nothing", requestKey: requestKey))
                 }
             }
-            if ruling.limits.contains(where: { $0.reply != nil }) { replyKeys.insert(requestKey) }
-            if !ruling.unfamiliar.isEmpty { strangeKeys.insert(requestKey) }
+            shownTexts[requestKey, default: []].append((
+                isReply: ruling.limits.contains { $0.reply != nil },
+                texts: Set(allText.filter { !ApprovalRules.equals($0, ordinaryAllow + ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + ["更多允许选项"]) }
+                    .map { RuntimeApprovalPolicy.searchable([withoutDisclosure($0)]) }.filter { !$0.isEmpty })))
             guard ruling.stop == nil else {
                 if ruling.stop?.category != .unfamiliar { decidedKeys.insert(requestKey) }
                 if ruling.stop?.isRedLine == true { result.realActions += 1 }
@@ -247,14 +250,18 @@ enum MuseApprovalPolicy {
                                          summary: String(summary.prefix(240))))
         }
         if result.pending && result.requestKeys.isEmpty { result.requestsReadable = false }
-        // A reply got past the red line because its whole card fits. A copy with text nobody can place
-        // says that the request is more than that.
-        for key in replyKeys.intersection(strangeKeys) where redKeys.insert(key).inserted {
+        // A reply got past the red line because its whole card fits. So every copy of the request has to
+        // fit too, or show nothing that the accepted copy does not show, like one that is folded up.
+        for (key, copies) in shownTexts {
+            let accepted = copies.filter(\.isReply)
+            guard !accepted.isEmpty, !redKeys.contains(key) else { continue }
+            let known = accepted.reduce(into: Set<String>()) { $0.formUnion($1.texts) }
+            guard !copies.allSatisfy({ $0.isReply || $0.texts.isSubset(of: known) }) else { continue }
+            redKeys.insert(key)
             decidedKeys.insert(key)
             result.realActions += 1
-            if let card = result.cards.first(where: { $0.requestKey == key }) {
-                result.waiting.append(WaitingCard(requestKey: key, connector: connectorName(nodes[card.container].labels) ?? "", reason: CardRuling.Finding(category: nil, strength: .strict, term: "").reason, isRedLine: true))
-            }
+            let connector = result.cards.first { $0.requestKey == key }.flatMap { connectorName(nodes[$0.container].labels) } ?? ""
+            result.waiting.append(WaitingCard(requestKey: key, connector: connector, reason: CardRuling.Finding(category: nil, strength: .strict, term: "").reason, isRedLine: true))
         }
         // A red line on any rendered copy of a request blocks every copy of it.
         let blocked = result.cards.filter { redKeys.contains($0.requestKey) }.count
