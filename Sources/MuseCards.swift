@@ -695,13 +695,23 @@ enum MuseAlwaysEligibility {
     private static let chineseVerbJoints = "并|然后|随后|接着|之后|以后|(?<!背)后(?!台|续|面|端|" + lastOnes + ")|再|同时|顺便|以便(?!回答(?:你|您)的问题)|(?<!未|原|本|近|以|往)来(?!自|源|往|信)|(?<!过)去(?!年)|[，,；;：（()）—]|:(?=\\s|\\p{Han})"
     private static let chineseNounJoints = "和|与(?!会|[^,，。]{1,12}(?:相关|有关))|(?<!涉|普)及(?!时)|、"
     // Rows of the details: names, plain values, search operators, and API methods that read.
-    private static let row = "^(?:[0-9][0-9.,:-]*|(?!.*\\b(?i:body|amount|text|message|recipient|to(?!:me\\b))[:=])[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+(?:\\s+[^\\s\\p{Han}:=]+[:=][^\\s\\p{Han}]+)*"
-        + "|(?i:max(?:imum)?)\\s+\\w+|(?i:page size|host|method|path|policy|action|search|query|connector|account|limit|details|scope|type|service|name|subject|label|labels|date|folder|calendar)"
+    // Only keys that choose what is read or how it is listed: "visibility=public" and "action=close_account"
+    // are rows too, and links and paths can do anything.
+    private static let key = "(?i:from|in|is|has|label|labelIds?|category|filename|subject|before|after|since|until|newer|older|newer_than|older_than|larger|smaller|max|max_?results|limit|page|page_?size|per_page|page_?token"
+        + "|order|order_?by|sort|sort_?by|q|query|search|start|end|date|time_?min|time_?max|updated_?min|created_?after|time_?zone|tz|single_?events|show_?deleted|fields|format|(?:message|thread|event|calendar|file|page|draft)_?id|user_?id(?=.me$))"
+    private static let read = "(?:list|get|search|history|read|query|fetch|find|info)"
+    private static let readable = "(?:messages?|emails?|threads?|drafts?|labels?|events?|files?|folders?|documents?|docs?|pages?|spreadsheets?|values|calendars?|contacts?|settings|profile|channels?|conversations?|comments?|issues?|notes?|tasks?|reminders?|posts?"
+        + "|items?|results?|attachments?|details|metadata|info|databases?|blocks?|scheduled|shared|recent|latest|unread|all|gmail|outlook|notion|slack|drive|calendar|google|inbox)"
+    private static let path = "(?i:GET)\\s+(?:/(?:api|gmail|calendar|drive|v[1-9][0-9]?|users|me|primary|search|list|query|threads|[A-Za-z0-9_-]*[0-9][A-Za-z0-9_-]{5,}|\\{[A-Za-z_]+\\}|" + readable + "))+/?"
+    private static let row = "^(?:[0-9][0-9.,:-]*|(?:-?" + key + "|(?i:to)(?=:me\\b))[:=][^\\s\\p{Han}]+(?:\\s+-?(?:" + key + "|(?i:to)(?=:me\\b))[:=][^\\s\\p{Han}]+)*"
+        + "|(?i:max(?:imum)?)\\s+(?:[0-9]+|(?i:size|count|" + readable + "))|(?i:page size|host|method|path|policy|action|search|query|connector|account|limit|details|scope|type|service|name|subject|label|labels|date|folder|calendar)"
         + "|(?i:gmail|outlook|slack|notion|google|google drive|google calendar|drive|dropbox|github|primary|inbox|me|true|false|none)"
-        + "|(?i:GET)\\s+/\\S*|(?i:https?://)\\S+|/?[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*[./](?:list|get|search|history|read|query|fetch|find|info|com|org|net|ai|io)(?:[A-Z][A-Za-z]*)?"
+        + "|" + path + "|(?i:https?://)[A-Za-z0-9.-]+/?|/?[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*[./](?:" + read + "|com|org|net|ai|io)(?:[A-Z][A-Za-z]*)?|" + actionKey + "(?i:[A-Za-z0-9_.-]*[./]" + read + "|" + read + "(?:[_-]" + readable + "){1,4})"
         + "|主机|方法|路径|政策|策略|连接器|操作|动作|参数|详情|任务|账号|账户|发件人|收件人|主题|标题|搜索|数量|日期|时间|最多[\\p{Han}]{1,4})$"
     // "Host: api.notion.com" in one text.
     private static let rowName = "^(?i:host|method|path|policy|action|主机|方法|路径|政策|操作)\\s*[:：]\\s*(?=\\S)"
+    // "action=create_draft"
+    private static let actionKey = "(?i:action|method|operation|tool|command)[:=]"
     // The title of the chat a task comes from says nothing about the permission.
     private static let origin = "^此任务来自(?:旁聊|侧聊)(?:“[^”]*”)?$|^(?i:this task comes from a side chat)(?:\\s*[“\"][^”\"]*[”\"])?$"
     private static let extraWords = ["restart", "reboot", "terminate", "kill", "stop", "deploy", "upgrade", "downgrade", "wire", "ping", "notify", "whatsapp", "venmo", "zelle", "destroy", "purge",
@@ -728,7 +738,7 @@ enum MuseAlwaysEligibility {
     /// harmless such as "create a draft" (see `OrdinaryWrites`), but not "sign the lease", not what follows it, and not a write under a question that only reads:
     /// the question names less than the card will do. On a Computer control card every task is unfamiliar, because the card allows more
     /// than it says. `placed` names wording another rule has already judged.
-    static func unfamiliar(_ texts: [String], question: String, placed: (String) -> Bool = { _ in false }) -> [String] {
+    static func unfamiliar(_ texts: [String], question: String, knownApp: Bool = true, placed: (String) -> Bool = { _ in false }) -> [String] {
         let anyTask = isComputerControl(texts), onlyReads = writes([question]) == nil && startsWithRead(plain(question))
         var out: [String] = [], value = false
         func add(_ sentence: String) { if !out.contains(sentence) { out.append(sentence) } }
@@ -744,26 +754,22 @@ enum MuseAlwaysEligibility {
                     if sentence.firstMatch(computerTask) != nil { add(sentence) }
                 } else if placed(sentence) {
                     let others = pieces(sentence).filter { !placed($0) }
-                    if others.contains(where: { !isOrdinary($0) }) || writes(others) != nil && !OrdinaryWrites.fit(others, continues: true) { add(sentence) }
+                    if !others.isEmpty, others.contains(where: { !isOrdinary($0) }) || !OrdinaryWrites.fit(others, continues: true) { add(sentence) }
                 } else if extra(sentence) != nil || beyondReading(sentence) != nil {
                     let ordinaryWrite = extra(sentence) == nil && writes([sentence]) != nil && !anyTask && !onlyReads && !goesOn(sentence)
-                        && OrdinaryWrites.fit(pieces(sentence.replacingMatches(rowName, with: "").replacingMatches("与[我你您](?:共享|分享)的", with: "")))
+                        && knownApp && OrdinaryWrites.fit(pieces(sentence.replacingMatches(rowName + "|^" + actionKey, with: "").replacingMatches("与[我你您](?:共享|分享)的", with: "")))
                     if !ordinaryWrite { add(sentence) }
-                } else if let action = sentence.firstMatch(actionRow), writes([sentence]) != nil, !OrdinaryWrites.fit([String(sentence[action.upperBound...])]) {
-                    // "action=delete_account" is a known kind of row, but it names a write.
-                    add(sentence)
                 }
             }
         }
         return out
     }
 
-    private static let actionRow = "^(?i:action|method|operation|tool|command|function|操作|方法|动作)\\s*[:：=]\\s*"
     private static let typed = "^(?i:to|cc|bcc|search|query|title|subject|location|body|message id|calendar id|event id|file id|thread id|page id|time ?zone|start|end)\\s*[:：]?$"
         + "|^(?:收件人|抄送|搜索|搜索词|关键词|标题|主题|地点|位置|正文|内容|时区|开始|结束|开始时间|结束时间)[:：]?$"
     private static let shown = "^(?i:just now|(?:[0-9]+|an?) (?:seconds?|minutes?|mins?|hours?|days?) ago|risk|pending|waiting for approval)$|^(?:风险|刚刚|等待批准|待批准|[0-9]+\\s*(?:秒|分钟|小时|天)前)$"
     // "use your computer to answer Anna", 用电脑回复
-    private static let computerTask = "(?i:\\b(?:computer|mac|desktop|screen|pc|browser)\\s+(?:to|and|for)\\s+\\S)|(?:电脑|计算机|屏幕|桌面)(?!控制|操作|操控|屏幕)\\p{Han}{2,}"
+    private static let computerTask = "(?i:\\b(?:computer|mac|desktop|screen|pc|browser)(?:\\s+(?:to|and|for|then|by)\\s+|\\s*[,:;(–—-]\\s*)\\S)|(?:电脑|计算机|屏幕|桌面)[，,：:；;（(—]*(?!控制|操作|操控|屏幕)\\p{Han}{2,}"
     private static let plainWrites = "(?i:create|edit|delete|update|modify|add|remove|move|rename|copy|save|label|archive|mark|organi[sz]e|draft|write)\\b|(?:创建|新建|编辑|删除|更新|修改|添加|移除|移动|重命名|复制|保存|归档|标记|整理|起草)"
 
     /// "Create a draft and phone Anna", "use Chrome to book the flight": more than one ordinary write.

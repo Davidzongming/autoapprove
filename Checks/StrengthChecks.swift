@@ -52,13 +52,18 @@ struct StrengthChecks {
     static func ordinaryWrites() {
         let draft = "Allow Yo to create a draft in Gmail?", others = settings(StrengthCategory.allCases.filter { $0 != .unfamiliar }), unfamiliar = settings([.unfamiliar])
         let harmless: [[String]] = [
-            [draft], [draft, "Method", "users.drafts.create"], [draft, "gmail_create_draft"], [draft, "Yo wants to create a draft to Anna about lunch."], [draft, "Create a draft and check the calendar"],
+            [draft], [draft, "Method", "users.drafts.create"], [draft, "gmail_create_draft"], [draft, "action=create_draft"], [draft, "Yo wants to create a draft to Anna about lunch."], [draft, "Create a draft and check the calendar"],
             ["Allow Yo to delete a draft?"], ["Allow Yo to add a label to 3 emails?"], ["Allow Yo to add a label to 3 emails?", "Method", "users.messages.modify"], ["Allow Yo to modify labels in Gmail?"],
             ["Allow Yo to archive old newsletters?"], ["Allow Yo to mark emails as read?"], ["Allow Yo to rename a file?"], ["Allow Yo to rename the file to \"Budget\"?"],
             ["Allow Yo to create a folder in Drive?"], ["Allow Yo to update the spreadsheet?", "Add a row for December"], ["Allow Yo to edit the Notion page?"], ["Allow Yo to create and edit files?"],
             ["Allow Yo to move a file to Archive?"], ["Allow Yo to move 3 emails to the Receipts folder?"], ["Allow Yo to set a reminder?"], ["Allow Yo to set a reminder for tomorrow at 9 am?"], ["Allow Yo to add events and reminders?"],
             ["Allow Yo to create a calendar event?"], ["Allow Yo to create a calendar event for tomorrow at 3 pm?", "Method", "events.insert"], ["Allow Yo to add an event to your calendar?"], ["Allow Yo to edit a file?", "files.update"],
             ["允许Yo在Gmail中创建草稿？"], ["允许Yo在Gmail中创建草稿？", "Yo 想要创建一封草稿"], ["允许Yo删除草稿？"], ["允许Yo归档旧邮件？"], ["允许Yo重命名文件？"], ["允许Yo在Drive中新建文件夹？"], ["允许Yo更新表格？", "添加十二月的一行"],
+            ["Allow Yo to create a draft to your landlord?"], ["Allow Yo to add the label Travel to 3 emails?"], ["Allow Yo to archive the newsletter from Medium?"], ["Allow Yo to star the email from Anna?"], ["Allow Yo to mark 120 emails as read?"],
+            ["Allow Yo to add a dentist appointment to your calendar?"], ["Allow Yo to add a reminder to the event?"], ["Allow Yo to create an event for lunch on Friday?"], ["Allow Yo to rename the file notes.txt?"], ["Allow Yo to create a folder for the Paris trip?"],
+            ["Allow Yo to make a copy of the budget spreadsheet?"], ["Allow Yo to create a page for the trip?"], ["Allow Yo to update the reading list?"], ["Allow Yo to add milk to your shopping list?"], ["Allow Yo to add a row to the spreadsheet?"], ["Allow Yo to delete the event on Friday?"],
+            ["Allow Yo to create a budget spreadsheet?"], ["允许Yo归档 Medium 的简报邮件？"], ["允许Yo将5封邮件标记为已读？"], ["允许Yo新建一个“收据”标签？"], ["允许Yo在周五中午创建午餐日程？"], ["允许Yo在日历中添加看牙医的日程？"], ["允许Yo创建名为“行李清单”的文档？"],
+            ["允许Yo重命名文件 notes.txt？"], ["允许Yo为巴黎之行创建文件夹？"], ["允许Yo复制预算表格？"], ["允许Yo在表格中添加一行？"], ["允许Yo创建旅行计划页面？"], ["允许Yo更新读书清单？"],
             ["允许Yo编辑Notion页面？"], ["允许Yo移动文件？"], ["允许Yo设置提醒？"], ["允许Yo设置明天上午九点的提醒？"], ["允许Yo创建和编辑文件？"], ["允许Yo标记邮件为已读？"], ["允许Yo创建日历活动？"], ["允许Yo创建日历活动和提醒？"],
         ]
         // Known write words on something that matters, or on something the list does not name.
@@ -72,10 +77,16 @@ struct StrengthChecks {
             "Allow Yo to create a calendar event and invite Anna?", "Allow Yo to create an event with Anna?", "Allow Yo to add Anna to the event?", "Allow Yo to update the website?", "Allow Yo to create an API key?", "Allow Yo to add a file to Anna?", "Allow Yo to create an event for submit tomorrow?",
             "Allow Yo to read emails and delete my account?", "Allow Yo to create a draft and delete my account?", "Allow Yo to delete the draft and the account?", "Allow Yo to delete the draft and account?", "Allow Yo to delete the draft, my password and the file?", "Create a draft, then submit it",
             "Allow Yo to delete and edit files?", "Allow Yo to edit the file to point to the new server?", "Allow Yo to create a GitHub issue?", "Allow Yo to edit the profile?", "Allow Yo to mark the invoice as settled?", "Allow Yo to mark the emails as spam?",
+            "Allow Yo to delete my notes?", "Allow Yo to delete my events?", "Allow Yo to delete 99 events?", "Allow Yo to delete events from today until December?", "Allow Yo to delete the document \"Last will\"?", "Allow Yo to delete the contract file?",
+            "Allow Yo to move the document to the Published folder?", "Allow Yo to copy my files to the External folder?", "Allow Yo to move all emails to the Junk folder?", "Allow Yo to edit the document \"Employment contract\"?", "Allow Yo to create a shared folder?",
+            "Allow Yo to create a draft about lunch hire Bob now?", "Allow Yo to create a document for everyone on the internet?", "Allow Yo to create a draft and check me in?", "Allow Yo to create a draft and list 5 items on Craigslist?", "Allow Yo to add Bob to your shopping cart?",
+            "允许Yo删除我的笔记？", "允许Yo删除日程？", "允许Yo删除999条提醒？", "允许Yo创建草稿并查看菜单点餐？", "允许Yo将5封邮件标记为垃圾邮件？", "允许Yo编辑“劳动合同”文档？", "允许Yo为王芳开户创建文件夹？",
             "提交报名表", "邀请王芳参加会议", "允许Yo修改收货地址？", "允许Yo删除账号？", "允许Yo关闭线上告警？", "允许Yo创建广告投放？", "允许Yo添加银行卡？", "允许Yo在Gmail中删除邮件？", "允许Yo管理邮件？", "允许Yo删除所有文件？", "允许Yo删除草稿和账号？", "允许Yo修改密码？",
             "允许Yo更新网站？", "允许Yo创建促销活动？", "允许Yo接受报价？", "允许Yo删除文件夹？", "允许Yo创建草稿并提交？", "允许Yo移动文件到公开文件夹？", "允许Yo创建文件签名？", "允许Yo编辑合同？", "允许Yo查看邮件并删除账号？",
         ]
-        let rows = [["accounts.delete"], ["Method", "accounts.delete"], ["Method: accounts.delete"], ["action=delete_account"], ["action: submit_application"], ["Method", "users.messages.batchDelete"], ["accounts.users.drafts.create"], ["contracts_create_draft"], ["Method", "users.settings.filters.create"]]
+        let rows = [["accounts.delete"], ["Method", "accounts.delete"], ["Method: accounts.delete"], ["action=delete_account"], ["action: submit_application"], ["Method", "users.messages.batchDelete"], ["accounts.users.drafts.create"], ["contracts_create_draft"], ["Method", "users.settings.filters.create"],
+                    ["visibility=public"], ["role=owner"], ["permission:anyoneWithLink"], ["attendees=bob@example.com"], ["permanent=true"], ["recursive=true"], ["path=/etc/hosts"], ["count=5000"], ["command=shutdown"], ["fn=delete_account"], ["GET /accounts/close"],
+                    ["type=anyone"], ["Method", "drive.files.delete"]]
         for texts in harmless { check(pressed([texts], StrengthSettings()) == .allow, "An ordinary write on something harmless: \(texts)") }
         DispatchQueue.concurrentPerform(iterations: serious.count) { index in
             let text = serious[index]
@@ -86,17 +97,46 @@ struct StrengthChecks {
         count += serious.count * 3
         check(pressed("Allow Yo to sign the lease?", strengths: unfamiliar) == .allow && pressed("允许Yo修改收货地址？", strengths: unfamiliar) == .allow, "Relaxed they get the ordinary Allow, as before")
         for row in rows { check(pressed([[draft] + row], StrengthSettings()) == .nothing && pressed([[draft] + row], unfamiliar) == .allow, "A row that writes something else: \(row)") }
+        // Rows under a question that only reads: a closed list too, or the card could name any action in them.
+        for (question, app) in [("Allow Yo to search Gmail?", "Gmail"), ("允许Yo在Gmail中搜索邮件？", "Gmail")] {
+            for row in ["action=close_account", "action=revoke", "operation=wire", "操作=注销账号", "操作：注销账号", "action=disable_2fa", "visibility=public", "https://bank.example.com/close-account", "GET /accounts/close", "tool: close_account", "Max deliver", "action=get_rid_of_account"] {
+                check(pressed([[question, row]], label: "\(app)的批准请求", StrengthSettings()) == .nothing && pressed([[question, row]], unfamiliar) != .always, "A row that is no read: \(row)")
+            }
+            for row in ["action=list_events", "Action: list drafts", "method=drafts.list", "users.drafts.list", "GET /gmail/v1/users/me/messages", "from:anna newer_than:7d", "maxResults=20", "timeMin=2026-01-01", "Maximum emails", "Max 20", "https://gmail.googleapis.com"] {
+                check(pressed([[question, row]], StrengthSettings()) == .always, "A row that only reads keeps Always allow: \(row)")
+            }
+        }
+        // The same words in an app nobody knows can mean anything.
+        for (app, text) in [("AWS", "Allow Yo to delete the file?"), ("Terminal", "Allow Yo to delete a file?"), ("WordPress", "Allow Yo to edit files?"), ("Vercel", "Allow Yo to modify files?"), ("Bank of America", "Allow Yo to update the document?"), ("银行", "允许Yo更新文档？")] {
+            for label in ["\(app)的批准请求", "Approval request for \(app)"] {
+                check(pressed([[text]], label: label, StrengthSettings()) == .nothing && pressed([[text]], label: label, unfamiliar) == .allow, "An unknown app: \(app), \(text)")
+            }
+        }
+        for app in ["Gmail", "Google Calendar", "Google Drive", "Google Docs", "Google Sheets", "Notion", "Outlook", "Drive", "Reminders", "提醒事项", "日历"] {
+            check(pressed([["Allow Yo to edit a file?"]], label: "\(app)的批准请求", StrengthSettings()) == .allow, "A known app: \(app)")
+        }
+        for text in ["Allow Yo to use your computer, delete your account?", "Allow Yo to use your computer: delete your account?", "允许Yo操作你的电脑，注销账号？", "允许Yo操作你的电脑：注销账号？"] {
+            check(pressed([[text]], label: "Computer control的批准请求", StrengthSettings()) == .nothing, "A task behind a comma is a task: \(text)")
+        }
+        for text in ["Allow Yo to share the file and my password?", "Allow Yo to share the file and the account gets closed?", "允许Yo分享文件和账户？"] {
+            check(pressed([[text]], settings([.publishing])) == .nothing, "Sharing may be relaxed, what comes with it is judged: \(text)")
+        }
+        check(pressed([["Allow Yo to share the file and the photos?"]], settings([.publishing])) == .allow, "More of the same is fine")
+        /// Inside a name in quotes or a file name: a file may be called anything.
+        func named(_ text: String, _ gap: String.Index) -> Bool {
+            text[..<gap].filter { "\"“”".contains($0) }.count % 2 == 1 || text.contains(".txt") && text[gap...].contains(".txt") && text[..<gap].contains(text.contains("重命名") ? "文" : "file") || text[gap...].hasPrefix("txt") || text[gap...].hasPrefix("xt") || text[gap...] == "t？"
+        }
         // One word that matters, at any place of a harmless write.
         var variants: [String] = []
         for texts in harmless {
             let text = texts[0], chinese = text.unicodeScalars.contains { $0.properties.isIdeographic }
-            let gaps = text.indices.filter { chinese ? $0 > text.startIndex : text[$0] == " " || text[$0] == "?" }
+            let gaps = text.indices.filter { gap in !named(text, gap) }.filter { chinese ? $0 > text.startIndex : text[$0] == " " || text[$0] == "?" }
             for word in chinese ? ["账号", "密码", "合同", "提交", "所有"] : [" account", " password", " contract", " submit", " my lease", " everything"] {
                 for gap in gaps {
                     var changed = text
                     changed.insert(contentsOf: word, at: gap)
                     // Archiving or marking all emails is fine, and a file may be called anything.
-                    if changed.contains("\"") || word == "所有" && changed.contains("邮件") { continue }
+                    if word == "所有" && changed.contains("邮件") { continue }
                     variants.append(changed)
                 }
             }

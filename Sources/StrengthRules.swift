@@ -100,7 +100,7 @@ struct CardRuling {
         }
         // Relaxed reading, named messages and replies have already accounted for every sentence.
         guard reply == nil, !ruling.limits.contains(where: { [.reading, .namedPerson].contains($0.category) }) else { return ruling }
-        ruling.unfamiliar = MuseAlwaysEligibility.unfamiliar(texts, question: question) { PublishingRules.term([$0], connector: connector) != nil }
+        ruling.unfamiliar = MuseAlwaysEligibility.unfamiliar(texts, question: question, knownApp: OrdinaryWrites.knows(connector)) { PublishingRules.term([$0], connector: connector) != nil }
         if let first = ruling.unfamiliar.first {
             let foreign = ruling.unfamiliar.first(where: Script.foreign)
             let finding = Finding(category: .unfamiliar, strength: foreign == nil ? strengths[.unfamiliar] : .strict,
@@ -279,140 +279,173 @@ enum ReplyRules {
 }
 
 /// The writes that count as ordinary: a known verb with an object where little can go wrong, such as a
-/// draft, a label, a file or a calendar event. The verb alone says nothing: "delete the draft" is
-/// harmless, "delete my account" is not. Everything outside these lists is unfamiliar wording. This only
-/// ever takes presses away; what the other rules stop stays stopped.
+/// draft, a label, a file or a calendar event, in an app where the words mean just that. The verb alone
+/// says nothing: "delete the draft" is harmless, "delete my account" is not. Everything outside these
+/// lists is unfamiliar wording. This only ever takes presses away; what the other rules stop stays stopped.
 enum OrdinaryWrites {
-    private static let number = "(?:[0-9]{1,3}|one|two|three|four|five|six|seven|eight|nine|ten)"
+    /// "Delete the file" means something else in a terminal or a bank.
+    static func knows(_ connector: String?) -> Bool {
+        connector?.firstMatch("^(?i:(?:Microsoft |Apple |Google )?(?:Gmail|Mail|Outlook|Calendar|Drive|Docs|Sheets|Slides|Tasks|Keep|Reminders|Notes)|OneDrive|Dropbox|Notion|Todoist)$|^(?:Google ?)?(?:日历|云端硬盘|文档|表格|提醒事项|备忘录|邮件)$") != nil
+    }
+
+    private static let one = "(?:an?|the|this|that|1|one)\\s+(?:(?:new|old|empty|blank|existing|recent|latest|unread|single|gmail|outlook|notion|google|calendar)\\s+){0,2}"
+    private static let number = "(?:[0-9]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)"
     private static let kind = "(?:(?:new|old|older|empty|blank|short|quick|existing|recent|latest|unread|single|google|gmail|outlook|notion|drive)\\s+){0,3}"
     private static let which = "(?:(?:an?|the|this|that|these|those|my|your|another|some|" + number + ")\\s+){0,2}" + kind
     private static let app = "(?:Google\\s+)?(?:Gmail|Outlook|Notion|Drive|OneDrive|Dropbox|Docs|Sheets|Calendar)"
+    // One free word: "budget spreadsheet", "dentist appointment". It is read for actions like the rest.
+    private static let free = "(?:(?!(?:shared|public|live|web|password|everything|security|admin|access|token|key|customer|landing|home|everyone|account|contract|lease|legal|system|config)\\b)[a-z]{2,20}\\s+)?"
 
-    // Objects by what is done to them. Deleting takes less, and never "all" of something.
-    private static let papers = "files?|documents?|docs?|spreadsheets?|sheets?|slides|presentations?|notes?|attachments?"
+    // Objects by what is done to them. Deleting takes less, and one at a time.
+    private static let papers = "(?:files?|documents?|docs?|spreadsheets?|sheets?|slides|presentations?|notes?|attachments?)"
     private static let small = "(?:(?:email )?drafts?|labels?|rows?|columns?|cells?|(?:calendar )?events?|reminders?|tasks?|to-?dos?)"
-    private static let made = "(?:" + small + "|" + papers + "|folders?|notion pages?|pages? in notion)"
-    private static let deleted = "(?:" + small + "|notes?|attachments?|(?<!(?:some|hose|hese)\\s)(?:file|document|doc|spreadsheet|sheet|slide|presentation))"
+    private static let made = "(?:" + small + "|" + papers + "|folders?|(?:notion )?pages?|(?:reading|shopping|grocery|packing|to-do|wish) list)"
     private static let mail = "(?:emails?|messages?|threads?|newsletters?|conversations?)"
-    private static let drafted = "(?:emails?|messages?|documents?|notes?)"
+    private static let whichMail = "(?:all\\s+|[0-9]{1,4}\\s+)?" + which
 
     // What may stand behind the object.
     private static let quoted = "[\"“][^\"“”]{1,60}[\"”]"
-    private static let name = "(?:(?:called|named|titled)\\s+)?" + quoted + "|(?:called|named|titled)\\s+(?-i:\\p{Lu}\\p{Ll}+)|to\\s+" + quoted
-    private static let inPlace = "(?:in|on|to|into|from)\\s+(?:(?:the|my|your|an?)\\s+)?(?:" + app + "|slack(?=\\s+as)|inbox|archive|drafts?|document|doc|spreadsheet|sheet|calendar|to-do list"
-        + "|(?-i:(?!Public|Shared|Team|Company|Everyone|Web|Outbox|Send|Sent|Trash)\\p{Lu}\\p{Ll}+)\\s+(?:folder|label))"
-    private static let moment = "(?:(?:for|on|at|by|from|to|until|every|next|this)\\s+){0,2}(?:today|tomorrow|tonight|noon|midnight|week|month|morning|afternoon|evening"
+    private static let fileName = "[\\p{L}0-9_-]{1,40}\\.(?:txt|md|pdf|docx?|xlsx?|csv|pptx?|png|jpe?g)"
+    private static let name = "(?:(?:called|named|titled)\\s+)?" + quoted + "|(?:called|named|titled)\\s+(?-i:\\p{Lu}\\p{Ll}+)|(?:to\\s+)?(?:" + fileName + ")|to\\s+" + quoted
+    private static let inPlace = "(?:in|on|to|into|from)\\s+(?:(?:the|my|your|an?|this)\\s+)?(?:" + app + "|inbox|archive|drafts?|document|doc|spreadsheet|sheet|event|calendar|to-do list)"
+    // Mail may go to any folder but the ones where it gets lost.
+    private static let mailFolder = "(?:to|into|in|from)\\s+(?:(?:the|my|your)\\s+)?(?-i:(?!Junk|Spam|Trash|Deleted|Bin|Outbox|Sent|Send|Public|Shared|Blocked)\\p{Lu}\\p{Ll}+)\\s+(?:folder|label)"
+    private static let sender = "from\\s+(?-i:\\p{Lu}\\p{Ll}+)"
+    private static let moment = "(?:(?:for|on|at|by|every|next|this)\\s+){0,2}(?:today|tomorrow|tonight|noon|midnight|week|month|morning|afternoon|evening"
         + "|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\\s+[0-9]{1,2})?|[0-9]{1,2}(?::[0-9]{2})?(?:\\s*[ap]m)?)"
+        + "|(?:from|to|until)\\s+[0-9]{1,2}(?::[0-9]{2})?(?:\\s*[ap]m)?"
     private static let onlyMoment = "^(?i:" + moment + ")$"
-    private static let onMail = "(?:to|from|on)\\s+(?:all\\s+)?" + which + mail
+    private static let onMail = "(?:to|from|on)\\s+" + whichMail + mail
     private static let state = "(?:un)?read|important|starred|done|completed?"
-    // "a draft to Anna about lunch": what it says, in a few plain words.
-    private static let person = "(?:to|for)\\s+(?:(?-i:\\p{Lu}\\p{Ll}+)|you)"
-    private static let topic = "(?:about|for|regarding)\\s+(?:(?!(?:to|with|it|them|him|her|us|via|by|using|all|everything|account|password|contract|lease)\\b)[\\p{L}0-9'’-]+\\s*){1,5}"
+    // "a draft to Anna about lunch": what it says, in one or two plain words.
+    private static let person = "(?:to|for)\\s+(?:(?-i:\\p{Lu}\\p{Ll}+)|you|(?:the|my|your)\\s+(?:landlord|team|client|customer|boss|manager|teacher|doctor|lawyer|accountant|colleague|friend|bank|school))"
+    private static let word = "(?!(?:to|with|it|them|him|her|us|via|by|using|all|every(?:one|body|thing)|any(?:one|body)|public|internet|account|password|contract|lease)\\b)[\\p{L}0-9'’-]+"
+    private static let topic = "(?:about|for|regarding)\\s+(?:(?:the|an?|my|your|our)\\s+)?" + word + "(?:\\s+" + word + ")?"
+
+    // "Submit" and the like are looked for in the whole object, so these must not count.
+    private static let nouns = "(?i:\\b(?:drafts?|copy|archive|starred|important|notes?)\\b)|归档|(?:邮件)?草稿|星标|标记为"
 
     private static let forms: [(verb: String, object: String)] = {
-        let place = "(?:\\s+(?:" + name + "|" + inPlace + "|" + moment + "))*", about = "(?:\\s+" + topic + ")?"
+        let place = "(?:\\s+(?:" + inPlace + "|" + moment + "))*", named = "(?:\\s+(?:" + name + "|" + inPlace + "|" + moment + "))*", about = "(?:\\s+" + topic + ")?"
+        let list = "(?:reading|shopping|grocery|packing|to-do|wish) list"
         return [
-            ("create|creating|add|adding|insert|save|saving|copy|copying|write", which + made + place + about),
+            ("create|creating|add|adding|insert|save|saving|copy|copying|write", which + made + named + about + place),
+            ("create|creating|copy|copying|save|saving", which + free + "(?:" + papers + "|folder|page)" + named + about),
+            ("create|creating|add|adding", which + free + "(?:event|appointment|reminder|task)" + place + about + place),
+            ("make|making", "an?\\s+copy\\s+of\\s+" + which + free + papers + place),
+            ("add|adding", word + "(?:\\s+" + word + ")?\\s+to\\s+(?:the|my|your)\\s+" + list),
             ("create|creating|save|saving|write", which + "(?:email )?drafts?" + place + "\\s+" + person + about),
-            ("draft|drafting", which + drafted + place + "(?:\\s+" + person + ")?" + about),
-            ("set|make", which + "(?:reminders?|drafts?)" + place + about),
-            ("edit|editing|update|updating|modify|modifying|rename|renaming|move|moving|organi[sz]e", which + made + place),
-            ("delete|deleting|remove|removing", which + deleted + place),
-            ("add|adding|remove|removing|apply|modify|modifying", which + "labels?(?:\\s+" + quoted + ")?\\s+" + onMail + place),
-            ("archive|archiving|label|star|organi[sz]e|move|moving", "(?:all\\s+)?" + which + mail + place + "(?:\\s+as\\s+(?:" + quoted + "|(?-i:\\p{Lu}\\p{Ll}+)))?"),
-            ("mark|marking", "(?:all\\s+)?" + which + "(?:" + mail + "|tasks?|to-?dos?|reminders?)" + place + "\\s+as\\s+(?:" + state + ")"),
+            ("draft|drafting", which + "(?:emails?|messages?|documents?|notes?)" + place + "(?:\\s+" + person + ")?" + about),
+            ("set|make", which + "(?:reminders?|drafts?)" + place + about + place),
+            ("edit|editing|update|updating|modify|modifying|organi[sz]e", which + made + "(?:\\s+" + fileName + ")?" + place),
+            ("move|moving|rename|renaming", which + made + named),
+            ("delete|deleting|remove|removing", one + "(?:(?:email )?draft|label|note|row|column|(?:calendar )?event|reminder|task|to-?do|file)" + place),
+            ("delete|deleting|remove|removing", which + "(?:drafts|labels)" + place),
+            ("add|adding|remove|removing|apply|modify|modifying", which + "labels?(?:\\s+(?:" + quoted + "|(?-i:\\p{Lu}\\p{Ll}+)))?\\s+" + onMail + place),
+            ("archive|archiving|label|star|organi[sz]e|move|moving", whichMail + mail + "(?:\\s+" + sender + ")?(?:" + place + "|\\s+" + mailFolder + ")(?:\\s+as\\s+(?:" + quoted + "|(?-i:\\p{Lu}\\p{Ll}+)))?"),
+            ("mark|marking", whichMail + "(?:" + mail + "|tasks?|to-?dos?|reminders?)(?:\\s+" + sender + ")?" + place + "\\s+as\\s+(?:" + state + ")"),
         ]
     }()
     private static let verbs = "^(?i:" + forms.map(\.verb).joined(separator: "|") + ")(?=\\s|$)"
     // Verb, a line break, object: put together once, because every sentence is tried against each.
-    private static let shapes = forms.map { "^(?i:(?:" + $0.verb + ")\n(?:" + $0.object + "))$" }
+    private static let shapes = forms.map { "^(?i:(?:" + $0.verb + ")\\n(?:" + $0.object + "))$" }
+    private static let more = "^(?i:(?:the|my|your|some)\\s+)?(?i:" + made + "|" + mail + "|photos?|pictures?|links?|albums?|posts?|articles?)$"
+        + "|^(?:文件夹?|文档|表格|照片|图片|链接|相册|帖子|文章|页面|笔记|日历|日程)$"
 
     // 创建草稿, 添加十二月的一行, 移动文件到归档. Spaces do not count.
     private static let chineseNumber = "[0-9一二两三四五六七八九十]{1,3}"
     private static let chineseWhen = "(?:(?:" + chineseNumber + "月(?:" + chineseNumber + "[日号])?|今天|明天|后天|本周|下周[一二三四五六日天]?|周[一二三四五六日天]|早上|上午|中午|下午|晚上|" + chineseNumber + "[点时](?:半|" + chineseNumber + "分)?|[0-9]{1,2}:[0-9]{2})+的?)?"
     private static let chineseWhich = chineseWhen + "(?:在?(?:Gmail|Outlook|Notion|Drive|GoogleDrive)[中里]?的?)?(?:" + chineseNumber + "[封个份条张项页]|这[封个份条张]|该|你的|您的|我的)?(?:新的?|旧的?|空白?的?)?"
-    private static let chineseSmall = "(?:邮件)?草稿|标签|日历活动|日历事件|日程|提醒|待办(?:事项)?|任务|笔记|备忘录|" + chineseNumber + "?[行列]"
-    private static let chineseMade = "(?:" + chineseSmall + "|文件夹?|文档|(?:电子)?表格|幻灯片|附件|Notion页面)"
+    private static let chineseName = "(?:(?:名为|叫做|标题为)?[“\"「][^”\"」“]{1,40}[”\"」]的?)?"
+    private static let chineseFree = "(?:(?!.{0,6}(?:公开|共享|账|密码|合同|协议|网站|所有|全部))\\p{Han}{1,6}?)?"
+    private static let chinesePapers = "(?:文件夹?|文档|(?:电子)?表格|幻灯片|附件|笔记|备忘录|(?:Notion)?页面)"
+    private static let chineseSmall = "(?:(?:邮件)?草稿|标签|日历活动|日历事件|日程|提醒|待办(?:事项)?|任务|" + chineseNumber + "?[行列])"
+    private static let chineseMade = "(?:" + chineseSmall + "|" + chinesePapers + "|(?:读书|阅读|购物|待办|行李|愿望)清单)"
     private static let chinesePlace = "(?:到(?:Google)?(?:Drive|Notion|云端硬盘|日历|归档|收件箱|草稿箱|文档|表格)[中里]?)?"
+    private static let chineseMail = "(?:所有|全部|[0-9]{1,4}封)?" + chineseWhich + "(?:来自)?(?:[A-Z][A-Za-z]{1,20}的?)?(?:简报|通知)?邮件"
+    private static let chineseState = "(?:标记?|设)[为成](?:已读|未读|重要|星标|已完成)"
     private static let chineseForms: [(verb: String, object: String)] = [
-        ("创建|新建|添加|编辑|修改|更新|重命名|移动|复制|保存|整理", chineseWhich + chineseMade + chinesePlace),
-        ("起草|撰写", chineseWhich + "(?:邮件|文档|笔记|" + "(?:邮件)?草稿)"),
+        ("创建|新建|添加|复制|保存|重命名|移动", chineseWhich + chineseName + chineseMade + "(?:[\\p{L}0-9_-]{1,40}\\.(?:txt|md|pdf|docx?|xlsx?|csv|pptx?|png|jpe?g))?" + chinesePlace),
+        ("编辑|修改|更新|整理", chineseWhich + chineseMade + chinesePlace),
+        ("创建|新建|复制|保存", chineseWhich + chineseFree + chinesePapers),
+        ("创建|新建|添加", chineseWhich + "(?:午餐|晚餐|早餐|看?牙医|看医生|体检|生日|健身|旅行|出差)的?(?:日程|提醒|日历活动|日历事件)"),
+        ("起草|撰写", chineseWhich + "(?:邮件|文档|笔记|(?:邮件)?草稿)"),
         ("写", chineseWhich + "(?:邮件)?草稿"),
         ("设置", chineseWhich + "提醒"),
-        ("删除|移除", chineseWhich + "(?:" + chineseSmall + ")"),
-        ("删除|移除", "(?:一|这|该)[个份张]?(?:文件(?!夹)|文档|表格)"),
-        ("归档|整理|移动", "(?:所有|全部)?" + chineseWhich + "邮件" + chinesePlace),
-        ("标记", "(?:所有|全部)?" + chineseWhich + "(?:邮件|任务|待办(?:事项)?)[为成](?:已读|未读|重要|星标|已完成)"),
+        ("删除|移除", chineseWhich + "(?:(?:邮件)?草稿|标签)"),
+        ("删除|移除", "(?:一|这|该)[个份条张项]?(?:日历活动|日历事件|日程|提醒|待办(?:事项)?|任务|笔记|备忘录|行|列|文件(?!夹))"),
+        ("归档|整理|移动", chineseMail + chinesePlace),
+        ("标记", chineseMail + "[为成](?:已读|未读|重要|星标|已完成)|" + chineseWhich + "(?:任务|待办(?:事项)?)[为成]已完成"),
+        ("将", chineseMail + chineseState),
     ]
     private static let chineseVerbs = "^(?:" + chineseForms.map(\.verb).joined(separator: "|") + ")"
-    private static let chineseShapes = chineseForms.map { "^(?:" + $0.verb + ")\n(?:" + $0.object + ")$" }
-    private static let chineseSubject = "^(?:是否)?(?:允许)?(?:Yo|你的助手)?(?:想要|需要|想)?(?:在(?:Gmail|Outlook|Notion|GoogleDrive|Drive|Google日历|日历|云端硬盘|邮箱)[中里上内]?)?"
+    private static let chineseShapes = chineseForms.map { "^(?:" + $0.verb + ")\\n(?:" + $0.object + ")$" }
+    private static let chineseSubject = "^(?:是否)?(?:允许)?(?:Yo|你的助手)?(?:想要|需要|想)?(?:在(?:Gmail|Outlook|Notion|GoogleDrive|Drive|Google日历|日历|云端硬盘|邮箱|表格|文档)[中里上内]?)?"
+    // 在周五中午创建, 为巴黎之行创建
+    private static let chineseLead = "^在" + chineseWhen + "(?=(?:创建|新建|添加|设置))|^为\\p{Han}{1,3}(?:之行|旅行|会议|项目|生日)(?=(?:创建|新建)(?:文件夹|文档|表格|笔记|页面|清单)$)"
 
     // users.drafts.create, gmail_create_draft: the names Muse shows behind "Method".
     private static let methodStart = "^/?(?:(?:connector|gmail|outlook|notion|drive|calendar|google|docs|sheets|users|me|v[1-4])[./_]){0,4}"
     private static let methodObject = "(?:drafts?|labels?|files?|folders?|documents?|docs?|events?|spreadsheets?|values|sheets?|notes?|tasks?|reminders?)"
     private static let methodVerb = "(?:create|insert|update|patch|copy|append|batchUpdate|modify|move|rename)"
-    private static let methodSmall = "(?:drafts?|labels?|events?|files?|notes?|tasks?|reminders?)"
+    private static let methodSmall = "(?:drafts?|labels?|events?|notes?|tasks?|reminders?)"
     private static let method = "(?i)" + methodStart + "(?:" + methodObject + "[./]" + methodVerb + "|" + methodSmall + "[./](?:delete|remove)|(?:messages|threads)[./](?:modify|batchModify)"
         + "|" + methodVerb + "[_-]" + methodObject + "|delete[_-]" + methodSmall + ")$"
 
+    // "Create a draft and check the calendar"
+    private static let thenRead = "^(?i:(?:check|read|view|search|find|list|look at)\\s+(?:(?:the|my|your|latest|recent|unread)\\s+){0,3}(?:emails?|messages|mail|inbox|gmail|drafts?|labels|files?|documents?|notes?|calendar|events?|tasks?|reminders?|spreadsheets?|pages?))$"
+        + "|^(?:查看|读取|搜索|查找|检查)(?:最新|最近|未读|你|您|我|的)*(?:邮件|消息|收件箱|草稿|标签|文件|文档|笔记|日历|日程|任务|提醒|表格|页面)$"
+
     /// Whether every part of a sentence is an ordinary write, more of its object, or a plain read.
-    /// `continues`: the first part may be the object of something already judged.
+    /// `continues`: the parts stand beside something already judged, such as "share the file".
     static func fit(_ pieces: [String], continues: Bool = false) -> Bool {
         guard !pieces.isEmpty else { return false }
         // "create and edit files": a verb waits for the object that follows.
         var waiting: [String] = [], verb: String?, isChinese = false
         for (index, piece) in pieces.enumerated() {
-            let dense = piece.replacingOccurrences(of: " ", with: "").replacingMatches(chineseSubject, with: "")
-            if index == 0, piece.firstMatch(method) != nil {
-                guard pieces.count == 1 else { return false }
-                return true
+            var dense = piece.replacingOccurrences(of: " ", with: "").replacingMatches(chineseSubject, with: "")
+            if index == 0 {
+                if piece.firstMatch(method) != nil { return pieces.count == 1 }
+                if let lead = dense.firstMatch(chineseLead), !acts(String(dense[lead])) { dense.removeSubrange(lead) }
             }
-            if let found = piece.firstMatch(verbs) {
-                let object = String(piece[found.upperBound...]).trimmingCharacters(in: .whitespaces)
-                waiting.append(String(piece[found]))
-                isChinese = false
+            let english = piece.firstMatch(verbs), chinese = english == nil ? dense.firstMatch(chineseVerbs) : nil
+            if english != nil || chinese != nil {
+                isChinese = chinese != nil
+                let object: String
+                if let english {
+                    waiting.append(String(piece[english]))
+                    object = String(piece[english.upperBound...]).trimmingCharacters(in: .whitespaces)
+                } else {
+                    waiting.append(String(dense[chinese!]))
+                    object = String(dense[chinese!.upperBound...])
+                }
                 if object.isEmpty { continue }
-                guard waiting.allSatisfy({ matches($0, object) }) else { return false }
-                verb = waiting.last
-                waiting = []
-            } else if let found = dense.firstMatch(chineseVerbs) {
-                let object = String(dense[found.upperBound...])
-                waiting.append(String(dense[found]))
-                isChinese = true
-                if object.isEmpty { continue }
-                guard waiting.allSatisfy({ matchesChinese($0, object) }) else { return false }
+                guard waiting.allSatisfy({ matches($0, object, isChinese ? chineseShapes : shapes) }) else { return false }
                 verb = waiting.last
                 waiting = []
             } else if !waiting.isEmpty {
                 return false
-            } else if MuseAlwaysEligibility.isRead(piece) {
-                verb = nil
+            } else if piece.firstMatch(thenRead) != nil || verb == nil && index == 0 && MuseAlwaysEligibility.isRead(piece) {
+                continue
             } else if let verb {
                 // "events and reminders", "3 pm - 4 pm"
-                if isChinese ? matchesChinese(verb, dense) : matches(verb, piece) { continue }
-                guard piece.firstMatch(onlyMoment) != nil else { return false }
-            } else if !(continues && MuseAlwaysEligibility.writes([piece]) == nil) {
+                guard isChinese ? matches(verb, dense, chineseShapes) : matches(verb, piece, shapes) || piece.firstMatch(onlyMoment) != nil else { return false }
+            } else if !(continues && piece.firstMatch(more) != nil) {
                 return false
             }
         }
         return waiting.isEmpty
     }
 
-    private static func matches(_ verb: String, _ object: String) -> Bool {
-        // What it is about may be anything but another action.
-        if let about = object.firstMatch("(?i:\\b(?:about|for|regarding)\\s)") {
-            let topic = String(object[about.upperBound...])
-            guard MuseAlwaysEligibility.writes([topic]) == nil, MuseAlwaysEligibility.extra(topic) == nil else { return false }
-        }
+    private static func matches(_ verb: String, _ object: String, _ shapes: [String]) -> Bool {
         let both = verb + "\n" + object
-        return shapes.contains { both.firstMatch($0) != nil }
+        return !acts(object) && shapes.contains { both.firstMatch($0) != nil }
     }
 
-    private static func matchesChinese(_ verb: String, _ object: String) -> Bool {
-        let both = verb + "\n" + object
-        return chineseShapes.contains { both.firstMatch($0) != nil }
+    /// Whether the words behind the verb name another action. What stands in quotes is a name.
+    private static func acts(_ object: String) -> Bool {
+        let rest = object.replacingMatches(quoted + "|" + nouns, with: " ")
+        return MuseAlwaysEligibility.writes([rest]) != nil || MuseAlwaysEligibility.extra(rest) != nil
     }
 }
 

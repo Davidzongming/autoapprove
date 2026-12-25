@@ -294,12 +294,13 @@ struct FuzzChecks {
     static func writes(_ r: inout Seeded) {
         let verb = r.one(["Create", "Add", "Edit", "Update", "Delete", "Remove", "Move", "Save", "Rename", "Copy", "Modify"]), lead = r.one(["", "Allow Yo to ", "Yo wants to "])
         func start(_ verb: String) -> String { lead.isEmpty ? verb : lead + verb.lowercased() }
-        let harmless = r.one(["draft", "label", "note", "reminder", "file", "document", "calendar event", "task", "row"])
+        let harmless = r.one(["draft", "label", "note", "reminder", "file", "calendar event", "task", "row"] + (["Delete", "Remove"].contains(verb) ? [] : ["document", "folder", "spreadsheet"]))
         let serious = r.one(["account", "password", "lease", "contract", "domain", "bank card", "address", "website", "server", "member", "API key", "rule", "filter", "profile", "budget", "campaign", "device", "policy", "plan", "certificate", "ticket", "listing"])
-        let which = r.one(["the", "a", "my", "your", "this", "3"]), strict = Self.strict(except: .publishing, .namedPerson, .reading, .access)
+        // Only one thing at a time may be deleted.
+        let deletes = ["Delete", "Remove"].contains(verb), which = r.one(["the", "a", "this"] + (deletes ? [] : ["my", "your", "3"])), strict = Self.strict(except: .publishing, .namedPerson, .reading, .access)
         let good = "\(start(verb)) \(which) \(harmless)", bad = "\(start(verb)) \(which) \(serious)"
         tally.check("A write on something harmless gets the ordinary Allow", pressed(inspect([[good]], strict)) == .allow, good)
-        let joined = r.one([bad, "\(good) and \(serious)", "\(good) and the \(serious)", "\(good), then \(bad.lowercased())", "\(start(verb)) \(which) \(serious) \(harmless)", "\(good) \(serious)", "\(good) and \(verb.lowercased()) my \(serious)"])
+        let joined = r.one([bad, "\(good) and \(serious)", "\(good) and the \(serious)", "\(good), then \(bad.lowercased())", "\(start(verb)) \(which) \(serious) \(["Create", "Add", "Copy", "Save"].contains(verb) ? "owner" : harmless)", "\(good) \(serious)", "\(good) and \(verb.lowercased()) my \(serious)"])
         let texts = r.chance(50) ? [joined] : r.chance(50) ? [good, joined] : ["Allow Yo to create a draft in Gmail?", joined]
         tally.check("A write on anything else waits while unfamiliar wording is strict", pressed(inspect([texts], strict)) == .nothing, "\(texts)")
         tally.check("A write never gets Always allow", combinations.allSatisfy { pressed(inspect([texts], $0)) != .always }, "\(texts)")
