@@ -32,11 +32,13 @@ struct CaptureChecks {
         } catch let failure as ScanFrameFailure { precondition(failure.message.contains("截止")) }
         do {
             _ = try await ScreenshotCapture.awaitImage(timeout: 0.02) { complete in
-                DispatchQueue.global().asyncAfter(deadline: .now() + 0.08) { complete(image, nil); complete(nil, simulated) }
+                // Far behind the deadline: a busy machine may run a timer late, and with little room between
+                // the two the callback could come first.
+                DispatchQueue.global().asyncAfter(deadline: .now() + 1) { complete(image, nil); complete(nil, simulated) }
             }
             preconditionFailure("A callback after expiry cannot return an image")
         } catch let failure as ScanFrameFailure { precondition(failure.message.contains("截止")) }
-        try await Task.sleep(nanoseconds: 120_000_000)
+        try await Task.sleep(nanoseconds: 1_200_000_000)
 
         do {
             _ = try await ScreenshotCapture.image(in: .null)
