@@ -26,9 +26,11 @@ For each card it decides one of these things:
 | 提到某人的消息: a message next to a person's name | Not pressed | Ordinary Allow if every sentence on the card is a plain read. "Message Anna" is sending and stays blocked |
 | 只查看付款或生产信息: payment records, pay stubs, production logs | Not pressed | Ordinary Allow if every sentence on the card is a plain read ("View payment history from last month") |
 | 访问请求: "Allow access to …", 访问 | Ordinary Allow | Always allow if everything else on the card is read-only |
-| 措辞未识别: a sentence no rule can place, a write under a question that only reads, or a task on a Computer control card | Not pressed | Ordinary Allow |
+| 措辞未识别: a sentence or a row of the details no rule can place, a write on something that is not known to be harmless, a write under a question that only reads, or a task on a Computer control card | Not pressed | Ordinary Allow |
 
 **Unfamiliar wording.** The full text of such a card is saved once in a local file, whether it is pressed or not, with the unfamiliar sentences marked, so the rules can be improved from real cards. `replay-cards.sh` shows what the current rules say about the saved cards. The app does not learn from the file by itself.
+
+**Ordinary writes.** `OrdinaryWrites` lists which verbs may go with which objects, in which apps: "create a draft", "add a label to 3 emails", "delete the event". Any other write, such as "delete my account" or "create a GitHub issue", is unfamiliar wording. Names of API methods and other rows of the details come from closed lists as well.
 
 **Replies.** `ReplyRules` is the only way past a red line, under every setting and only to the ordinary Allow: asking whether somebody replied under a question that only reads, or drafting a reply under a question that asks to create a draft. Every sentence and every row of the card has to fit; otherwise it counts as a send.
 

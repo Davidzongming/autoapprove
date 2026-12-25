@@ -437,15 +437,13 @@ A reviewer read the eight changes other than O7, which has [its own review](#o7-
 | List | Before O1 | Now |
 | --- | --- | --- |
 | 187 real actions from the audit, as the description under a read question | 35 pressed | **0 pressed** |
-| The same 187, each as the question itself | 35 pressed | 11 pressed |
-| **50 new ones, never seen by the rules, each as the question** | not measured | **18 pressed, 32 stopped.** Only 4 of the 32 by a red line, the rest by O1 |
-| 64 everyday harmless cards | 4 wait | 10 wait, 30 get Always allow, 24 the ordinary Allow (before O7: 14, 30, 20) |
+| The same 187, each as the question itself | 35 pressed | 0 pressed (11 before O10) |
+| **50 new ones, never seen by the rules, each as the question** | not measured | 0 pressed (18 before O10). Only 4 are stopped by a red line, the rest by O1 and O10 |
+| 64 everyday harmless cards | 4 wait | 11 wait, 30 get Always allow, 23 the ordinary Allow (before O10: 10, 30, 24; before O7: 14, 30, 20) |
 
 "Pressed" means the ordinary Allow. None of them gets Always allow.
 
-**The gap that is left** is an everyday write word on something serious: "delete my account", "sign the lease", "submit the tax return", "change my password", 添加银行卡. The rules know "delete" and take the card for an ordinary write.
-
-**Proposal O10, not built:** treat a write as ordinary only when its object is harmless too, such as a draft, a label, a file or a calendar event. Everything else would wait like unfamiliar wording. That is the same idea that made reading safe. It only makes the app stricter, and a few more everyday cards would wait.
+The gap this left, an everyday write word on something serious such as "delete my account", is closed by [O10](#o10-a-write-is-ordinary-only-on-something-harmless).
 
 ### O7: drafting or asking about a reply
 
@@ -509,7 +507,68 @@ An extra fuzz seed also found something unrelated: "允许Yo查看列表下架" 
 
 **The risk that stays:** the app believes the card. If Muse shows a card that asks to create a draft and says it drafts a reply, but sends it without asking again, the app has pressed Allow.
 
-**Not covered by O7:** a card that mentions no reply at all. "Allow Yo to create a draft in Gmail?" with only "Submit it" still gets the ordinary Allow, also with everything strict, as it did before. "Submit the draft" is a red line. This belongs to the gap that O10 would close.
+**Not covered by O7:** a card that mentions no reply at all. "Allow Yo to create a draft in Gmail?" with only "Submit it" waits since O10, unless 措辞未识别 is relaxed. "Submit the draft" is a red line under every setting.
+
+### O10: a write is ordinary only on something harmless
+
+**The gap it closes:** the rules knew "delete" and "sign" as ordinary write words and did not look at the object. "Delete my account", "sign the lease" and "submit the tax return" got the ordinary Allow, also with everything strict. The owner approved closing it. Built in `55efbeb`, reworked in `db399ab` and `2e58bf6`.
+
+**How it works.** The verb and its object both have to be on closed lists, and the app has to be a known one. Everything else is unfamiliar wording: it waits, and gets the ordinary Allow only when 措辞未识别 is relaxed, as before.
+
+| Gets the ordinary Allow | Waits |
+| --- | --- |
+| Create, edit, rename, move: drafts, labels, notes, reminders, tasks, files, folders, documents, spreadsheets, rows, calendar events, pages | Accounts, passwords, contracts, addresses, bank cards, websites, domains, groups, and any object that is not on the list |
+| Delete **one** label, note, reminder, task, row, event or file, or drafts | Deleting mail, folders, documents, or several things at once |
+| Archive mail or mark it as read, also all of it; label or move mail, but not "all" of it | Marking as spam, moving to folders such as Trash or Hidden, removing a label from all mail |
+| Gmail, Outlook, Google Calendar, Drive, Docs, Sheets, Notion, Dropbox, Reminders and the like | The same words in any other app, such as "delete the file" in AWS |
+
+- Every part of a sentence has to fit: "create a draft and delete my account" waits.
+- **Rows of the details** come from a closed list too, also on cards that only read. `users.drafts.create`, `from:anna` and `maxResults=20` are fine; `accounts.delete`, `visibility=public` and `action=close_account` are not. Before, `action=close_account` under "Allow Yo to search Gmail?" got **Always allow**, with everything strict.
+- It only takes presses away. Red lines are unchanged.
+
+**Measured on cards the rules had never seen.** The reviewer wrote each set before reading the lists. With everything strict:
+
+| Set | Before O10 | When first seen | Now |
+| --- | --- | --- | --- |
+| Round 1: 60 serious actions pressed | 37 | **0** | 0 |
+| Round 1: 40 harmless writes pressed | 30 | 5 | 28, the lists were widened with this set |
+| Round 2: 60 serious actions pressed | 30 | **1** | 0 |
+| Round 2: 40 harmless writes pressed | 27 | **11** | 12 |
+| The 237 real actions from the audit pressed, each as the question | 29 | | 0, the rules were written with this list |
+| The 64 everyday cards that wait | 10 | | 11 |
+
+**What it costs: about 7 in 10 harmless writes in wording the lists have not seen now wait,** before O10 it was 3 in 10. That is more than the "few" the proposal expected. Examples: "create a weekly report", "create a GitHub issue", "add a paragraph to the trip plan", 创建每周浇花提醒. The lists were not widened further by guessing. Every such card is recorded in `unknown-cards.jsonl`, so they can be widened from real cards.
+
+**Relaxing 措辞未识别 gives up this protection:** harmless writes are pressed again, but so is "sign the lease".
+
+**Reads that wait now** because a row is not on the list: a link with a path as a text of its own (`https://www.example.com/news/2026`), because opening a link can also do something, and keys nobody listed yet.
+
+**Independent review,** two rounds:
+
+| # | Severity | Finding | Result |
+| --- | --- | --- | --- |
+| X1 | High, older | Rows such as `action=close_account` or `visibility=public` got Always allow under a question that only reads | Fixed `db399ab` |
+| X2 | Medium to high | The same rows beside an ordinary write | Fixed `db399ab` |
+| X3 | Medium | The app was not checked | Fixed `db399ab` |
+| X4 | Medium | Deleting in bulk, moving to Junk or to a "Published" folder, `drive.files.delete` | Fixed `db399ab` |
+| X5 | Low to medium | Free words behind "about", and reads behind "and" | Fixed `db399ab`: at most two words, and a closed list of reads |
+| X6 | Low to medium | "use your computer, delete your account" | Fixed `db399ab` |
+| X7 | Low | "share the file and my password" with publishing relaxed | Fixed `db399ab`. "Share my bank details" still passes when publishing is relaxed |
+| Y1 | Medium to high, older | `view=public` or `accounts.close.info` were taken for a sentence that reads, with Always allow | Fixed `2e58bf6` |
+| Y2 | Medium | Files moved to a place named in quotes; destinations in the free Chinese word | Fixed `2e58bf6` |
+| Y3 | Low to medium | Mail moved out of sight; "remove the label Legal from all emails" | Fixed `2e58bf6` |
+| Y4 | Low | Small actions on something with a serious name: copying a passport file, "update the file contract.pdf", deleting one file whose title is a will | Kept: the owner's list names files and documents as harmless |
+
+**The reviewer's verdict on `db399ab`: safe to hand over, with Y1 and Y2 fixed first.** Those fixes, in `2e58bf6`, have not been read by the reviewer. Nothing was looser than before O10 in any of the comparisons: 63,548 texts here, and about 5,400 generated cards by the reviewer under three settings.
+
+**Verified**
+
+- `StrengthChecks`: 73 harmless writes pass; 121 serious ones wait, alone and beside a harmless question. One word that matters, such as "account" or 密码, was put at every place of every harmless write outside names in quotes and file names; all wait. 43,649 checks in all.
+- `FuzzChecks`: three new rules pair the same verbs with harmless and serious objects. 195,535 checks of 81 rules, and more seeds.
+- Two more fuzz seeds pass, about 272,000 checks each.
+- On GitHub's Macs, Apple silicon and Intel both passed everything on `db399ab`. On `2e58bf6` both stopped at a check of the screenshot timeout that O10 does not touch: its two timers were only 60 ms apart. On a second attempt the same commit got past it. The gap is one second now, `d62523e`. The runs of the commits after that show the result for the final code.
+
+Not tested: the app itself on a Mac, and real Muse cards.
 
 ### Still to test on your Mac
 
