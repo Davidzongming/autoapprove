@@ -1,6 +1,5 @@
-# Runs the whole check suite and a test build on a Mac for every push.
-# It publishes nothing and needs no secrets.
-name: Check on macOS
+# For every push. A red mark here means that something is wrong.
+name: Check on macOS (Intel)
 on:
   push:
   workflow_dispatch:
@@ -10,27 +9,7 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  check:
-    # Both kinds of Mac. GitHub is often short of the first one, and then its job ends without ever
-    # starting. So only the Intel job decides whether the run passes; look at the other one as well.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'macos-15' }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Tool versions
-        run: sw_vers && xcrun swiftc --version
-      - name: Check suite
-        run: bash check.sh
-      - name: Test build, signed ad hoc and not published
-        run: |
-          bash build.sh --test
-          xcrun lipo .build/test/AutoApprove.app/Contents/MacOS/AutoApprove -verify_arch arm64 x86_64
-          plutil -lint .build/test/AutoApprove.app/Contents/Info.plist
-          test ! -e dist/AutoApprove.app
+  mac:
+    uses: ./.github/workflows/mac-checks.yml
+    with:
+      os: macos-15-intel

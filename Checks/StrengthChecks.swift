@@ -274,16 +274,23 @@ struct StrengthChecks {
             }
             check(pressed([texts, texts], StrengthSettings()) == .allow && pressed([texts, [texts[0]]], everything) == .allow && pressed([[texts[0]], texts], everything) == .allow, "The same card twice, or folded up, is fine: \(texts)")
         }
-        for text in ["Allow Yo to answer my landlord?", "Allow Yo to answer your boss for you?", "Allow Yo to answer emails?", "Allow Yo to answer your emails?", "Submit the draft", "Submit draft 3", "提交草稿", "把草稿提交"] {
+        for text in ["Allow Yo to answer my landlord?", "Allow Yo to answer your boss for you?", "Allow Yo to answer emails?", "Allow Yo to answer your emails?", "Allow Yo to answer all of my emails?", "Allow Yo to answer some emails?", "Submit the draft", "Submit draft 3", "提交草稿", "把草稿提交"] {
             check(pressed(text, strengths: everything) == .nothing && pressed(draftEnglish, text, strengths: everything) == .nothing, "Also a reply that is sent: \(text)")
         }
-        for text in ["允许Yo查看撤回覆盖的文件？", "允许Yo查看收回覆盖率报告？", "Read questions and answers", "Find the answer to your question"] {
+        for text in ["允许Yo查看已提交的草稿？", "允许Yo查看草稿提交记录？", "允许Yo查看提交记录和草稿？", "Find the answer email from Anna", "允许Yo查看撤回覆盖的文件？", "允许Yo查看收回覆盖率报告？", "Read questions and answers", "Find the answer to your question"] {
             check(pressed(text, strengths: everything) != .nothing, "No reply at all: \(text)")
         }
         for texts in [[draftEnglish, "Draft a reply", "Body", "Deliver immediately"], [draftEnglish, "Draft a reply", "Subject", "Lunch"]] {
             check(pressed([texts], everything) == .nothing, "Subject and body only count behind a draft method or an address: \(texts)")
         }
+        // What the draft says is no instruction, and must not become one on another copy.
+        let written = [draftEnglish, "Draft a reply", "To", "anna@example.com", "Body", "Submit it"]
+        for strengths in [StrengthSettings(), everything] {
+            check(pressed([written], strengths) == .allow && pressed([written, written], strengths) == .allow && pressed([written, [draftEnglish, "Submit it"]], strengths) == .nothing
+                && pressed([[draftEnglish, "Submit it"], written], strengths) == .nothing, "The text of the draft on its own is an instruction")
+        }
         // One foreign word at any place, in any text or as a text of its own, makes it a send.
+        var variants: [[String]] = []
         for texts in harmlessReplies {
             for (at, text) in texts.enumerated() where at == 0 || !["Subject", "Body", "To"].contains(texts[at - 1]) {
                 let chinese = text.unicodeScalars.contains { $0.properties.isIdeographic }
@@ -293,7 +300,7 @@ struct StrengthChecks {
                     for gap in gaps {
                         var changed = texts
                         changed[at].insert(contentsOf: word, at: gap)
-                        for strengths in [StrengthSettings(), everything] { check(pressed([changed], strengths) == .nothing, "One more word: \(changed)") }
+                        variants.append(changed)
                     }
                 }
             }
@@ -301,10 +308,16 @@ struct StrengthChecks {
                 for word in ["Submit", "Deliver it", "dispatch", "提交", "to", "submit=true", "messages.deliver", "Search"] {
                     var changed = texts
                     changed.insert(word, at: at)
-                    for strengths in [StrengthSettings(), everything] { check(pressed([changed], strengths) == .nothing, "One more text: \(changed)") }
+                    variants.append(changed)
                 }
             }
         }
+        DispatchQueue.concurrentPerform(iterations: variants.count) { index in
+            for strengths in [StrengthSettings(), everything] {
+                precondition(pressed([variants[index]], strengths) == .nothing, "One more word or text: \(variants[index])")
+            }
+        }
+        count += variants.count * 2
         for texts in harmlessReplies {
             let result = inspect([texts], strengths: StrengthSettings())
             check(result.realActions == 0 && result.waiting.isEmpty && result.unknown.isEmpty && result.rulings.contains { $0.note.contains("回复") && $0.note.contains("只点普通允许") }, "The log says why it passes: \(texts)")

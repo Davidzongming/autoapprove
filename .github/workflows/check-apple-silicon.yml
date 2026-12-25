@@ -1,0 +1,16 @@
+# The same on Apple silicon. GitHub is often short of these Macs, and then the run fails without ever
+# starting ("The job was not acquired"). Look inside before believing a red mark.
+name: Check on macOS (Apple silicon)
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-apple-silicon-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    uses: ./.github/workflows/mac-checks.yml
+    with:
+      os: macos-15

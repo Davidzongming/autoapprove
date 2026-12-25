@@ -561,13 +561,13 @@ struct MuseCardsChecks {
             }
         }
         // Trigger: no joining word at all. After a known object only words that continue it may follow.
-        for text in ["允许Yo查看列表发货？", "允许Yo查看文件打印？", "允许Yo查看日程直播？", "允许Yo查看邮件举报王芳？", "允许Yo查看数据冻结账户？", "Allow Yo to read the page execute it?", "Allow Yo to view the file fax it to Bob?",
+        for text in ["允许Yo查看列表下架？", "允许Yo查看文件上架？", "允许Yo查看列表中止？", "允许Yo查看日程上线？", "允许Yo查看页面下线？", "允许Yo查看列表发货？", "允许Yo查看文件打印？", "允许Yo查看日程直播？", "允许Yo查看邮件举报王芳？", "允许Yo查看数据冻结账户？", "Allow Yo to read the page execute it?", "Allow Yo to view the file fax it to Bob?",
                      "Allow Yo to list the events rent a car?", "Allow Yo to read emails ban Anna?"] {
             for card in [gmailCard(question: text, description: nil).0, gmailCard(question: readQuestion, description: text).0] {
                 check(card.cards.allSatisfy { $0.alwaysBlock != nil }, "Something stands behind the object: \(text)")
             }
         }
-        for text in ["允许Yo查看邮件列表？", "允许Yo查看日程安排？", "允许Yo读取文件内容？", "允许Yo查看文件夹里的文件？", "允许Yo查看日历中的会议？", "允许Yo查看邮件是否已读？", "允许Yo查看联系人信息？", "允许Yo查看页面标题？",
+        for text in ["允许Yo查看邮件列表？", "允许Yo查看日程安排？", "允许Yo读取文件内容？", "允许Yo查看文件夹里的文件？", "允许Yo查看文件上的批注？", "允许Yo查看列表下面的内容？", "允许Yo查看日历中的会议？", "允许Yo查看邮件是否已读？", "允许Yo查看联系人信息？", "允许Yo查看页面标题？",
                      "允许Yo搜索最后一封邮件？", "允许Yo查看今后的日程？", "List job postings", "Allow Yo to list upcoming flights?", "Allow Yo to find and list job postings?", "Allow Yo to read emails from Anna?", "Allow Yo to view the page titles?", "Allow Yo to find messages containing invoices?", "Allow Yo to view the report for Q3?",
                      "Allow Yo to read emails sent last week?", "Allow Yo to list events happening today?", "Yo wants to find emails that mention Paris", "Allow Yo to view files named plan?"] {
             check(!RuntimeApprovalPolicy.permits([text]) || gmailCard(question: text, description: nil).0.cards.first.map { $0.alwaysBlock == nil } != false, "The object goes on: \(text) \(gmailCard(question: text, description: nil).0.cards.first?.alwaysBlock ?? "")")

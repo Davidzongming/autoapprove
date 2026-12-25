@@ -1,0 +1,29 @@
+# The check suite and a test build on one kind of Mac. Started by the two workflows beside it.
+# It publishes nothing and needs no secrets.
+name: Mac checks
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Tool versions
+        run: sw_vers && xcrun swiftc --version
+      - name: Check suite
+        run: bash check.sh
+      - name: Test build, signed ad hoc and not published
+        run: |
+          bash build.sh --test
+          xcrun lipo .build/test/AutoApprove.app/Contents/MacOS/AutoApprove -verify_arch arm64 x86_64
+          plutil -lint .build/test/AutoApprove.app/Contents/Info.plist
+          test ! -e dist/AutoApprove.app

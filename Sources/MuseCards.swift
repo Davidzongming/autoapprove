@@ -180,9 +180,14 @@ enum MuseApprovalPolicy {
                                                       mayPress: allowed ? "allow" : "nothing", requestKey: requestKey))
                 }
             }
+            let isReply = ruling.limits.contains { $0.reply != nil }
+            // What a draft says is no instruction on this copy, but it would be one on its own on another.
+            let instructions = !isReply ? allText : allText.indices.filter { index in
+                index == 0 || !["Subject", "Body", "主题", "正文"].contains(allText[index - 1].trimmingCharacters(in: .whitespacesAndNewlines))
+            }.map { allText[$0] }
             shownTexts[requestKey, default: []].append((
-                isReply: ruling.limits.contains { $0.reply != nil },
-                texts: Set(allText.filter { !ApprovalRules.equals($0, ordinaryAllow + ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + ["更多允许选项"]) }
+                isReply: isReply,
+                texts: Set(instructions.filter { !ApprovalRules.equals($0, ordinaryAllow + ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + ["更多允许选项"]) }
                     .map { RuntimeApprovalPolicy.searchable([withoutDisclosure($0)]) }.filter { !$0.isEmpty })))
             guard ruling.stop == nil else {
                 if ruling.stop?.category != .unfamiliar { decidedKeys.insert(requestKey) }
@@ -803,7 +808,7 @@ enum MuseAlwaysEligibility {
             ?? found("(?i:\\bfetch)\\s+\\p{Lu}\\p{L}+\\s+(?i:an?|the)\\b")
         guard english == nil, line.firstMatch("\\p{Han}") != nil else { return english }
         return found("获取(?!\\s*[A-Za-z ]{0,20}[中里上]?的?(?:后台|最近的?|最新的?)?\\s*" + chineseThings + ")\\S{0,6}")
-            ?? found("(?:" + chineseObjects + ")(?!" + chineseObjects + "|[夹的里中内上下和与及、“（(]|是否|有没有|标题|名称|标签|大小|数量|正文|列表|内容|详情|安排|记录|更新|情况|信息|提醒|通知|设置|地址|编号|类型|" + chineseJoints + ")\\p{Han}{1,6}")
+            ?? found("(?:" + chineseObjects + ")(?!" + chineseObjects + "|[夹的里内和与及、“（(]|中(?!止|断)|[上下](?=的|面|方)|是否|有没有|标题|名称|标签|大小|数量|正文|列表|内容|详情|安排|记录|更新|情况|信息|提醒|通知|设置|地址|编号|类型|" + chineseJoints + ")\\p{Han}{1,6}")
             ?? found("(?:" + chineseVerbJoints + ")\\s*(?!\\s|$|" + chineseVerbJoints + "|" + readingChinese + "|来自|关于|包括|以便回答(?:你|您)的问题)\\S{1,6}")
             ?? found("(?:" + chineseNounJoints + ")\\s*(?!\\s|$|" + chineseNounJoints + "|" + readingChinese + "|" + chineseThings + "|[A-Za-z0-9])\\S{1,6}")
     }
