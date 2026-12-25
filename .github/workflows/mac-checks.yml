@@ -1,5 +1,5 @@
 # The check suite and a test build on one kind of Mac. Started by the two workflows beside it.
-# It publishes nothing and needs no secrets.
+# It keeps the test build as a download of the run for 30 days. It makes no release and needs no secrets.
 name: Mac checks
 on:
   workflow_call:
@@ -27,3 +27,32 @@ jobs:
           xcrun lipo .build/test/AutoApprove.app/Contents/MacOS/AutoApprove -verify_arch arm64 x86_64
           plutil -lint .build/test/AutoApprove.app/Contents/Info.plist
           test ! -e dist/AutoApprove.app
+      - name: Pack the app and check the packed copy
+        run: |
+          version="$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
+          mkdir -p .build/upload .build/unpacked
+          zip=".build/upload/AutoApprove-$version.zip"
+          ditto -c -k --keepParent .build/test/AutoApprove.app "$zip"
+          ditto -x -k "$zip" .build/unpacked
+          codesign --verify --deep --strict --all-architectures .build/unpacked/AutoApprove.app
+          codesign -dvv .build/unpacked/AutoApprove.app 2>&1 | grep -E "Identifier|Signature|Format"
+          plutil -p .build/unpacked/AutoApprove.app/Contents/Info.plist | grep -E "Version|Identifier"
+          shasum -a 256 "$zip"
+          stat -f "%z bytes" "$zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoApprove-${{ inputs.os }}
+          path: .build/upload/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Start the packed app once
+        run: |
+          .build/unpacked/AutoApprove.app/Contents/MacOS/AutoApprove > .build/start.log 2>&1 &
+          app=$!
+          sleep 15
+          if ! kill -0 "$app"; then echo "The app ended by itself"; cat .build/start.log; exit 1; fi
+          echo "Still running after 15 seconds"
+          kill "$app"
+          head -50 .build/start.log
+          tail -30 "$HOME/Library/Logs/AutoApprove.log" || true
