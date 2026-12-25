@@ -1636,7 +1636,7 @@ struct MuseCardsChecks {
                       "and is marked for review: \(question) \(card?.unknown ?? [])")
                 check(card?.texts.contains(question) == true && description.map { text in card?.texts.contains { $0.contains(text) } == true } != false, "with the full text")
             }
-            for (question, description) in [(readQuestion, nil), (readQuestion, "Yo 想要查看最新邮件"), ("Allow Yo to create a draft in Gmail?", nil), ("允许Yo在Gmail中删除邮件？", nil),
+            for (question, description) in [(readQuestion, nil), (readQuestion, "Yo 想要查看最新邮件"), ("Allow Yo to create a draft in Gmail?", nil), ("允许Yo在Gmail中删除草稿？", nil),
                                             ("允许Yo在Gmail中访问邮件？", nil), ("允许Yo操作你的电脑？", nil)] as [(String, String?)] {
                 check(unknown(question, description).0.unknown.isEmpty, "Wording a rule knows is not recorded: \(question) \(unknown(question, description).1?.unknown ?? [])")
             }

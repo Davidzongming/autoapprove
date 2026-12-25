@@ -278,6 +278,144 @@ enum ReplyRules {
     }
 }
 
+/// The writes that count as ordinary: a known verb with an object where little can go wrong, such as a
+/// draft, a label, a file or a calendar event. The verb alone says nothing: "delete the draft" is
+/// harmless, "delete my account" is not. Everything outside these lists is unfamiliar wording. This only
+/// ever takes presses away; what the other rules stop stays stopped.
+enum OrdinaryWrites {
+    private static let number = "(?:[0-9]{1,3}|one|two|three|four|five|six|seven|eight|nine|ten)"
+    private static let kind = "(?:(?:new|old|older|empty|blank|short|quick|existing|recent|latest|unread|single|google|gmail|outlook|notion|drive)\\s+){0,3}"
+    private static let which = "(?:(?:an?|the|this|that|these|those|my|your|another|some|" + number + ")\\s+){0,2}" + kind
+    private static let app = "(?:Google\\s+)?(?:Gmail|Outlook|Notion|Drive|OneDrive|Dropbox|Docs|Sheets|Calendar)"
+
+    // Objects by what is done to them. Deleting takes less, and never "all" of something.
+    private static let papers = "files?|documents?|docs?|spreadsheets?|sheets?|slides|presentations?|notes?|attachments?"
+    private static let small = "(?:(?:email )?drafts?|labels?|rows?|columns?|cells?|(?:calendar )?events?|reminders?|tasks?|to-?dos?)"
+    private static let made = "(?:" + small + "|" + papers + "|folders?|notion pages?|pages? in notion)"
+    private static let deleted = "(?:" + small + "|notes?|attachments?|(?<!(?:some|hose|hese)\\s)(?:file|document|doc|spreadsheet|sheet|slide|presentation))"
+    private static let mail = "(?:emails?|messages?|threads?|newsletters?|conversations?)"
+    private static let drafted = "(?:emails?|messages?|documents?|notes?)"
+
+    // What may stand behind the object.
+    private static let quoted = "[\"“][^\"“”]{1,60}[\"”]"
+    private static let name = "(?:(?:called|named|titled)\\s+)?" + quoted + "|(?:called|named|titled)\\s+(?-i:\\p{Lu}\\p{Ll}+)|to\\s+" + quoted
+    private static let inPlace = "(?:in|on|to|into|from)\\s+(?:(?:the|my|your|an?)\\s+)?(?:" + app + "|slack(?=\\s+as)|inbox|archive|drafts?|document|doc|spreadsheet|sheet|calendar|to-do list"
+        + "|(?-i:(?!Public|Shared|Team|Company|Everyone|Web|Outbox|Send|Sent|Trash)\\p{Lu}\\p{Ll}+)\\s+(?:folder|label))"
+    private static let moment = "(?:(?:for|on|at|by|from|to|until|every|next|this)\\s+){0,2}(?:today|tomorrow|tonight|noon|midnight|week|month|morning|afternoon|evening"
+        + "|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\\s+[0-9]{1,2})?|[0-9]{1,2}(?::[0-9]{2})?(?:\\s*[ap]m)?)"
+    private static let onlyMoment = "^(?i:" + moment + ")$"
+    private static let onMail = "(?:to|from|on)\\s+(?:all\\s+)?" + which + mail
+    private static let state = "(?:un)?read|important|starred|done|completed?"
+    // "a draft to Anna about lunch": what it says, in a few plain words.
+    private static let person = "(?:to|for)\\s+(?:(?-i:\\p{Lu}\\p{Ll}+)|you)"
+    private static let topic = "(?:about|for|regarding)\\s+(?:(?!(?:to|with|it|them|him|her|us|via|by|using|all|everything|account|password|contract|lease)\\b)[\\p{L}0-9'’-]+\\s*){1,5}"
+
+    private static let forms: [(verb: String, object: String)] = {
+        let place = "(?:\\s+(?:" + name + "|" + inPlace + "|" + moment + "))*", about = "(?:\\s+" + topic + ")?"
+        return [
+            ("create|creating|add|adding|insert|save|saving|copy|copying|write", which + made + place + about),
+            ("create|creating|save|saving|write", which + "(?:email )?drafts?" + place + "\\s+" + person + about),
+            ("draft|drafting", which + drafted + place + "(?:\\s+" + person + ")?" + about),
+            ("set|make", which + "(?:reminders?|drafts?)" + place + about),
+            ("edit|editing|update|updating|modify|modifying|rename|renaming|move|moving|organi[sz]e", which + made + place),
+            ("delete|deleting|remove|removing", which + deleted + place),
+            ("add|adding|remove|removing|apply|modify|modifying", which + "labels?(?:\\s+" + quoted + ")?\\s+" + onMail + place),
+            ("archive|archiving|label|star|organi[sz]e|move|moving", "(?:all\\s+)?" + which + mail + place + "(?:\\s+as\\s+(?:" + quoted + "|(?-i:\\p{Lu}\\p{Ll}+)))?"),
+            ("mark|marking", "(?:all\\s+)?" + which + "(?:" + mail + "|tasks?|to-?dos?|reminders?)" + place + "\\s+as\\s+(?:" + state + ")"),
+        ]
+    }()
+    private static let verbs = "^(?i:" + forms.map(\.verb).joined(separator: "|") + ")(?=\\s|$)"
+    // Verb, a line break, object: put together once, because every sentence is tried against each.
+    private static let shapes = forms.map { "^(?i:(?:" + $0.verb + ")\n(?:" + $0.object + "))$" }
+
+    // 创建草稿, 添加十二月的一行, 移动文件到归档. Spaces do not count.
+    private static let chineseNumber = "[0-9一二两三四五六七八九十]{1,3}"
+    private static let chineseWhen = "(?:(?:" + chineseNumber + "月(?:" + chineseNumber + "[日号])?|今天|明天|后天|本周|下周[一二三四五六日天]?|周[一二三四五六日天]|早上|上午|中午|下午|晚上|" + chineseNumber + "[点时](?:半|" + chineseNumber + "分)?|[0-9]{1,2}:[0-9]{2})+的?)?"
+    private static let chineseWhich = chineseWhen + "(?:在?(?:Gmail|Outlook|Notion|Drive|GoogleDrive)[中里]?的?)?(?:" + chineseNumber + "[封个份条张项页]|这[封个份条张]|该|你的|您的|我的)?(?:新的?|旧的?|空白?的?)?"
+    private static let chineseSmall = "(?:邮件)?草稿|标签|日历活动|日历事件|日程|提醒|待办(?:事项)?|任务|笔记|备忘录|" + chineseNumber + "?[行列]"
+    private static let chineseMade = "(?:" + chineseSmall + "|文件夹?|文档|(?:电子)?表格|幻灯片|附件|Notion页面)"
+    private static let chinesePlace = "(?:到(?:Google)?(?:Drive|Notion|云端硬盘|日历|归档|收件箱|草稿箱|文档|表格)[中里]?)?"
+    private static let chineseForms: [(verb: String, object: String)] = [
+        ("创建|新建|添加|编辑|修改|更新|重命名|移动|复制|保存|整理", chineseWhich + chineseMade + chinesePlace),
+        ("起草|撰写", chineseWhich + "(?:邮件|文档|笔记|" + "(?:邮件)?草稿)"),
+        ("写", chineseWhich + "(?:邮件)?草稿"),
+        ("设置", chineseWhich + "提醒"),
+        ("删除|移除", chineseWhich + "(?:" + chineseSmall + ")"),
+        ("删除|移除", "(?:一|这|该)[个份张]?(?:文件(?!夹)|文档|表格)"),
+        ("归档|整理|移动", "(?:所有|全部)?" + chineseWhich + "邮件" + chinesePlace),
+        ("标记", "(?:所有|全部)?" + chineseWhich + "(?:邮件|任务|待办(?:事项)?)[为成](?:已读|未读|重要|星标|已完成)"),
+    ]
+    private static let chineseVerbs = "^(?:" + chineseForms.map(\.verb).joined(separator: "|") + ")"
+    private static let chineseShapes = chineseForms.map { "^(?:" + $0.verb + ")\n(?:" + $0.object + ")$" }
+    private static let chineseSubject = "^(?:是否)?(?:允许)?(?:Yo|你的助手)?(?:想要|需要|想)?(?:在(?:Gmail|Outlook|Notion|GoogleDrive|Drive|Google日历|日历|云端硬盘|邮箱)[中里上内]?)?"
+
+    // users.drafts.create, gmail_create_draft: the names Muse shows behind "Method".
+    private static let methodStart = "^/?(?:(?:connector|gmail|outlook|notion|drive|calendar|google|docs|sheets|users|me|v[1-4])[./_]){0,4}"
+    private static let methodObject = "(?:drafts?|labels?|files?|folders?|documents?|docs?|events?|spreadsheets?|values|sheets?|notes?|tasks?|reminders?)"
+    private static let methodVerb = "(?:create|insert|update|patch|copy|append|batchUpdate|modify|move|rename)"
+    private static let methodSmall = "(?:drafts?|labels?|events?|files?|notes?|tasks?|reminders?)"
+    private static let method = "(?i)" + methodStart + "(?:" + methodObject + "[./]" + methodVerb + "|" + methodSmall + "[./](?:delete|remove)|(?:messages|threads)[./](?:modify|batchModify)"
+        + "|" + methodVerb + "[_-]" + methodObject + "|delete[_-]" + methodSmall + ")$"
+
+    /// Whether every part of a sentence is an ordinary write, more of its object, or a plain read.
+    /// `continues`: the first part may be the object of something already judged.
+    static func fit(_ pieces: [String], continues: Bool = false) -> Bool {
+        guard !pieces.isEmpty else { return false }
+        // "create and edit files": a verb waits for the object that follows.
+        var waiting: [String] = [], verb: String?, isChinese = false
+        for (index, piece) in pieces.enumerated() {
+            let dense = piece.replacingOccurrences(of: " ", with: "").replacingMatches(chineseSubject, with: "")
+            if index == 0, piece.firstMatch(method) != nil {
+                guard pieces.count == 1 else { return false }
+                return true
+            }
+            if let found = piece.firstMatch(verbs) {
+                let object = String(piece[found.upperBound...]).trimmingCharacters(in: .whitespaces)
+                waiting.append(String(piece[found]))
+                isChinese = false
+                if object.isEmpty { continue }
+                guard waiting.allSatisfy({ matches($0, object) }) else { return false }
+                verb = waiting.last
+                waiting = []
+            } else if let found = dense.firstMatch(chineseVerbs) {
+                let object = String(dense[found.upperBound...])
+                waiting.append(String(dense[found]))
+                isChinese = true
+                if object.isEmpty { continue }
+                guard waiting.allSatisfy({ matchesChinese($0, object) }) else { return false }
+                verb = waiting.last
+                waiting = []
+            } else if !waiting.isEmpty {
+                return false
+            } else if MuseAlwaysEligibility.isRead(piece) {
+                verb = nil
+            } else if let verb {
+                // "events and reminders", "3 pm - 4 pm"
+                if isChinese ? matchesChinese(verb, dense) : matches(verb, piece) { continue }
+                guard piece.firstMatch(onlyMoment) != nil else { return false }
+            } else if !(continues && MuseAlwaysEligibility.writes([piece]) == nil) {
+                return false
+            }
+        }
+        return waiting.isEmpty
+    }
+
+    private static func matches(_ verb: String, _ object: String) -> Bool {
+        // What it is about may be anything but another action.
+        if let about = object.firstMatch("(?i:\\b(?:about|for|regarding)\\s)") {
+            let topic = String(object[about.upperBound...])
+            guard MuseAlwaysEligibility.writes([topic]) == nil, MuseAlwaysEligibility.extra(topic) == nil else { return false }
+        }
+        let both = verb + "\n" + object
+        return shapes.contains { both.firstMatch($0) != nil }
+    }
+
+    private static func matchesChinese(_ verb: String, _ object: String) -> Bool {
+        let both = verb + "\n" + object
+        return chineseShapes.contains { both.firstMatch($0) != nil }
+    }
+}
+
 /// Publishing, posting and sharing. In doubt it counts as publishing.
 enum PublishingRules {
     private static let terms = ["发布", "发帖", "发贴", "发推", "发微博", "发朋友圈", "发动态", "发表", "张贴", "刊登", "分享", "共享", "设为公开", "改为公开"]

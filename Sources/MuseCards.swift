@@ -724,8 +724,8 @@ enum MuseAlwaysEligibility {
         return sentences(text).compactMap(beyondReading).first
     }
 
-    /// The sentences no rule can place. A plain read is known, and so is an ordinary write such as
-    /// "create a draft", but not what follows it, and not a write under a question that only reads:
+    /// The sentences no rule can place. A plain read is known, and so is an ordinary write on something
+    /// harmless such as "create a draft" (see `OrdinaryWrites`), but not "sign the lease", not what follows it, and not a write under a question that only reads:
     /// the question names less than the card will do. On a Computer control card every task is unfamiliar, because the card allows more
     /// than it says. `placed` names wording another rule has already judged.
     static func unfamiliar(_ texts: [String], question: String, placed: (String) -> Bool = { _ in false }) -> [String] {
@@ -743,16 +743,22 @@ enum MuseAlwaysEligibility {
                 if isComputerControl([sentence]) {
                     if sentence.firstMatch(computerTask) != nil { add(sentence) }
                 } else if placed(sentence) {
-                    if pieces(sentence).contains(where: { !placed($0) && !isOrdinary($0) }) { add(sentence) }
+                    let others = pieces(sentence).filter { !placed($0) }
+                    if others.contains(where: { !isOrdinary($0) }) || writes(others) != nil && !OrdinaryWrites.fit(others, continues: true) { add(sentence) }
                 } else if extra(sentence) != nil || beyondReading(sentence) != nil {
                     let ordinaryWrite = extra(sentence) == nil && writes([sentence]) != nil && !anyTask && !onlyReads && !goesOn(sentence)
+                        && OrdinaryWrites.fit(pieces(sentence.replacingMatches(rowName, with: "").replacingMatches("与[我你您](?:共享|分享)的", with: "")))
                     if !ordinaryWrite { add(sentence) }
+                } else if let action = sentence.firstMatch(actionRow), writes([sentence]) != nil, !OrdinaryWrites.fit([String(sentence[action.upperBound...])]) {
+                    // "action=delete_account" is a known kind of row, but it names a write.
+                    add(sentence)
                 }
             }
         }
         return out
     }
 
+    private static let actionRow = "^(?i:action|method|operation|tool|command|function|操作|方法|动作)\\s*[:：=]\\s*"
     private static let typed = "^(?i:to|cc|bcc|search|query|title|subject|location|body|message id|calendar id|event id|file id|thread id|page id|time ?zone|start|end)\\s*[:：]?$"
         + "|^(?:收件人|抄送|搜索|搜索词|关键词|标题|主题|地点|位置|正文|内容|时区|开始|结束|开始时间|结束时间)[:：]?$"
     private static let shown = "^(?i:just now|(?:[0-9]+|an?) (?:seconds?|minutes?|mins?|hours?|days?) ago|risk|pending|waiting for approval)$|^(?:风险|刚刚|等待批准|待批准|[0-9]+\\s*(?:秒|分钟|小时|天)前)$"
@@ -778,6 +784,12 @@ enum MuseAlwaysEligibility {
     }
 
     private static func isOrdinary(_ piece: String) -> Bool { extra(piece) == nil && (goesWith(piece) || beyondReading(piece) == nil || writes([piece]) != nil) }
+
+    /// "check the calendar" after "create a draft and": a plain read that names no write. A draft and
+    /// shared files may be read.
+    static func isRead(_ piece: String) -> Bool {
+        startsWithRead(piece) && beyondReading(piece) == nil && writes([piece.replacingMatches("(?i:\\bdrafts?\\b)|共享|分享", with: "")]) == nil
+    }
 
     private static func isKnownLabel(_ text: String) -> Bool {
         MuseApprovalPolicy.requestLabel(text) || ApprovalRules.equals(text, ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + MuseApprovalPolicy.ordinaryAllow + ["更多允许选项"])

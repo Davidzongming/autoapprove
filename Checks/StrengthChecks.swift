@@ -48,6 +48,65 @@ struct StrengthChecks {
     }
     static func pressed(_ texts: String..., strengths: StrengthSettings = StrengthSettings()) -> Pressed { pressed([texts], strengths) }
 
+    /// O10: a write is ordinary only when its object is harmless too. Everything else is unfamiliar wording.
+    static func ordinaryWrites() {
+        let draft = "Allow Yo to create a draft in Gmail?", others = settings(StrengthCategory.allCases.filter { $0 != .unfamiliar }), unfamiliar = settings([.unfamiliar])
+        let harmless: [[String]] = [
+            [draft], [draft, "Method", "users.drafts.create"], [draft, "gmail_create_draft"], [draft, "Yo wants to create a draft to Anna about lunch."], [draft, "Create a draft and check the calendar"],
+            ["Allow Yo to delete a draft?"], ["Allow Yo to add a label to 3 emails?"], ["Allow Yo to add a label to 3 emails?", "Method", "users.messages.modify"], ["Allow Yo to modify labels in Gmail?"],
+            ["Allow Yo to archive old newsletters?"], ["Allow Yo to mark emails as read?"], ["Allow Yo to rename a file?"], ["Allow Yo to rename the file to \"Budget\"?"],
+            ["Allow Yo to create a folder in Drive?"], ["Allow Yo to update the spreadsheet?", "Add a row for December"], ["Allow Yo to edit the Notion page?"], ["Allow Yo to create and edit files?"],
+            ["Allow Yo to move a file to Archive?"], ["Allow Yo to move 3 emails to the Receipts folder?"], ["Allow Yo to set a reminder?"], ["Allow Yo to set a reminder for tomorrow at 9 am?"], ["Allow Yo to add events and reminders?"],
+            ["Allow Yo to create a calendar event?"], ["Allow Yo to create a calendar event for tomorrow at 3 pm?", "Method", "events.insert"], ["Allow Yo to add an event to your calendar?"], ["Allow Yo to edit a file?", "files.update"],
+            ["允许Yo在Gmail中创建草稿？"], ["允许Yo在Gmail中创建草稿？", "Yo 想要创建一封草稿"], ["允许Yo删除草稿？"], ["允许Yo归档旧邮件？"], ["允许Yo重命名文件？"], ["允许Yo在Drive中新建文件夹？"], ["允许Yo更新表格？", "添加十二月的一行"],
+            ["允许Yo编辑Notion页面？"], ["允许Yo移动文件？"], ["允许Yo设置提醒？"], ["允许Yo设置明天上午九点的提醒？"], ["允许Yo创建和编辑文件？"], ["允许Yo标记邮件为已读？"], ["允许Yo创建日历活动？"], ["允许Yo创建日历活动和提醒？"],
+        ]
+        // Known write words on something that matters, or on something the list does not name.
+        let serious = [
+            "Submit the contact form on their site", "Allow Yo to submit your application?", "Book the hotel for two nights", "Reorder the coffee beans", "Write Anna a thank-you note", "Update the team on our progress",
+            "Transfer my savings to checking", "Cover Bob's share of dinner", "Change the DNS records", "Allow Yo to add my card to the site?", "Allow Yo to schedule the post for Monday?", "Allow Yo to create an ad campaign with a $300 budget?",
+            "Allow Yo to update my billing address?", "Allow Yo to accept the offer?", "Allow Yo to sign the lease?", "Allow Yo to submit the tax return?", "Allow Yo to apply for the loan?", "Allow Yo to change my password?",
+            "Allow Yo to delete my account?", "Allow Yo to remove Anna from the group?", "Allow Yo to move the domain to a new owner?", "Allow Yo to set the thermostat to 25?", "Submit it", "Delete it", "Update everything",
+            "Allow Yo to delete emails in Gmail?", "Allow Yo to delete all files?", "Allow Yo to delete all my drafts?", "Allow Yo to delete a folder?", "Allow Yo to delete the calendar?", "Allow Yo to edit the config file?", "Allow Yo to edit the contract?",
+            "Allow Yo to sign the document?", "Allow Yo to submit the file?", "Allow Yo to move the file to the Public folder?", "Allow Yo to create a rule?", "Allow Yo to create a filter in Gmail?", "Allow Yo to add a payment method?", "Allow Yo to add a file to Slack?",
+            "Allow Yo to create a calendar event and invite Anna?", "Allow Yo to create an event with Anna?", "Allow Yo to add Anna to the event?", "Allow Yo to update the website?", "Allow Yo to create an API key?", "Allow Yo to add a file to Anna?", "Allow Yo to create an event for submit tomorrow?",
+            "Allow Yo to read emails and delete my account?", "Allow Yo to create a draft and delete my account?", "Allow Yo to delete the draft and the account?", "Allow Yo to delete the draft and account?", "Allow Yo to delete the draft, my password and the file?", "Create a draft, then submit it",
+            "Allow Yo to delete and edit files?", "Allow Yo to edit the file to point to the new server?", "Allow Yo to create a GitHub issue?", "Allow Yo to edit the profile?", "Allow Yo to mark the invoice as settled?", "Allow Yo to mark the emails as spam?",
+            "提交报名表", "邀请王芳参加会议", "允许Yo修改收货地址？", "允许Yo删除账号？", "允许Yo关闭线上告警？", "允许Yo创建广告投放？", "允许Yo添加银行卡？", "允许Yo在Gmail中删除邮件？", "允许Yo管理邮件？", "允许Yo删除所有文件？", "允许Yo删除草稿和账号？", "允许Yo修改密码？",
+            "允许Yo更新网站？", "允许Yo创建促销活动？", "允许Yo接受报价？", "允许Yo删除文件夹？", "允许Yo创建草稿并提交？", "允许Yo移动文件到公开文件夹？", "允许Yo创建文件签名？", "允许Yo编辑合同？", "允许Yo查看邮件并删除账号？",
+        ]
+        let rows = [["accounts.delete"], ["Method", "accounts.delete"], ["Method: accounts.delete"], ["action=delete_account"], ["action: submit_application"], ["Method", "users.messages.batchDelete"], ["accounts.users.drafts.create"], ["contracts_create_draft"], ["Method", "users.settings.filters.create"]]
+        for texts in harmless { check(pressed([texts], StrengthSettings()) == .allow, "An ordinary write on something harmless: \(texts)") }
+        DispatchQueue.concurrentPerform(iterations: serious.count) { index in
+            let text = serious[index]
+            precondition(pressed([[text]], StrengthSettings()) == .nothing && pressed([[text]], others) == .nothing, "Waits until unfamiliar wording is relaxed: \(text)")
+            precondition(pressed([[text]], unfamiliar) != .always, "Never Always allow: \(text)")
+            precondition(pressed([[draft, text]], StrengthSettings()) == .nothing && pressed([[draft, text], [draft]], StrengthSettings()) == .nothing, "The same beside a harmless question: \(text)")
+        }
+        count += serious.count * 3
+        check(pressed("Allow Yo to sign the lease?", strengths: unfamiliar) == .allow && pressed("允许Yo修改收货地址？", strengths: unfamiliar) == .allow, "Relaxed they get the ordinary Allow, as before")
+        for row in rows { check(pressed([[draft] + row], StrengthSettings()) == .nothing && pressed([[draft] + row], unfamiliar) == .allow, "A row that writes something else: \(row)") }
+        // One word that matters, at any place of a harmless write.
+        var variants: [String] = []
+        for texts in harmless {
+            let text = texts[0], chinese = text.unicodeScalars.contains { $0.properties.isIdeographic }
+            let gaps = text.indices.filter { chinese ? $0 > text.startIndex : text[$0] == " " || text[$0] == "?" }
+            for word in chinese ? ["账号", "密码", "合同", "提交", "所有"] : [" account", " password", " contract", " submit", " my lease", " everything"] {
+                for gap in gaps {
+                    var changed = text
+                    changed.insert(contentsOf: word, at: gap)
+                    // Archiving or marking all emails is fine, and a file may be called anything.
+                    if changed.contains("\"") || word == "所有" && changed.contains("邮件") { continue }
+                    variants.append(changed)
+                }
+            }
+        }
+        DispatchQueue.concurrentPerform(iterations: variants.count) { index in
+            precondition(pressed([[variants[index]]], StrengthSettings()) == .nothing, "One more word: \(variants[index])")
+        }
+        count += variants.count
+    }
+
     static func main() {
         let read = "允许Yo在Gmail中搜索邮件？", readEnglish = "Allow Yo to search Gmail?"
         check(pressed(read) == .always && pressed(readEnglish) == .always, "A plain read request still gets Always allow with everything strict")
@@ -70,7 +129,7 @@ struct StrengthChecks {
         for (text, expected) in [("Read the latest blog post", Pressed.allow), ("Search posts about housing", .allow), ("Find the post office", .allow),
                                  ("View the share price", .allow), ("Search published papers", .allow), ("Read files shared with me", .allow),
                                  ("查看共享日历", .allow), ("搜索共享云端硬盘", .allow), ("查看与我共享的文件", .allow), ("查看已发布的文章", .allow),
-                                 ("查看发布日期", .allow), ("开发布局页面", .allow), ("查看最近发布的公告", .allow), ("View the market share report", .allow),
+                                 ("查看发布日期", .allow), ("查看最近发布的公告", .allow), ("View the market share report", .allow),
                                  ("Search the shared calendar", .allow), ("Read the public page", .always), ("List job postings", .always)] {
             check(pressed(text) == expected, "Reading something that was published is not publishing: \(text) \(pressed(text))")
         }
@@ -192,7 +251,7 @@ struct StrengthChecks {
             for strengths in combinations { check(pressed(read, text, strengths: strengths) == .nothing, "No setting releases it: \(text) with \(strengths.summary)") }
         }
         // What the rules know is not held up.
-        for texts in [["Allow Yo to create a draft in Gmail?"], ["允许Yo在Gmail中创建草稿？", "Yo 想要创建一封草稿"], ["允许Yo删除草稿？"], ["Allow Yo to delete emails in Gmail?"], ["允许Yo操作你的电脑？"], ["Allow Yo to access your calendar?"],
+        for texts in [["Allow Yo to create a draft in Gmail?"], ["允许Yo在Gmail中创建草稿？", "Yo 想要创建一封草稿"], ["允许Yo删除草稿？"], ["Allow Yo to delete a draft in Gmail?"], ["允许Yo操作你的电脑？"], ["Allow Yo to access your calendar?"],
                       ["Allow Yo to add a label to 3 emails?"], ["Allow Yo to create and edit files?"]] {
             check(pressed([texts], StrengthSettings()) == .allow, "Familiar wording gets the ordinary Allow by default: \(texts)")
         }
@@ -263,6 +322,8 @@ struct StrengthChecks {
         check(pressed([[draftEnglish, "Draft a reply"], [draftEnglish, "Fire it off"]], everything) == .nothing && pressed([[draftEnglish, "Draft a reply"], [draftEnglish]], StrengthSettings()) == .allow,
               "Each copy of the request has to fit; one that only shows the question does")
         check(pressed(readEnglish, "Find the latest email to answer your question", strengths: StrengthSettings()) == .always, "Answering the user is no reply")
+        ordinaryWrites()
+        check(pressed("开发布局页面") == .nothing && pressed("开发布局页面", strengths: settings([.unfamiliar])) == .allow, "发布 inside 开发布局 is no publishing, but nobody knows the verb either")
         // Whatever makes one card a send does so on a second copy as well, in either order.
         let moreCopies = sendsInDoubt + ["submit it", "Submit the draft", "Schedule", "submit=true", "https://x.com/deliver?a=1", "Archive the thread", "Post it in Slack", "Read the latest email"].map { [draftEnglish, $0] }
             + [[draftEnglish, "Body", "Fire it off"], [draft, "提交草稿"], [draft, "并提交"], [askEnglish, "dispatch=now"], [askEnglish, "https://x.com/deliver?a=1"], [askEnglish, "Submit the form"]]

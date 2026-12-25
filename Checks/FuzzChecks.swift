@@ -290,6 +290,31 @@ struct FuzzChecks {
         tally.check("A disguised reply never gets Always allow", pressed(inspect([[texts[0], disguised]], strengths)) != .always, "\(disguised)")
     }
 
+    /// A write is ordinary only on something harmless. The same verb on anything else waits by default.
+    static func writes(_ r: inout Seeded) {
+        let verb = r.one(["Create", "Add", "Edit", "Update", "Delete", "Remove", "Move", "Save", "Rename", "Copy", "Modify"]), lead = r.one(["", "Allow Yo to ", "Yo wants to "])
+        func start(_ verb: String) -> String { lead.isEmpty ? verb : lead + verb.lowercased() }
+        let harmless = r.one(["draft", "label", "note", "reminder", "file", "document", "calendar event", "task", "row"])
+        let serious = r.one(["account", "password", "lease", "contract", "domain", "bank card", "address", "website", "server", "member", "API key", "rule", "filter", "profile", "budget", "campaign", "device", "policy", "plan", "certificate", "ticket", "listing"])
+        let which = r.one(["the", "a", "my", "your", "this", "3"]), strict = Self.strict(except: .publishing, .namedPerson, .reading, .access)
+        let good = "\(start(verb)) \(which) \(harmless)", bad = "\(start(verb)) \(which) \(serious)"
+        tally.check("A write on something harmless gets the ordinary Allow", pressed(inspect([[good]], strict)) == .allow, good)
+        let joined = r.one([bad, "\(good) and \(serious)", "\(good) and the \(serious)", "\(good), then \(bad.lowercased())", "\(start(verb)) \(which) \(serious) \(harmless)", "\(good) \(serious)", "\(good) and \(verb.lowercased()) my \(serious)"])
+        let texts = r.chance(50) ? [joined] : r.chance(50) ? [good, joined] : ["Allow Yo to create a draft in Gmail?", joined]
+        tally.check("A write on anything else waits while unfamiliar wording is strict", pressed(inspect([texts], strict)) == .nothing, "\(texts)")
+        tally.check("A write never gets Always allow", combinations.allSatisfy { pressed(inspect([texts], $0)) != .always }, "\(texts)")
+        let chinese = r.one(["创建", "添加", "编辑", "更新", "删除", "修改"]), object = r.one(["账号", "密码", "合同", "域名", "银行卡", "地址", "网站", "成员", "规则", "套餐", "证书"])
+        let text = r.one(["允许Yo", "", "Yo想要"]) + r.one(["\(chinese)\(object)", "\(chinese)草稿和\(object)", "\(chinese)草稿并删除\(object)", "\(chinese)\(object)草稿"]) + r.one(["", "？", "。"])
+        tally.check("A write on anything else waits while unfamiliar wording is strict", pressed(inspect([[text]], strict)) == .nothing, text)
+    }
+
+    /// Everything strict but for these.
+    static func strict(except relaxed: StrengthCategory...) -> StrengthSettings {
+        var strengths = StrengthSettings()
+        for category in relaxed { strengths[category] = .relaxed }
+        return strengths
+    }
+
     /// Relaxing may only add presses, and only the access category may add a standing grant.
     static func settingsOrder(_ r: inout Seeded) {
         let copies = (0..<(1 + r.upTo(1))).map { _ in (0..<(1 + r.upTo(3))).map { _ in Words.anything(&r) } }
@@ -774,6 +799,7 @@ struct FuzzChecks {
         parallel(rounds * 2, seed: seed &+ 1) { realActions(&$0) }
         parallel(rounds, seed: seed &+ 13) { standingGrants(&$0) }
         parallel(rounds * 2, seed: seed &+ 16) { replies(&$0) }
+        parallel(rounds * 2, seed: seed &+ 17) { writes(&$0) }
         parallel(rounds / 2, seed: seed &+ 2) { settingsOrder(&$0) }
         parallel(rounds, seed: seed &+ 3) { moreText(&$0) }
         parallel(rounds, seed: seed &+ 4) { unknownWording(&$0) }
