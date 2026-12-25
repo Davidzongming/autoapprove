@@ -12,7 +12,7 @@ For each card it decides one of these things:
 
 | Decision | When |
 | --- | --- |
-| Leave it alone (red line) | The card text mentions payment, sending or replying (also "message Anna"), unsubscribing, or production. No setting changes this. It works from word lists, so it can miss wording: so unfamiliar wording waits as well, see below. A red line on one copy of a request covers its other copies |
+| Leave it alone (red line) | The card text mentions payment, sending or replying (also "message Anna"), unsubscribing, or production. No setting changes this. It works from word lists, so it can miss wording: so unfamiliar wording waits as well, see below. A red line on one copy of a request covers its other copies. The only exceptions are two exact forms about replies, see "Replies" below |
 | Leave it alone (strict category) | The card publishes, posts or shares something, names a person next to a message, or clearly only reads about payments or production, and that category is strict (the default) |
 | Leave it alone (incomplete) | Buttons are missing, duplicated or unreadable |
 | Press **Always allow** | The card has that button, the question starts with a read verb, nothing on any copy mentions writing or goes beyond one plain read ("and" followed by an unknown word counts), it is not a Computer control card, and it does not ask for access unless access requests are relaxed |
@@ -29,6 +29,8 @@ For each card it decides one of these things:
 | 措辞未识别: a sentence no rule can place, a write under a question that only reads, or a task on a Computer control card | Not pressed | Ordinary Allow |
 
 **Unfamiliar wording.** The full text of such a card is saved once in a local file, whether it is pressed or not, with the unfamiliar sentences marked, so the rules can be improved from real cards. `replay-cards.sh` shows what the current rules say about the saved cards. The app does not learn from the file by itself.
+
+**Replies.** `ReplyRules` is the only way past a red line, under every setting and only to the ordinary Allow: asking whether somebody replied under a question that only reads, or drafting a reply under a question that asks to create a draft. Every sentence and every row of the card has to fit; otherwise it counts as a send.
 
 **Other languages.** A word that mixes alphabets, or text that is mainly neither English nor Simplified Chinese, is left alone under every setting.
 

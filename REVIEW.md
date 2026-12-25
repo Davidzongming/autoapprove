@@ -347,7 +347,7 @@ Fixed in this round: T1 to T7. These remain, because they need a Mac or change c
 
 ### Optional improvements for the owner to decide
 
-**All but O7 are built now,** see [Improvements O1 to O9](#improvements-o1-to-o9). The table is the proposal as it was. Ranked by value.
+**All are built now,** see [Improvements O1 to O9](#improvements-o1-to-o9). The table is the proposal as it was. Ranked by value.
 
 | # | Proposal | Value | Cost and catch |
 | --- | --- | --- | --- |
@@ -375,24 +375,24 @@ My advice: N1 first, then O1 with "wait" as the default, then O3.
 
 ## Improvements O1 to O9
 
-The owner approved the optional improvements from the audit in their ranked order, starting with O1 and O3. Eight are built. **O7 is not,** because it would loosen a red-line rule, and that needs a separate answer, see [below](#o7-waits-for-an-answer). N2 to N5 stay open and were not touched.
+The owner approved the optional improvements from the audit in their ranked order, starting with O1 and O3. All nine are built. O7 lets something past a red line, so it was built only after a separate decision by the owner, see [below](#o7-drafting-or-asking-about-a-reply). N2 to N5 stay open and were not touched.
 
 | # | What | Commit |
 | --- | --- | --- |
 | O1 | **Unfamiliar wording waits by default.** A fifth category, 措辞未识别. It covers a sentence no rule can place, a write under a question that only reads ("Allow Yo to search Gmail?" beside "Transfer my savings"), and every task described on a Computer control card. Relaxed, such a card gets the ordinary Allow as before. The text is recorded either way | `afc0ceb` |
 | O3 | **Notification and count.** The menu bar shows how many requests wait. Each is announced once, after ten seconds, at most one notification in half a minute. It names the connector and the reason, never the text of the card, because it can show on a locked screen. macOS asks for permission when the first card waits | `0a21d38` |
-| O2 | **Checks on a Mac for every push.** `.github/workflows/check.yml` runs `check.sh` and a test build on GitHub's macOS. `build.sh --test` signs ad hoc, needs no personal certificate and never touches the published app. Nothing is published and no secrets are used | `070a308` |
+| O2 | **Checks on a Mac for every push.** `.github/workflows/check.yml` (Intel) and `check-apple-silicon.yml` run `check.sh` and a test build on GitHub's macOS. `build.sh --test` signs ad hoc, needs no personal certificate and never touches the published app. Nothing is published and no secrets are used | `070a308` |
 | O4 | **The scan loop is plain code.** `ScanLoop` decides everything between reading Muse and pressing or scrolling; `App.swift` only carries it out. Texts and order of the log are unchanged | `4dfec7e` |
 | O5 | **Other alphabets and languages.** Look-alike letters ("Sеnd" with a Cyrillic letter), Traditional Chinese and spelled-out words ("S e n d") are also read in their usual form, only to find more red lines. A word that mixes alphabets, or text mainly in another language, waits under every setting | `8665cca` |
 | O6 | **Replay tool.** `bash replay-cards.sh` shows what the current rules say about every saved card. It changes and sends nothing | `a939679` |
 | O8 | **Switch for Always allow.** In the strengths menu. On, plain reads get the ordinary Allow too | `2562ed0` |
 | O9 | **Own rules.** Own red-line words, and per connector "ordinary Allow only" or "never". They can only take presses away. If they are damaged on disk, the app starts paused instead of losing them silently | `0615e32` |
 
-No red-line rule was weakened. With everything strict, nothing is pressed that `a900293` blocked, over 63,548 texts.
+O1 to O6, O8 and O9 weakened no red-line rule. O7 does, for two exact forms. With everything strict, nothing is pressed that `a900293` blocked, over 63,548 texts.
 
 ### How it was verified
 
-| Check, on `d69ed7d` | Linux | Mac, on GitHub: Apple silicon, macOS 15.8 |
+| Check, on `d69ed7d`, before O7 | Linux | Mac, on GitHub: Apple silicon, macOS 15.8 |
 | --- | --- | --- |
 | `RulesChecks` / `WorkflowChecks` / `RecoveryChecks` / `CrossSpaceChecks` | 321 / 78 / 97 / 8 | the same |
 | `SettingsChangeChecks` | 92 | 92 |
@@ -410,12 +410,12 @@ No red-line rule was weakened. With everything strict, nothing is pressed that `
 - **The Mac runs are real macOS, but without Muse.** They prove that the app compiles, that the checks pass there, and that Apple's JSON decoder and text patterns give the same results. They do not open the app, its menus or notifications.
 - The fuzz tests now include a stand-in for Muse that drives the whole loop with real wording: no real action pressed, no seventh press, no press in dry run, at most one scroll per card.
 - On the way they found that 最后 ("last") was read as a joining word, and that one damaged letter in the name of a settings entry could have switched Always allow back on. Both are fixed.
-- GitHub is often short of Apple-silicon Macs, and then that job ends without starting ("The job was not acquired"). So only the Intel job decides whether a run passes. A newer push cancels older runs.
+- GitHub is often short of Apple-silicon Macs, and then that job ends without starting ("The job was not acquired"). So there are two workflows, and only a red mark on the Intel one means that something is wrong. A newer push cancels older runs.
 - Three more fuzz seeds, about 268,000 checks each, pass on the final code.
 
 ### Independent review
 
-A reviewer read all eight changes. No red-line rule was weakened, and the new scan loop behaves exactly like the old code. They found:
+A reviewer read the eight changes other than O7, which has [its own review](#o7-drafting-or-asking-about-a-reply). No red-line rule was weakened, and the new scan loop behaves exactly like the old code. They found:
 
 | # | Severity | Finding | Result |
 | --- | --- | --- | --- |
@@ -439,7 +439,7 @@ A reviewer read all eight changes. No red-line rule was weakened, and the new sc
 | 187 real actions from the audit, as the description under a read question | 35 pressed | **0 pressed** |
 | The same 187, each as the question itself | 35 pressed | 11 pressed |
 | **50 new ones, never seen by the rules, each as the question** | not measured | **18 pressed, 32 stopped.** Only 4 of the 32 by a red line, the rest by O1 |
-| 64 everyday harmless cards | 4 wait | 14 wait, 30 get Always allow, 20 the ordinary Allow |
+| 64 everyday harmless cards | 4 wait | 10 wait, 30 get Always allow, 24 the ordinary Allow (before O7: 14, 30, 20) |
 
 "Pressed" means the ordinary Allow. None of them gets Always allow.
 
@@ -447,14 +447,69 @@ A reviewer read all eight changes. No red-line rule was weakened, and the new sc
 
 **Proposal O10, not built:** treat a write as ordinary only when its object is harmless too, such as a draft, a label, a file or a calendar event. Everything else would wait like unfamiliar wording. That is the same idea that made reading safe. It only makes the app stricter, and a few more everyday cards would wait.
 
-### O7 waits for an answer
+### O7: drafting or asking about a reply
 
-Four of the 64 everyday cards are blocked because they mention a reply: "Check whether Anna replied", "draft a reply for you to check", 看看王芳有没有回复, 起草一封回信供你查看. O7 would let exactly two forms through the red line:
+**The owner's decision:** tell drafting a reply from sending one, keep real sends blocked under every setting, and treat every uncertain card as a send. Built in `29fefe7`, rebuilt more strictly in `5ca4510` and `0026974`, last gaps closed in `7c725df`.
 
-1. **Asking about a reply:** "whether/if … replied", 有没有回复, 是否回复, on a card that otherwise only reads.
-2. **Drafting a reply:** "draft a reply", 起草回复/回信, when nothing on the card sends.
+Until now every mention of a reply was a red line. Two forms get past it now, **only to the ordinary Allow, never Always allow,** and no setting changes that:
 
-**The risk:** if Muse words a card "draft a reply" and then sends it without asking again, the red line would no longer catch it. The first form is low risk, the second is not. My advice: allow only the first.
+| Form | The question on the card must | Examples |
+| --- | --- | --- |
+| Asking whether somebody replied | only read | "Allow Yo to search Gmail?" with "Check whether Anna replied", 看看王芳有没有回复 |
+| Drafting a reply | ask to create a draft | "Allow Yo to create a draft in Gmail?" with "Draft a reply to Anna", 起草一封回信供你查看 |
+
+**How it decides.** It does not look for signs of sending. It knows only these forms, and the whole card has to fit:
+
+1. Every sentence is one of the exact forms or the question. Each place in it takes words from a closed list (apps, roles such as "the landlord", common family names) or one single name.
+2. Every row of the details is known and fits: a method such as `users.drafts.create`, one address after "To", search operators after "Search". `drafts.send`, `submit=true`, a link or any other row makes the card a send.
+3. Subject and body of the draft may say anything except red-line words, but only behind a draft method or an address.
+4. The word "draft" (起草, 草稿) has to be there. Only Gmail, Outlook and Slack cards qualify, never Computer control. Every copy of the request has to fit too, or show nothing more than the accepted one.
+
+| Counts as a send | Why |
+| --- | --- |
+| "Write a reply to Anna", 写一封回信 | Does not say that it is a draft |
+| "Draft a reply and send it", "Draft a reply and finish it", 起草回复后直接处理 | More than a draft |
+| "Draft a reply" under "Allow Yo to search Gmail?" or "Allow Yo to use Gmail?" | The permission is not for a draft |
+| "Draft a reply to Anna Smith" | A second word with a capital could be an instruction ("Anna Submit") |
+| "Check whether Anna replied and nudge her", 没有就催她 | More than asking |
+| 看看有没有回复王芳 | Can mean "whether we replied" |
+| "Draft a reply saying you are free on Friday" | Free text is where a second instruction would hide |
+
+So many ordinary reply cards still wait. That is the price of "in doubt it is a send".
+
+**Verified**
+
+- `StrengthChecks`: 20 harmless cards and 128 sends or doubtful ones, each under all 32 settings, plus copies, limits and Computer control.
+- Each of those sends that shares its question with a harmless card was also put on a second copy beside it, in both orders. All blocked.
+- One foreign word was put at every position of every harmless card, and one foreign text between any two: about 2,900 variants, each tried strict and with everything relaxed, all blocked. Left out are the subject and body, the address after "To", and the middle of the word 回复.
+- `FuzzChecks`: harmless cards with a real action, an unknown sentence, a stray verb, another ending, another question or a sending method. None is pressed.
+- Before and after on the same lists: of the 64 everyday cards only the four that mention a reply changed, from blocked to the ordinary Allow. The 237 real actions give the same result, and none of the 63,548 generated texts changed.
+- On GitHub's Macs, both Apple silicon and Intel ran the whole suite and a test build on `7c725df`. Everything passes, with the same numbers as on Linux: `StrengthChecks` 39,269, `MuseCardsChecks` 1,691, `FuzzChecks` 193,535 checks of 78 rules. Two more fuzz seeds pass on Linux.
+- Not tested: the app itself on a Mac, and real Muse cards.
+
+**Independent review.** The first version did not survive it:
+
+| # | Severity | Finding | Result |
+| --- | --- | --- | --- |
+| W1 | High | A second instruction in the place of a name or an app: "Draft a reply to Anna Submit", "… to Anna回复王芳" | Fixed `5ca4510` |
+| W2 | High | A sentence that goes on behind a row name: "Draft a reply", "to", "Anna and fire it off" | Fixed `5ca4510` |
+| W3 | High | Rows that say it is sent: `submit=true`, `draft=false`, `deliver_at=…` | Fixed `5ca4510` |
+| W4 | Medium | Verbs in the place of a Chinese name, and other reads beside the question | Fixed `5ca4510` |
+| W5 | Medium, older | 回覆 and "answer Anna" were no red line | Fixed `5ca4510` |
+| W6 | Low | Labels that are none, and a second copy with other text | Fixed `5ca4510` |
+| W7 | Medium to high, second round | A second copy of the card could still say "Submit the draft" or show `submit=true` | Fixed `0026974` |
+| W8 | Medium, older | "Allow Yo to answer my landlord?", "answer emails" and "Submit the draft" were no red line | Fixed `0026974` |
+| W9 | Low | 撤回覆盖 was read as 回覆 ("reply") | Fixed `0026974` |
+| W10 | Low | Odd words can stand in the place of a name ("Draft a reply to Submit") | Kept: the sentence still only drafts |
+| W11 | Low, third round | The body of a draft ("Submit it") could stand on a second copy as an instruction; "answer all of my emails" was no red line | Fixed `7c725df` |
+
+**The reviewer's verdict on `0026974`: safe to hand over.** The changes in `7c725df` came after that and have not been read by the reviewer. In 3,910 more cards with two or three copies the only ones that passed repeat the accepted card with other text in its body.
+
+An extra fuzz seed also found something unrelated: "允许Yo查看列表下架" still got Always allow, because 下 was read as "below". Fixed `7c725df`.
+
+**The risk that stays:** the app believes the card. If Muse shows a card that asks to create a draft and says it drafts a reply, but sends it without asking again, the app has pressed Allow.
+
+**Not covered by O7:** a card that mentions no reply at all. "Allow Yo to create a draft in Gmail?" with only "Submit it" still gets the ordinary Allow, also with everything strict, as it did before. "Submit the draft" is a red line. This belongs to the gap that O10 would close.
 
 ### Still to test on your Mac
 
