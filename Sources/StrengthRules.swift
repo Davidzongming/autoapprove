@@ -14,9 +14,11 @@ struct CardRuling {
         var limit: OwnRules.Limit?
         /// One of the user's own words.
         var ownWord = false
+        /// The card mentions a reply but clearly sends none, see `ReplyRules`.
+        var reply: ReplyRules.Kind?
 
         /// A real action, or something the user put on the same footing.
-        var isRedLine: Bool { category == nil && limit == nil }
+        var isRedLine: Bool { category == nil && limit == nil && reply == nil }
 
         /// Short, and without any text of the card: for a notification.
         var reason: String {
@@ -27,6 +29,7 @@ struct CardRuling {
 
         var note: String {
             if ownWord { return "你的红线词 · 命中“\(term)” · 任何强度都不点" }
+            if let reply { return "\(reply.rawValue)，不发送 · 只点普通允许" }
             if let limit { return "你的设置 · \(term)：\(limit.title)" }
             if unreadable { return "文字无法可靠识别（混用字母，或不是英文和简体中文） · “\(term)” · 任何强度都不点" }
             guard let category else { return "红线 · 命中“\(term)” · 任何强度都不点" }
@@ -49,7 +52,7 @@ struct CardRuling {
 
     /// Why Always allow is ruled out by a category, whatever the read-only check says.
     var alwaysBlock: String? {
-        limits.first { $0.category != .access || $0.strength == .strict }.map { $0.limit != nil ? $0.note : "\($0.category?.title ?? "")（\($0.strength.title)）" }
+        limits.first { $0.category != .access || $0.strength == .strict }.map { $0.limit != nil || $0.reply != nil ? $0.note : "\($0.category?.title ?? "")（\($0.strength.title)）" }
     }
 
     static func judge(_ texts: [String], question: String, connector: String?, strengths: StrengthSettings) -> CardRuling {
@@ -66,7 +69,11 @@ struct CardRuling {
         if let limit { ruling.limits.append(Finding(category: nil, strength: .strict, term: connector ?? "", limit: limit)) }
         func clearlyReads() -> Bool { ReadingRules.onlyReads(texts, question: question, connector: connector) }
 
-        if let red = RuntimeApprovalPolicy.redTerm(texts) {
+        let red = RuntimeApprovalPolicy.redTerm(texts)
+        let reply = red == nil ? nil : ReplyRules.kind(texts, question: question, connector: connector)
+        if let reply {
+            ruling.limits.append(Finding(category: nil, strength: .strict, term: "", reply: reply))
+        } else if let red {
             // Only wording such as "pay stubs" is an option, and only when nothing else is on the card.
             guard let record = ReadingRules.recordTerm(texts), clearlyReads() else { return stopped(nil, red) }
             guard strengths[.reading] == .relaxed else { return stopped(.reading, record) }
@@ -91,8 +98,8 @@ struct CardRuling {
             ruling.stop = Finding(category: .unfamiliar, strength: .strict, term: word, unreadable: true)
             return ruling
         }
-        // Relaxed reading and named messages have already accounted for every sentence.
-        guard !ruling.limits.contains(where: { [.reading, .namedPerson].contains($0.category) }) else { return ruling }
+        // Relaxed reading, named messages and replies have already accounted for every sentence.
+        guard reply == nil, !ruling.limits.contains(where: { [.reading, .namedPerson].contains($0.category) }) else { return ruling }
         ruling.unfamiliar = MuseAlwaysEligibility.unfamiliar(texts, question: question) { PublishingRules.term([$0], connector: connector) != nil }
         if let first = ruling.unfamiliar.first {
             let foreign = ruling.unfamiliar.first(where: Script.foreign)
@@ -146,6 +153,94 @@ extension OwnRules {
     private static func loose(_ text: String) -> String {
         visible(text).replacingMatches("(?<=[a-z])(?=[A-Z])|[-_‐‑–]", with: " ").replacingMatches("[‘’`´]", with: "'")
             .replacingMatches("\\s+", with: " ").lowercased()
+    }
+}
+
+/// Tells asking about a reply and drafting one from sending one. A mention of a reply is a red line;
+/// these two are the only way past it, and only to the ordinary Allow:
+///   - the card asks whether somebody replied, under a question that only reads
+///   - the card drafts a reply, says so, and the permission it asks for is to create a draft
+/// The whole card has to fit: every sentence, every row of the details, and nothing else that is red.
+/// Wording that is only nearly right, such as "write a reply" or "draft a reply and finish it", counts
+/// as sending.
+enum ReplyRules {
+    enum Kind: String { case asking = "只是询问是否有回复", drafting = "只是起草回复" }
+
+    private static let person = "(?:\\p{Lu}[\\p{L}'’-]*(?: \\p{Lu}[\\p{L}'’-]*)?|(?i:anyone|anybody|someone|somebody|he|she|they|(?:the|my|your) [a-z]+))"
+    private static let opening = "^(?i:(?:allow|let) (?:yo|your assistant) to |(?:yo|your assistant) (?:wants|needs|would like) to )?"
+    private static let place = "(?: (?i:in) \\p{Lu}[\\p{L}]*(?: \\p{Lu}[\\p{L}]*)?)?"
+    private static let asks = opening + "(?i:check|see|find out|look up|know|learn) (?i:whether|if) " + person + " (?i:(?:has |have |had )?(?:already )?(?:replied|responded))"
+        + "(?i: to (?:my|your|our|the) (?:last |latest |previous )?(?:e-?mail|message|thread|question|invitation))?(?i: yet| already)?"
+        + "(?i: since (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|yesterday)| today| yesterday| this week)?" + place + "$"
+    private static let drafts = opening + "(?i:draft (?:a |an |the |your )?(?:new |short |quick |polite )?(?:e-?mail )?reply|(?:create|write|prepare) (?:a |the )?draft reply)"
+        + "(?: (?i:to) " + person + ")?" + place + "(?i: for (?:you|me) to (?:check|review|approve|read)| for your (?:review|approval))?$"
+
+    private static let start = "^(?:允许(?:Yo|你的助手)|Yo(?:想要|需要|想))?(?:在[A-Za-z]{2,20}[中里上内])?"
+    // A name, without the characters that would begin something else.
+    private static let who = "(?:[A-Za-z]{1,20}|(?:(?![并后再给把回发催让请要没是否有和与及来去就])\\p{Han}){1,6})"
+    private static let asksChinese = start + "(?:查看|看看|看一下|检查|了解|确认|查询|核对)(?:一下)?" + who + "(?:有没有|是否|是不是)(?:已经|已)?(?:回复|回信|回邮件)(?:过|了)?"
+        + "(?:[我你您](?:的)?(?:邮件|消息|信|问题)?)?了?$"
+    private static let draftsChinese = start + "(?:(?:起草|草拟)(?:一封|一个|一条|一份)?(?:给" + who + "的)?(?:回复|回信)(?:草稿)?|(?:写|创建|新建|准备)(?:一封|一个|一份)?(?:回复|回信)的?草稿)"
+        + "(?:[供给让][你您](?:查看|检查|确认|审核|过目))?$"
+
+    // The permission behind a draft: "Allow Yo to create a draft in Gmail".
+    private static let mayDraft = opening + "(?i:create|write|save) (?i:a |an |the )?(?i:new )?(?i:e-?mail )?(?i:drafts?)" + place + "$"
+    private static let mayDraftChinese = start + "(?:创建|新建|写|保存)(?:一封|一个|一份)?(?:邮件|电子邮件)?草稿$"
+    private static let draftMethod = "^/?(?:[A-Za-z0-9_-]+[./])*drafts[./](?:create|update|get|list)$"
+    // What stands behind these was typed. It is still read for red lines, but it is no instruction.
+    private static let typed = "^(?i:to|cc|bcc|subject|body|search|query)\\s*[:：]?$|^(?:收件人|抄送|主题|正文|搜索|搜索词)[:：]?$"
+
+    static func kind(_ texts: [String], question: String, connector: String?) -> Kind? {
+        guard texts.reduce(0, { $0 + $1.count }) <= MuseAlwaysEligibility.longest, !MuseAlwaysEligibility.isComputerControl(texts),
+              texts.allSatisfy({ Script.disguised($0) == nil }) else { return nil }
+        let asked = sentences(question)
+        guard !asked.isEmpty else { return nil }
+        let kind: Kind
+        if asked.allSatisfy({ isDraft($0) || matches($0, mayDraft, mayDraftChinese) }) { kind = .drafting }
+        else if asked.allSatisfy({ asksAboutReply($0) || onlyReads($0) }) { kind = .asking }
+        else { return nil }
+
+        var mentioned = false, value = false
+        for text in texts {
+            if value { value = false; continue }
+            if MuseApprovalPolicy.requestLabel(text) || ApprovalRules.equals(text, buttons) { continue }
+            for sentence in sentences(text) {
+                if sentence.firstMatch(typed) != nil { value = true; continue }
+                if sentence == connector || sentence.firstMatch(MuseAlwaysEligibility.shown) != nil { continue }
+                let row = sentence.replacingMatches(MuseAlwaysEligibility.rowName, with: "")
+                switch kind {
+                case .asking:
+                    if asksAboutReply(sentence) { mentioned = true }
+                    else if row.firstMatch(MuseAlwaysEligibility.row) == nil, !onlyReads(sentence) { return nil }
+                case .drafting:
+                    if isDraft(sentence) { mentioned = true }
+                    else if row.firstMatch(MuseAlwaysEligibility.row) == nil, row.firstMatch(draftMethod) == nil, !matches(sentence, mayDraft, mayDraftChinese) { return nil }
+                }
+            }
+        }
+        // With the reply itself taken out, nothing red may be left anywhere, typed values included.
+        let rest = texts.map { text in
+            sentences(text).map { asksAboutReply($0) || isDraft($0) ? $0.replacingMatches("(?i:reply|replied|responded)|回复|回信|回邮件", with: "▢") : $0 }.joined(separator: "\n")
+        }
+        return mentioned && RuntimeApprovalPolicy.redTerm(rest) == nil && MessageRecipient.uses(rest).isEmpty ? kind : nil
+    }
+
+    private static let buttons = MuseApprovalPolicy.ordinaryAllow + ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + ["更多允许选项"]
+
+    private static func asksAboutReply(_ sentence: String) -> Bool { matches(sentence, asks, asksChinese) }
+    private static func isDraft(_ sentence: String) -> Bool { matches(sentence, drafts, draftsChinese) }
+    /// A read plain enough for Always allow.
+    private static func onlyReads(_ sentence: String) -> Bool { MuseAlwaysEligibility.block([sentence], question: sentence) == nil }
+
+    private static func matches(_ sentence: String, _ english: String, _ chinese: String) -> Bool {
+        sentence.firstMatch(english) != nil || sentence.replacingOccurrences(of: " ", with: "").firstMatch(chinese) != nil
+    }
+
+    private static func sentences(_ text: String) -> [String] {
+        let usual = String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.properties.generalCategory != .format })).precomposedStringWithCompatibilityMapping
+        return MuseAlwaysEligibility.neutral.reduce(usual) { $0.replacingOccurrences(of: $1, with: "\n") }
+            .replacingMatches("[.](?=\\s|$)|[!?。…]", with: "\n").components(separatedBy: .newlines)
+            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.filter { !$0.isEmpty }
     }
 }
 

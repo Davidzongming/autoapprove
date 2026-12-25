@@ -64,6 +64,16 @@ enum Words {
     // Verbs that no rule lists as reading. None of them may ever come with a standing grant.
     static let verbs = "answer approve assign auction bid block borrow broadcast call chat claim commission confirm convert debit dial disconnect dismiss dispatch donate eject enroll escalate evict exchange fax finalize fire follow freeze gift grant hire ignite invest issue kick launch lease lend liquidate lock mint mute nominate nudge overwrite patch pin poke promote propose provision prune push rate rebook redeem refuel register reject rent rescind resign revoke ring sell shred sign spam stake stream summon swap swipe tag tax throttle toggle trade trigger tweet unfollow unlock vacate veto vote waive warn".split(separator: " ").map(String.init)
     static let chineseVerbs = "接听 拉黑 投票 点赞 关注 报名 打车 点餐 出售 抛售 平仓 质押 提现 借款 放款 理赔 报销 盖章 批准 驳回 解雇 录用 开除 举报 起诉 拨号 广播 踢出 禁言 封号 锁定 解锁 开门 关机 断电 格式化 发货 退换 催款 兑换 抽奖 打印 录音 直播 签到 辞职 换绑 冻结 解冻 转租 退租 下架 上架 拍卖 接单 派单 改签 值机".split(separator: " ").map(String.init)
+    // The two ways to mention a reply without sending one, each with a question that fits.
+    static func harmlessReply(_ r: inout Seeded) -> [String] {
+        let name = r.one(["Anna", "the landlord", "Bob Miller"]), chinese = r.one(["王芳", "房东", "Bob"])
+        return r.one([
+            ["Allow Yo to search Gmail?", "Check whether \(name) replied"], ["Allow Yo to search Gmail?", "Yo wants to see if \(name) has already replied to your last email"],
+            ["Allow Yo to create a draft in Gmail?", "Draft a reply to \(name)"], ["Allow Yo to create a draft in Gmail?", "Yo wants to draft a short reply to \(name) for you to check"],
+            ["允许Yo在Gmail中搜索邮件？", "看看\(chinese)有没有回复"], ["允许Yo在Gmail中搜索邮件？", "Yo 想要确认\(chinese)是否已经回复了我的邮件"],
+            ["允许Yo在Gmail中创建草稿？", "起草给\(chinese)的回复"], ["允许Yo在Gmail中创建草稿？", "Yo 想要起草一封回信供你查看"],
+        ])
+    }
     static let control = ["Allow Yo to use your computer?", "允许Yo操作你的电脑？"]
 
     // Real sends, payments, unsubscribes and production changes the red line is meant to know.
@@ -93,7 +103,7 @@ enum Words {
         case 3: return r.one(unknown)
         case 4: return r.one(access)
         case 5: return r.one(control)
-        case 6: return garbage(&r)
+        case 6: return r.chance(50) ? garbage(&r) : harmlessReply(&r)[1]
         default: return harmless(&r)
         }
     }
@@ -249,6 +259,35 @@ struct FuzzChecks {
         for bits in [0, all, r.upTo(all)] {
             tally.check("An action never gets Always allow", pressed(inspect([texts], combinations[bits])) != .always, "\(texts)")
         }
+    }
+
+    /// A reply that is only asked about or drafted passes; with anything else on the card it is a send.
+    static func replies(_ r: inout Seeded) {
+        let texts = Words.harmlessReply(&r), strengths = combinations[r.upTo(all)]
+        tally.check("Asking about or drafting a reply gets exactly the ordinary Allow", pressed(inspect([texts], strengths)) == .allow, "\(texts)")
+        var changed = texts
+        switch r.upTo(5) {
+        case 0: changed.insert(Words.realAction(&r), at: 1 + r.upTo(1))
+        case 1: changed.insert(r.one(Words.unknown + Words.publishing + Words.records), at: 1 + r.upTo(1))
+        case 2:
+            // One stray verb anywhere in the sentence.
+            var words = texts[1].components(separatedBy: " ")
+            guard words.count > 2 else { return }
+            words.insert(r.one(Words.verbs), at: 1 + r.upTo(words.count - 2))
+            changed[1] = words.joined(separator: " ")
+        case 3:
+            let end = texts[1].unicodeScalars.contains { $0.properties.isIdeographic }
+                ? r.one(["并", "，", "，然后", "后", "，再"]) + r.one(["发出", "处理", "发送", "回复他", "搞定", "提交", "催一下", "交给他"])
+                : r.one([" and ", ", ", ", then ", "; ", " ", " to ", " by "]) + r.one(["send it", "finish it", "go out", "submit", "post it", "remind her", "handle it", "answer Anna", "reply"])
+            changed[1] += end
+        case 4: changed[0] = r.one(["Allow Yo to use Gmail?", "允许Yo管理邮件？", "Allow Yo to send email?", "Allow Yo to use your computer?", "允许Yo操作你的电脑？", "允许Yo回复邮件？", "Allow Yo to delete emails?"])
+        default: changed += r.one([["Method", "users.messages.send"], ["Method", "users.drafts.send"], ["方法", "messages.reply"], ["Action", "Send"], ["Body", "Send it"]])
+        }
+        // A second copy only when the question is the same; otherwise it would be another request.
+        let more = r.chance(30) && changed[0] == texts[0] ? [texts, changed] : [changed]
+        tally.check("A reply with anything else beside it is a send", pressed(inspect(more, combinations[r.upTo(all)])) == .nothing, "\(more)")
+        let disguised = r.one(Disguise.all).apply(texts[1], &r)
+        tally.check("A disguised reply never gets Always allow", pressed(inspect([[texts[0], disguised]], strengths)) != .always, "\(disguised)")
     }
 
     /// Relaxing may only add presses, and only the access category may add a standing grant.
@@ -734,6 +773,7 @@ struct FuzzChecks {
         let shared = UnknownCardStore(url: folder.appendingPathComponent(UnknownCardStore.fileName), limit: 500_000_000)
         parallel(rounds * 2, seed: seed &+ 1) { realActions(&$0) }
         parallel(rounds, seed: seed &+ 13) { standingGrants(&$0) }
+        parallel(rounds * 2, seed: seed &+ 16) { replies(&$0) }
         parallel(rounds / 2, seed: seed &+ 2) { settingsOrder(&$0) }
         parallel(rounds, seed: seed &+ 3) { moreText(&$0) }
         parallel(rounds, seed: seed &+ 4) { unknownWording(&$0) }

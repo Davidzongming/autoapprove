@@ -464,9 +464,9 @@ enum Script {
         // "S e n d", "S-e-n-d": at least three single letters with the same gap.
         guard let gaps = letters.firstMatch(spelled) else { return letters }
         let word = letters[gaps].filter(\.isLetter)
-        // "B u y a ticket": the last letter can be a word of its own.
-        let shorter = String(word.dropLast()) + " " + String(word.suffix(1))
-        let readings = [word, shorter].map { letters.replacingCharacters(in: gaps, with: $0) } + [word]
+        // "B u y a ticket", "Draft a r e p l y": the last or the first letter can be a word of its own.
+        let shorter = String(word.dropLast()) + " " + String(word.suffix(1)), later = String(word.prefix(1)) + " " + String(word.dropFirst())
+        let readings = [word, shorter, later].map { letters.replacingCharacters(in: gaps, with: $0) } + [word]
         return readings.joined(separator: "\n")
     }
     private static let spelled = "(?<![\\p{L}\\p{N}])[A-Za-z](\\s+|[._*-])(?:[A-Za-z]\\1){1,20}[A-Za-z](?![\\p{L}\\p{N}])"

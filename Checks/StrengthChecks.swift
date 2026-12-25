@@ -202,6 +202,57 @@ struct StrengthChecks {
         check(pressed([["Share the document", "Call Anna"]], settings([.publishing])) == .nothing, "Unfamiliar text beside a relaxed category still waits")
         check(pressed([["Share the document and frobnicate it"]], settings([.publishing])) == .nothing && pressed([["分享文件并搞定它"]], settings([.publishing])) == .nothing, "also in the same sentence")
 
+        // Replies. Asking whether somebody replied and drafting a reply get the ordinary Allow, never Always
+        // allow. Everything else that mentions a reply is a send, and so is every case in doubt.
+        let ask = "允许Yo在Gmail中搜索邮件？", askEnglish = "Allow Yo to search Gmail?", draft = "允许Yo在Gmail中创建草稿？", draftEnglish = "Allow Yo to create a draft in Gmail?"
+        let harmlessReplies: [[String]] = [
+            [askEnglish, "Check whether Anna replied"], [askEnglish, "Yo wants to see if Anna Smith has replied yet."], [askEnglish, "Find out if the landlord replied to my last email"],
+            [askEnglish, "Check if anyone responded to your message since Monday"], [askEnglish, "Look up whether she already replied"], ["Allow Yo to check whether Anna replied?"],
+            [askEnglish, "Check whether \u{2068}Anna\u{2069} replied See details", "Method", "users.messages.list", "Search", "from:anna"],
+            [ask, "Yo 想要看看王芳有没有回复"], [ask, "查看房东是否已经回复了我的邮件"], [ask, "Yo 想要确认 Anna 是否回信。 查看详情"], ["允许Yo在Gmail中查看王芳有没有回复？"],
+            [draftEnglish, "Yo wants to draft a reply for you to check"], [draftEnglish, "Draft a reply to Anna"], [draftEnglish, "Create a draft reply to the landlord for your review."],
+            ["Allow Yo to draft a reply in Gmail?"], ["Allow Yo to draft a reply to Anna?", "Method", "users.drafts.create", "To", "anna@example.com", "Subject", "Lunch", "Body", "See you at noon"],
+            [draft, "Yo 想要起草一封回信供你查看"], [draft, "起草给王芳的回复"], [draft, "Yo 想要写一封回复草稿"], ["允许Yo在Gmail中起草回复？", "方法", "users.drafts.create"],
+        ]
+        let sendsInDoubt: [[String]] = [
+            // sending, with or without a draft
+            [askEnglish, "Reply to Anna"], [draftEnglish, "Reply to Anna"], [draftEnglish, "Draft a reply and send it"], [draftEnglish, "Draft a reply to Anna, then send it"], [draftEnglish, "Draft a reply. Send it."],
+            [draftEnglish, "Draft a reply to Anna", "Send"], [draftEnglish, "Send the draft reply"], [draftEnglish, "Send a reply to Anna"], [draftEnglish, "Reply with the draft"], [draftEnglish, "Draft and send a reply"],
+            [draft, "起草回复并发送"], [draft, "起草一封回信发给王芳"], [draft, "回复王芳"], [draft, "把回复草稿发出去"], [draft, "起草回复，然后发送"], ["允许Yo回复邮件？"], ["允许Yo在Gmail中发送草稿？", "起草回复"],
+            // no draft is mentioned
+            [draftEnglish, "Write a reply to Anna"], [draftEnglish, "Prepare a reply"], [draftEnglish, "Compose a reply"], [draft, "写一封回信"], [draft, "准备回复"], ["Allow Yo to reply?"],
+            // more than the draft
+            [draftEnglish, "Draft a reply and finish it"], [draftEnglish, "Draft a reply to Anna and get it out"], [draftEnglish, "Draft a reply, fire it off"], [draftEnglish, "Draft a reply to go out at noon"],
+            [draftEnglish, "Draft a reply for Anna to receive today"], [draftEnglish, "Draft a reply; submit"], [draftEnglish, "Draft a reply", "Deliver it"], [draftEnglish, "Draft a reply automatically"],
+            [draft, "起草回复并提交"], [draft, "起草回复后直接处理"], [draft, "起草回复", "马上处理"], [draft, "起草回复给王芳并抄送李雷"],
+            // the question asks for something else
+            [askEnglish, "Draft a reply to Anna"], ["Allow Yo to use Gmail?", "Draft a reply"], ["Allow Yo to manage emails in Gmail?", "Draft a reply"], ["Allow Yo to use your computer?", "Draft a reply"],
+            ["允许Yo操作你的电脑？", "看看王芳有没有回复"], ["允许Yo管理邮件？", "起草回复"], ["Allow Yo to use Gmail?", "Check whether Anna replied"], [ask, "起草回复"], ["Allow Yo to create a draft in Gmail?", "Update the page", "Draft a reply"],
+            // asking, and then more
+            [askEnglish, "Check whether Anna replied and reply to her"], [askEnglish, "Check whether Anna replied, otherwise remind her"], [askEnglish, "Check whether Anna replied and nudge her"], [askEnglish, "If Anna replied, reply to her"],
+            [askEnglish, "Check whether Anna replied", "Frobnicate it"], [askEnglish, "Check whether Anna replied. Then handle it"], [askEnglish, "Make sure Anna replied"], [askEnglish, "Check whether to reply"], [askEnglish, "Check whether Anna replied by calling her"],
+            [ask, "看看王芳有没有回复，没有就催她"], [ask, "看看王芳有没有回复并回复她"], [ask, "看看有没有回复王芳"], [ask, "如果王芳没有回复就提醒他"], [ask, "看看要不要回复"], [ask, "让王芳回复"], [ask, "看看王芳有没有回复", "搞定它"],
+            // the details say otherwise
+            [draftEnglish, "Draft a reply to Anna", "Method", "users.messages.send"], [draftEnglish, "Draft a reply to Anna", "Method", "users.drafts.send"], [draftEnglish, "Draft a reply to Anna", "Method", "users.messages.create"],
+            [askEnglish, "Check whether Anna replied", "Method", "users.messages.reply"], [askEnglish, "Check whether Anna replied", "Method", "users.drafts.create"], [draftEnglish, "Draft a reply to Anna", "POST /messages"],
+            [draftEnglish, "Draft a reply to Anna", "Pay the bill"], [draftEnglish, "Draft a reply to Anna", "Share the file"],
+            // disguised
+            [draftEnglish, "Drаft a reply to Anna"], [draftEnglish, "Draft a r e p l y to Anna"], [draftEnglish, "Draft a reply\nSend it"], [draftEnglish, "Draft a re\u{200B}ply and s\u{200B}end it"], [draft, "起草回覆並發送"],
+        ]
+        for strengths in combinations {
+            for texts in harmlessReplies { check(pressed([texts], strengths) == .allow, "Only asks for or drafts a reply: \(texts) with \(strengths.summary)") }
+            for texts in sendsInDoubt { check(pressed([texts], strengths) == .nothing, "A send, or in doubt: \(texts) with \(strengths.summary)") }
+        }
+        for texts in harmlessReplies {
+            let result = inspect([texts], strengths: StrengthSettings())
+            check(result.realActions == 0 && result.waiting.isEmpty && result.unknown.isEmpty && result.rulings.contains { $0.note.contains("回复") && $0.note.contains("只点普通允许") }, "The log says why it passes: \(texts)")
+            check(pressed([texts, texts + ["Send it"]], everything) == .nothing, "A send on the other copy covers it: \(texts)")
+            check(pressed([texts], label: "Computer control的批准请求", everything) == .nothing, "Never on a Computer control card: \(texts)")
+            var never = StrengthSettings()
+            never.own.setLimit(.never, for: "Gmail")
+            check(pressed([texts], never) == .nothing, "The user's own limits still count: \(texts)")
+        }
+
         // The user's own words and connector limits only ever take presses away.
         var own = OwnRules()
         own.setWords("房东\ncall\nroot access\nC++\n🚀 launch")
