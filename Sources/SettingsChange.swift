@@ -100,6 +100,9 @@ struct SettingsChangeMonitor {
         if old.strengths.neverAlways != current.strengths.neverAlways {
             changes.append(("始终允许", current.strengths.neverAlways ? "从不点" : "只读请求可点"))
         }
+        if old.strengths.screenAlways != current.strengths.screenAlways {
+            changes.append(("屏幕控制卡点始终允许", current.strengths.screenAlways ? "开" : "关"))
+        }
         if old.strengths.own.words != current.strengths.own.words {
             changes.append(("自定义红线词", "\(current.strengths.own.words.count) 个"))
         }

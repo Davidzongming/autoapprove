@@ -131,6 +131,22 @@ struct SettingsChangeChecks {
         var neverMonitor = SettingsChangeMonitor(original)
         check(neverMonitor.record(never, recognitionTitle: { "\($0)" }, now: 0)?.contains("始终允许 → 从不点") == true, "Turning it off stops the run and is logged")
         check((try? JSONDecoder().decode(SettingsSnapshot.self, from: JSONEncoder().encode(never))) == never && never.strengths.summary == "全部严格；始终允许已关闭", "It survives saving, and the window says so")
+        // The switch for Computer control: off by default and when in doubt, on only by its exact word.
+        check(!original.strengths.screenAlways && original.strengths.summary == "全部严格", "Computer control starts without Always allow")
+        for (stored, isOn) in [(nil, false), ("{}", false), ("{\"screenControl\":\"alwaysAllow\"}", true), ("{\"screenControl\":\"ordinary\"}", false), ("{\"screenControl\":true}", false), ("{\"screenControl\":1}", false),
+                               ("{\"screenControl\":null}", false), ("{\"screenControl\":\"AlwaysAllow\"}", false), ("{\"screenControl\":\"relaxed\"}", false), ("{\"screencontrol\":\"alwaysAllow\"}", false),
+                               ("{\"alwaysAllow\":\"readOnly\",\"access\":\"relaxed\"}", false)] as [(String?, Bool)] {
+            check(decoded(stored)?.strengths.screenAlways == isOn, "Computer control after loading \(stored ?? "an old file")")
+        }
+        var screen = original
+        screen.strengths.screenAlways = true
+        var screenMonitor = SettingsChangeMonitor(original)
+        check(screenMonitor.record(screen, recognitionTitle: { "\($0)" }, now: 0)?.contains("当前暂停。屏幕控制卡点始终允许 → 开") == true
+            && screenMonitor.record(original, recognitionTitle: { "\($0)" }, now: 1)?.contains("屏幕控制卡点始终允许 → 关") == true, "Each change stops the run and is logged")
+        check((try? JSONDecoder().decode(SettingsSnapshot.self, from: JSONEncoder().encode(screen))) == screen && screen.strengths.summary == "全部严格；屏幕控制可点始终允许", "It survives saving, and the window says so")
+        check(screen.strengths.relaxedCategories.isEmpty, "It relaxes no category")
+        screen.strengths.neverAlways = true
+        check(!screen.strengths.allowsScreenAlways && screen.strengths.summary == "全部严格；始终允许已关闭", "The switch that turns Always allow off comes first")
         // The user's own rules.
         var own = OwnRules()
         check(own.setWords("  房东 \n\nroot   access\nROOT ACCESS\n---\n" + String(repeating: "x", count: 81)) == ["---", String(repeating: "x", count: 81)] && own.words == ["房东", "root access"], "One entry per line, tidied")

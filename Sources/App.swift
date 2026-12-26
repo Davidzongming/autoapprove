@@ -202,6 +202,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
         never.target = self
         never.state = strengths.neverAlways ? .on : .off
         menu.addItem(never)
+        let screen = NSMenuItem(title: "屏幕控制（Computer control）卡点始终允许（默认关闭）…", action: strengths.neverAlways ? nil : #selector(toggleScreenAlways), keyEquivalent: "")
+        screen.target = self
+        screen.state = strengths.screenAlways ? .on : .off
+        menu.addItem(screen)
         menu.addItem(.separator())
         let words = NSMenuItem(title: "自定义红线词（\(strengths.own.words.count) 个）…", action: #selector(editOwnWords), keyEquivalent: "")
         words.target = self
@@ -268,6 +272,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTe
 
     @objc private func toggleNeverAlways() {
         strengths.neverAlways.toggle()
+        updateStrengthButton()
+        settingsChanged()
+    }
+
+    /// Turning it on asks first: Muse then stops asking, and only Muse can take that back.
+    @objc private func toggleScreenAlways() {
+        if !strengths.screenAlways {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "让屏幕控制卡点始终允许？"
+            alert.informativeText = "点过一次后，Muse 可能不再为屏幕操作弹卡。它之后在屏幕上做的任何事，包括发送和付款，AutoApprove 都看不到，也拦不住：红线只对弹出来的卡有效。这个授权只能在 Muse 里收回，关闭本选项不会收回。\n\n只对明确的屏幕控制卡生效，其他卡不变。"
+            alert.addButton(withTitle: "取消")
+            alert.addButton(withTitle: "打开")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+        strengths.screenAlways.toggle()
         updateStrengthButton()
         settingsChanged()
     }

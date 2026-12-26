@@ -311,7 +311,9 @@ private final class Verdicts: @unchecked Sendable {
         lock.unlock()
         if let known { return known }
         let ruling = CardRuling.judge(texts, question: question, connector: connector, strengths: strengths)
-        let verdict = ruling.stop != nil ? Verdict(ruling: ruling) : strengths.neverAlways ? Verdict(ruling: ruling, forbidden: Self.off, alwaysBlock: Self.off) : Verdict(
+        let verdict = ruling.stop != nil ? Verdict(ruling: ruling) : strengths.neverAlways ? Verdict(ruling: ruling, forbidden: Self.off, alwaysBlock: Self.off)
+            // The user's own choice for these cards, and nothing on this copy speaks against it.
+            : ruling.screenControl ? Verdict(ruling: ruling) : Verdict(
             ruling: ruling, forbidden: MuseAlwaysEligibility.forbidden(texts), alwaysBlock: MuseAlwaysEligibility.block(texts, question: question, connector: connector))
         lock.lock()
         defer { lock.unlock() }
@@ -549,9 +551,10 @@ enum MuseRequestDedup {
 
 /// Always Allow is a standing grant, so it is pressed only for a request that is
 /// positively recognised as read-only, and never for one that mentions writing,
-/// sending or changing anything. Unknown means no. Computer control is never
-/// eligible either: its cards carry generic wording, so a standing grant would
-/// cover whatever the assistant does on screen later, including sending.
+/// sending or changing anything. Unknown means no. Computer control is not
+/// eligible here either: its cards carry generic wording, so a standing grant would
+/// cover whatever the assistant does on screen later, including sending. The user can
+/// decide otherwise for those cards alone, see `ScreenControl`.
 enum MuseAlwaysEligibility {
     // Sending is listed as specific words. A bare 发 would also match the noun
     // 发件人 (sender), which appears on plain read-mail requests.
@@ -769,7 +772,7 @@ enum MuseAlwaysEligibility {
 
     private static let typed = "^(?i:to|cc|bcc|search|query|title|subject|location|body|message id|calendar id|event id|file id|thread id|page id|time ?zone|start|end)\\s*[:：]?$"
         + "|^(?:收件人|抄送|搜索|搜索词|关键词|标题|主题|地点|位置|正文|内容|时区|开始|结束|开始时间|结束时间)[:：]?$"
-    private static let shown = "^(?i:just now|(?:[0-9]+|an?) (?:seconds?|minutes?|mins?|hours?|days?) ago|risk|pending|waiting for approval)$|^(?:风险|刚刚|等待批准|待批准|[0-9]+\\s*(?:秒|分钟|小时|天)前)$"
+    static let shown = "^(?i:just now|(?:[0-9]+|an?) (?:seconds?|minutes?|mins?|hours?|days?) ago|risk|pending|waiting for approval)$|^(?:风险|刚刚|等待批准|待批准|[0-9]+\\s*(?:秒|分钟|小时|天)前)$"
     // "use your computer to answer Anna", 用电脑回复
     private static let computerTask = "(?i:\\b(?:computer|mac|desktop|screen|pc|browser)(?:\\s+(?:to|and|for|then|by)\\s+|\\s*[,:;(–—-]\\s*)\\S)|(?:电脑|计算机|屏幕|桌面)[，,：:；;（(—]*(?!控制|操作|操控|屏幕)\\p{Han}{2,}"
     private static let plainWrites = "(?i:create|edit|delete|update|modify|add|remove|move|rename|copy|save|label|archive|mark|organi[sz]e|draft|write)\\b|(?:创建|新建|编辑|删除|更新|修改|添加|移除|移动|重命名|复制|保存|归档|标记|整理|起草)"
@@ -799,11 +802,11 @@ enum MuseAlwaysEligibility {
         startsWithRead(piece) && beyondReading(piece) == nil && writes([piece.replacingMatches("(?i:\\bdrafts?\\b)|共享|分享", with: "")]) == nil
     }
 
-    private static func isKnownLabel(_ text: String) -> Bool {
+    static func isKnownLabel(_ text: String) -> Bool {
         MuseApprovalPolicy.requestLabel(text) || ApprovalRules.equals(text, ApprovalRules.alwaysLabels + ApprovalRules.denyLabels + MuseApprovalPolicy.ordinaryAllow + ["更多允许选项"])
     }
 
-    private static func sentences(_ text: String) -> [String] {
+    static func sentences(_ text: String) -> [String] {
         neutral.reduce(text) { $0.replacingOccurrences(of: $1, with: "\n") }.replacingMatches("[.](?=\\s|$)|[!?。！？…]", with: "\n").components(separatedBy: .newlines)
             .map(plain).filter { !$0.isEmpty && $0.firstMatch("^(?i:query|search|搜索词)\\s*[:：]") == nil }
     }

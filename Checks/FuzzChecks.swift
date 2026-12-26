@@ -347,6 +347,28 @@ struct FuzzChecks {
         tally.check("The order of two cards does not matter", swapped == presses[0], "\(copies)")
     }
 
+    /// The switch for Computer control: other connectors do not notice it, and on a Computer control card
+    /// only one that asks for nothing else gains. A real action gains nothing.
+    static func screenControl(_ r: inout Seeded) {
+        let clear = ["允许Yo继续\u{2068}Office\u{2069} — \u{2068}Yo wants to use Computer control\u{2069}？", "你的助手 想控制您的电脑以执行请求的操作。", "Yo wants to control your computer", "Allow Yo to use your computer?"]
+        let off = combinations[r.upTo(all)]
+        var on = off
+        on.screenAlways = true
+        let more = (0..<r.upTo(2)).map { _ in r.chance(30) ? r.one(clear) : Words.anything(&r) }, texts = [r.one(clear)] + more
+        func facts(_ result: MuseApprovalPolicy.Result) -> String { "\(result.cards) \(result.redline) \(result.realActions) \(result.rulings.map(\.note)) \(result.unknown.map(\.unknown))" }
+        let other = r.one(["Gmail的批准请求", "Approval request for Slack", "Chrome的批准请求"])
+        tally.check("Another connector does not notice the switch for Computer control", facts(inspect([texts], label: other, on)) == facts(inspect([texts], label: other, off)), "\(other) \(texts)")
+        let label = "Computer control的批准请求", now = pressed(inspect([texts], label: label, on)), before = pressed(inspect([texts], label: label, off))
+        let plain = more.allSatisfy { clear.contains($0) || Words.control.contains($0) }
+        tally.check("Computer control gets Always allow only when switched on", before != .always, "\(texts)")
+        if plain { tally.check("A card that only asks for Computer control gets Always allow when switched on", now == .always, "\(texts)") }
+        else { tally.check("Any other text on the card gains nothing", now <= before, "\(before) → \(now) \(texts)") }
+        var action = Words.realAction(&r)
+        if r.chance(60) { action = r.one(Disguise.all).apply(action, &r) }
+        let question = r.one(clear), copies = r.one([[[action]], [[question, action]], [[question], [question, action]], [[action, question]]])
+        tally.check("A real action on a Computer control card is never pressed with the switch on", pressed(inspect(copies, label: label, on)) == .nothing, "\(copies)")
+    }
+
     /// More text on a card can only make the decision stricter.
     static func moreText(_ r: inout Seeded) {
         let texts = (0..<(1 + r.upTo(2))).map { _ in r.chance(50) ? r.one(Words.reads) : Words.anything(&r) }
@@ -691,6 +713,7 @@ struct FuzzChecks {
                 new.strengths.own.setWords((0..<r.upTo(3)).map { _ in Words.garbage(&r) }.joined(separator: "\n"))
                 new.strengths.own.setLimit(r.one([nil, .never, .ordinaryOnly]), for: r.one(["Gmail", "Slack"]))
             case 5 where r.chance(20): new.strengths.neverAlways.toggle()
+            case 5 where r.chance(30): new.strengths.screenAlways.toggle()
             default: let category = r.one(StrengthCategory.allCases); new.strengths[category] = r.one(Strength.allCases)
             }
         }
@@ -733,6 +756,7 @@ struct FuzzChecks {
                     tally.check("Damage never relaxes a category", current.strengths[category] == .relaxed, String(decoding: data, as: UTF8.self))
                 }
                 tally.check("Damage never turns Always allow back on", damaged.settings.strengths.neverAlways || !current.strengths.neverAlways, String(decoding: data, as: UTF8.self))
+                tally.check("Damage never lets Computer control have Always allow", !damaged.settings.strengths.screenAlways || current.strengths.screenAlways, String(decoding: data, as: UTF8.self))
                 tally.check("Damage never loses own words silently", current.strengths.own.words.isEmpty || !damaged.settings.strengths.own.words.isEmpty, String(decoding: data, as: UTF8.self))
                 tally.check("Damage never starts automatic pressing", damaged.restorableMode != .automatic || state.restorableMode == .automatic, String(decoding: data, as: UTF8.self))
             }
@@ -803,6 +827,7 @@ struct FuzzChecks {
         parallel(rounds * 2, seed: seed &+ 17) { writes(&$0) }
         parallel(rounds / 2, seed: seed &+ 2) { settingsOrder(&$0) }
         parallel(rounds, seed: seed &+ 3) { moreText(&$0) }
+        parallel(rounds * 2, seed: seed &+ 18) { screenControl(&$0) }
         parallel(rounds, seed: seed &+ 4) { unknownWording(&$0) }
         parallel(rounds, seed: seed &+ 5) { records(&$0, store: shared) }
         parallel(rounds * 2, seed: seed &+ 6) { brokenTrees(&$0) }

@@ -49,6 +49,8 @@ struct CardRuling {
     private(set) var limits: [Finding] = []
     /// Sentences no rule can place. They are recorded, so that the rules can learn them.
     private(set) var unfamiliar: [String] = []
+    /// The card asks for Computer control and nothing else, and the user lets such cards have Always allow.
+    private(set) var screenControl = false
 
     /// Why Always allow is ruled out by a category, whatever the read-only check says.
     var alwaysBlock: String? {
@@ -100,7 +102,16 @@ struct CardRuling {
         }
         // Relaxed reading, named messages and replies have already accounted for every sentence.
         guard reply == nil, !ruling.limits.contains(where: { [.reading, .namedPerson].contains($0.category) }) else { return ruling }
+        // The switch for Computer control only looks at cards of that connector that nothing else has judged.
+        let screen = strengths.allowsScreenAlways && ruling.limits.isEmpty && ScreenControl.isNamed(connector)
+        let unclear = screen ? ScreenControl.unclear(texts) : nil
+        if screen, unclear == nil {
+            ruling.screenControl = true
+            return ruling
+        }
         ruling.unfamiliar = MuseAlwaysEligibility.unfamiliar(texts, question: question, knownApp: OrdinaryWrites.knows(connector)) { PublishingRules.term([$0], connector: connector) != nil }
+        // Not clearly Computer control: an unfamiliar card like any other, which waits by default.
+        if let unclear, ruling.unfamiliar.isEmpty { ruling.unfamiliar = [unclear] }
         if let first = ruling.unfamiliar.first {
             let foreign = ruling.unfamiliar.first(where: Script.foreign)
             let finding = Finding(category: .unfamiliar, strength: foreign == nil ? strengths[.unfamiliar] : .strict,
@@ -154,6 +165,50 @@ extension OwnRules {
         visible(text).replacingMatches("(?<=[a-z])(?=[A-Z])|[-_‐‑–]", with: " ").replacingMatches("[‘’`´]", with: "'")
             .replacingMatches("\\s+", with: " ").lowercased()
     }
+}
+
+/// Recognises a card that asks for Computer control and says nothing more. Only such a card may get
+/// Always allow, and only when the user has turned that on. Every sentence has to fit a closed list, which
+/// follows the wordings of real cards. A task that is named ("to answer Anna"), any other text and any
+/// other connector do not fit.
+enum ScreenControl {
+    static func isNamed(_ connector: String?) -> Bool { connector.map { OwnRules.plain($0) == OwnRules.plain("Computer control") } == true }
+
+    /// The first text that is not clearly a request for Computer control, or nil when all of it is.
+    static func unclear(_ texts: [String]) -> String? {
+        var asked = false
+        for text in texts {
+            // The label of the card itself; "… 的批准请求" about something else is no label of this card.
+            if MuseApprovalPolicy.requestLabel(text), isNamed(MuseApprovalPolicy.connectorName([text])) { continue }
+            if !MuseApprovalPolicy.requestLabel(text), MuseAlwaysEligibility.isKnownLabel(text) { continue }
+            // No request has a colon; `sentences` skips what stands behind "Search:".
+            guard text.count <= 400, !text.contains(where: { ":：".contains($0) }), text.unicodeScalars.allSatisfy({ $0.properties.generalCategory != .format || isolates.contains($0.value) }) else { return String(text.prefix(200)) }
+            // The name of the Mac can be anything, so it counts only where Muse sets it apart as a name.
+            for sentence in MuseAlwaysEligibility.sentences(text.replacingMatches(device, with: "")) where sentence.firstMatch(MuseAlwaysEligibility.shown) == nil {
+                guard sentence.firstMatch(english) != nil || sentence.replacingOccurrences(of: " ", with: "").firstMatch(chinese) != nil else { return sentence }
+                asked = true
+            }
+        }
+        return asked ? nil : texts.first ?? ""
+    }
+
+    private static let isolates: ClosedRange<UInt32> = 0x2066...0x2069
+    // 允许Yo继续⁨My Mac⁩ — ⁨Yo wants to use Computer control⁩？
+    private static let device = "^\\s*允许[A-Za-z][A-Za-z0-9]{0,19}继续\\s*\\x{2068}[^\\x{2066}-\\x{2069}\\n]{1,60}\\x{2069}\\s*[—–-]\\s*(?=\\x{2068})"
+
+    private static let mac = "(?:the|your|this|a) (?:connected )?(?:computer|mac|desktop|screen|device)(?: device)?"
+    private static let job = "(?:the|a) (?:requested|current) (?:computer )?(?:tasks?|actions?|operations?)(?: on (?:" + mac + "|it|screen))?"
+    private static let purpose = "(?: to (?:complete|carry out|perform) " + job + "| to operate " + mac + "(?: for " + job + ")?| for " + job + "| on your behalf)?"
+    private static let english = "^(?i:(?:(?:allow|let) (?:[a-z][a-z0-9]{0,19}|your assistant) to |(?:[a-z][a-z0-9]{0,19}|your assistant|你的助手) wants to )"
+        + "(?:(?:use computer control|perform a computer control action)(?: on " + mac + ")?|(?:use|control|operate|view and control|take control of) " + mac + ")" + purpose + ")$"
+
+    private static let chineseMac = "(?:这台|一台|指定的|[您你]?(?:当前|连接|已连接)?的?)(?:电脑|计算机|设备)(?:设备)?"
+    private static let chineseControl = "(?:电脑|计算机)控制"
+    // 您当前请求的操作, 所需的操作, 当前任务: always some task, never which one.
+    private static let chineseJob = "(?:一项|[您你]?(?:当前)?所?(?:请求|要求|需|需要|交办|交代)?的?)(?:电脑|计算机)?(?:操作|任务|请求)"
+    private static let chinesePurpose = "(?:[，,]?(?:以|来|并)?(?:执行|完成|处理)" + chineseJob + ")?"
+    private static let chinese = "^(?:允许[A-Za-z][A-Za-z0-9]{0,19}|(?:[A-Za-z][A-Za-z0-9]{0,19}|[您你]的助手)(?:想要|需要|想|要))"
+        + "(?:(?:控制|操作|使用)" + chineseMac + "|(?:使用|运行|执行|通过)" + chineseControl + "(?:功能|操作)?(?:[来以]?(?:操作|控制)" + chineseMac + ")?)" + chinesePurpose + "$"
 }
 
 /// Tells asking about a reply and drafting one from sending one. A mention of a reply is a red line;

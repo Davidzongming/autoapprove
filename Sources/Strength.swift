@@ -48,6 +48,11 @@ struct StrengthSettings: Hashable, Sendable {
     private var relaxed: Set<StrengthCategory> = []
     /// Never press Always allow, whatever the card says. A standing grant can only be taken back in Muse.
     var neverAlways = false
+    /// Press Always allow on a card that clearly asks for Computer control and nothing else. Off unless
+    /// the user turns it on. No category and no other card depends on it, see `ScreenControl`.
+    var screenAlways = false
+    /// The switch that turns Always allow off altogether comes first.
+    var allowsScreenAlways: Bool { screenAlways && !neverAlways }
     /// The user's own words and connector limits. Saved beside the strengths, see `SettingsSnapshot`.
     var own = OwnRules()
 
@@ -60,12 +65,12 @@ struct StrengthSettings: Hashable, Sendable {
 
     var summary: String {
         (relaxed.isEmpty ? "全部严格" : "宽松：" + relaxedCategories.map(\.shortTitle).joined(separator: "、"))
-            + (neverAlways ? "；始终允许已关闭" : "") + (own.summary.isEmpty ? "" : "；" + own.summary)
+            + (neverAlways ? "；始终允许已关闭" : "") + (allowsScreenAlways ? "；屏幕控制可点始终允许" : "") + (own.summary.isEmpty ? "" : "；" + own.summary)
     }
 }
 
 extension StrengthSettings: Codable {
-    private enum OtherKeys: String, CodingKey { case alwaysAllow }
+    private enum OtherKeys: String, CodingKey { case alwaysAllow, screenControl }
 
     init(from decoder: Decoder) throws {
         guard let values = try? decoder.container(keyedBy: StrengthCategory.self) else { return }
@@ -74,6 +79,8 @@ extension StrengthSettings: Codable {
         if let others = try? decoder.container(keyedBy: OtherKeys.self), others.contains(.alwaysAllow) || values.contains(.unfamiliar) {
             neverAlways = (try? others.decode(String.self, forKey: .alwaysAllow)) != "readOnly"
         }
+        // Only the exact word turns it on: a file from before this switch, or a damaged one, leaves it off.
+        screenAlways = (try? decoder.container(keyedBy: OtherKeys.self).decode(String.self, forKey: .screenControl)) == Self.screenOn
         for category in StrengthCategory.allCases {
             // Read as text first: a value of another type must not cost the other categories.
             if let text = try? values.decode(String.self, forKey: category), let strength = Strength(rawValue: text) {
@@ -87,5 +94,8 @@ extension StrengthSettings: Codable {
         for category in StrengthCategory.allCases { try values.encode(self[category].rawValue, forKey: category) }
         var others = encoder.container(keyedBy: OtherKeys.self)
         try others.encode(neverAlways ? "never" : "readOnly", forKey: .alwaysAllow)
+        try others.encode(screenAlways ? Self.screenOn : "ordinary", forKey: .screenControl)
     }
+
+    private static let screenOn = "alwaysAllow"
 }
