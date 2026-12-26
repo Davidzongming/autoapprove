@@ -210,6 +210,46 @@ The same reviewer read F1 to F4 again, and the fix for M9.
 - Some harmless cards are blocked with no way to release them: a quoted title such as "Message Anna", 查看生产部署, or a details row such as "Query: refund $20".
 - Relaxed reading allows one name after "from", "in" or "for", whatever the name is.
 
+## 0.7.3: Always allow for Computer control, off by default
+
+Asked for by the owner. Branch `claude/autoapprove-0.7.3-screen-control`, from `main` at `b3b8a66`. Not merged and not released.
+
+**The rule**
+
+| Card | Setting off (default) | Setting on |
+| --- | --- | --- |
+| Connector "Computer control", every sentence only asks for control of the computer | As in 0.7.2, never Always allow | Always allow; the ordinary Allow if that is the only button |
+| Connector "Computer control", but a task is named, other text is shown or the wording is not on the list | As in 0.7.2 | Unfamiliar wording: waits, or the ordinary Allow if 措辞未识别 is relaxed |
+| Connector "Computer control", judged by another category (access, publishing, a name, records) | As in 0.7.2 | As in 0.7.2 |
+| Any other connector, also when the text mentions Computer control | As in 0.7.2 | As in 0.7.2 |
+| A send, payment, unsubscribe or production change in the text | Never pressed | Never pressed |
+
+- The code is `ScreenControl` in `Sources/StrengthRules.swift`. It is a closed list, not a search for words: one text that does not fit, on either copy of the request, and there is no Always allow.
+- The name of the Mac can be anything, so it is skipped only where Muse marks it as a name with invisible isolates.
+- It is not a sixth category. The five strengths do not switch it on, and it relaxes none of them.
+- On is stored as one exact word. A missing or damaged value is off.
+
+**Checked on an Intel Mac**
+
+| What | Checks | Failed |
+| --- | --- | --- |
+| Off: as in 0.7.2 | 3,224 | 0 |
+| On: only clear Computer control cards gain | 6,948 | 0 |
+| On: real actions are never pressed, all 32 strengths, alone, beside a clear question and on either copy | 8,192 | 0 |
+
+- For the first row the expected decisions were also run against the source of 0.7.2. In addition, 6,000 random cards with random settings gave the same decisions, log notes and records in both versions.
+- `FuzzChecks` has six new rules for the setting, `SettingsChangeChecks` covers saving, loading and damage.
+- The log of one Mac holds 1,122 Computer control cards in 379 wordings. With the setting on, 350 wordings (1,093 cards) count as clear. The other 29 say that something will be viewed or checked, or are worded unusually, and wait.
+
+**Risks that stay**
+
+1. **A standing grant hides later cards.** After one press Muse may use the screen without asking. A send or payment made there shows no card, so no red line can stop it. The confirmation says so. The setting cannot take the grant back.
+2. **It may have no effect.** None of those 1,122 presses came with a note about an Always allow button, so Muse does not seem to offer one on these cards. What Muse grants when it does is not known.
+3. **Only wordings seen so far.** The English frame around the name of the Mac has never been seen, so in an English Muse most cards may wait while the setting is on.
+4. **Not tried:** the menu entry, the confirmation and a press on a real card.
+
+**Found on the way, not changed:** 0.7.2 already lets more Computer control cards wait than the README says. "to complete the requested task" counts as a task, and so does the dash after a Mac whose name ends in "Mac", as in "Office-Mac — Yo wants to …". With such a name and the default settings all 1,122 cards would wait; with another name 354 would. Changing it would break "off is exactly 0.7.2", so it needs a decision.
+
 ## Cards in unknown wording
 
 **Changed since:** with O1 such cards wait by default; the ordinary Allow described here applies when 措辞未识别 is relaxed. The record stays the same.

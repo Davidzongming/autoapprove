@@ -1,6 +1,6 @@
 # AutoApprove: overview
 
-Written from the source of 0.7.2 (build 24), which includes the fixes listed in `REVIEW.md`. The README has the release history, live results and disclaimers. This file explains how the code works and how to run it.
+Written from the source of 0.7.3 (build 25), which includes the fixes listed in `REVIEW.md`. The README has the release history, live results and disclaimers. This file explains how the code works and how to run it.
 
 ## What the app does
 
@@ -15,7 +15,7 @@ For each card it decides one of these things:
 | Leave it alone (red line) | The card text mentions payment, sending or replying (also "message Anna"), unsubscribing, or production. No setting changes this. It works from word lists, so it can miss wording: so unfamiliar wording waits as well, see below. A red line on one copy of a request covers its other copies. The only exceptions are two exact forms about replies, see "Replies" below |
 | Leave it alone (strict category) | The card publishes, posts or shares something, names a person next to a message, or clearly only reads about payments or production, and that category is strict (the default) |
 | Leave it alone (incomplete) | Buttons are missing, duplicated or unreadable |
-| Press **Always allow** | The card has that button, the question starts with a read verb, nothing on any copy mentions writing or goes beyond one plain read ("and" followed by an unknown word counts), it is not a Computer control card, and it does not ask for access unless access requests are relaxed |
+| Press **Always allow** | The card has that button, the question starts with a read verb, nothing on any copy mentions writing or goes beyond one plain read ("and" followed by an unknown word counts), it is not a Computer control card, and it does not ask for access unless access requests are relaxed. The only other way is the setting for Computer control, see below |
 | Press the ordinary **Allow** | Everything else |
 
 **Strengths.** Each of five categories is strict (default) or relaxed. The button 类别强度 in the window shows and changes them; a change stops the run.
@@ -27,6 +27,8 @@ For each card it decides one of these things:
 | 只查看付款或生产信息: payment records, pay stubs, production logs | Not pressed | Ordinary Allow if every sentence on the card is a plain read ("View payment history from last month") |
 | 访问请求: "Allow access to …", 访问 | Ordinary Allow | Always allow if everything else on the card is read-only |
 | 措辞未识别: a sentence or a row of the details no rule can place, a write on something that is not known to be harmless, a write under a question that only reads, or a task on a Computer control card | Not pressed | Ordinary Allow |
+
+**Computer control** (`ScreenControl`). A setting beside the strengths, off by default, lets a card of the connector "Computer control" get Always allow when every sentence on it fits a closed list of ways to ask for control of the computer. Any other card of that connector counts as unfamiliar wording while the setting is on. Red lines, the user's own rules and the switch that turns Always allow off come first; other connectors are not affected.
 
 **Unfamiliar wording.** The full text of such a card is saved once in a local file, whether it is pressed or not, with the unfamiliar sentences marked, so the rules can be improved from real cards. `replay-cards.sh` shows what the current rules say about the saved cards. The app does not learn from the file by itself.
 
@@ -135,6 +137,7 @@ This compiles and runs twelve check programs, type-checks the app in its release
 | `RecoveryChecks` | Backoff, deadlines, permits, red-line words |
 | `MuseCardsChecks` | Cards, red line, Always eligibility, dedup, audit, dropdown |
 | `StrengthChecks` | The five categories in both strengths, own rules, and real actions under all 32 settings |
+| `ScreenControlChecks` | The setting for Computer control: off as in 0.7.2, on only for clear cards, real actions never |
 | `ScanLoopChecks` | The loop from reading to pressing, step by step, with a stand-in for Muse |
 | `ReplayCheck.sh` | The tool behind `replay-cards.sh`, on a sample |
 | `FuzzChecks` | Rules that must hold for any card, with random and disguised wording, all 32 settings, the whole loop with a stand-in for Muse, holds, scrolling, pausing and logging. `FUZZ_SEED` repeats a run, `FUZZ_ROUNDS` makes it larger |

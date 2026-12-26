@@ -1,10 +1,10 @@
 # AutoApprove
 
-AutoApprove is a native macOS menu bar utility that handles ordinary pending approvals visible in the Muse main chat or its approvals panel. The released version, 0.7.1, uses local macOS Accessibility. It leaves the selected conversation and the user's input focus alone. It makes no network or model calls.
+AutoApprove is a native macOS menu bar utility that handles ordinary pending approvals visible in the Muse main chat or its approvals panel. It uses local macOS Accessibility. It leaves the selected conversation and the user's input focus alone. It makes no network or model calls.
 
 AutoApprove was called Muse Clicker up to release 0.7.1. The source is at [github.com/Davidzongming/autoapprove](https://github.com/Davidzongming/autoapprove); links to the former repository name redirect there. On first launch under the new name it copies the saved settings and dropdown samples from `~/Library/Application Support/MuseClicker/` and leaves the old files in place. Logs start fresh as `~/Library/Logs/AutoApprove.log`.
 
-> **Status, December 23, 2026.** This repository contains the source of 0.7.2 (build 24), which has not been built or run on a Mac yet. There is no 0.7.2 download yet: the latest release is still 0.7.1. Build 22 has pressed the ordinary Allow on real Computer control cards, but its newest limits have only been checked offline, and the cause of an unwanted email send on December 21, 2026 is not confirmed. See [Live results and verification limits](#live-results-and-verification-limits).
+> **Status, December 26, 2026.** This branch contains the source of 0.7.3 (build 25), which has been checked offline but not run with the real Muse. It is not released: the latest release is [0.7.2 (build 24)](https://github.com/Davidzongming/autoapprove/releases/tag/v0.7.2). Build 22 has pressed the ordinary Allow on real Computer control cards, but its newest limits have only been checked offline, and the cause of an unwanted email send on December 21, 2026 is not confirmed. See [Live results and verification limits](#live-results-and-verification-limits).
 >
 > **Disclaimer.** AutoApprove is an independent personal project and is **not affiliated with, endorsed by, or sponsored by Meta**. "Muse" is a product name of Meta; it is used here only to describe what this utility works with.
 >
@@ -45,6 +45,20 @@ Use the same local signing identity and application path across builds to retain
 2. Leave Muse on its main chat and turn on its Approvals panel if needed. Use dry run to verify what AutoApprove sees.
 3. To arm automatic handling, turn off dry run and start. The menu bar item and pause shortcut stop sending actions.
 
+## 0.7.3 (build 25)
+
+One new setting, **off by default**: Computer control cards may get Always allow. With it off, the app decides exactly as 0.7.2 does.
+
+- **Where.** Button 类别强度, entry 屏幕控制（Computer control）卡点始终允许. Turning it on asks for confirmation, stops the run and is logged. Nothing else turns it on: not an old settings file, not a damaged one, and no strength.
+- **Which cards.** Only a card of the connector "Computer control" on which every sentence asks for control of the computer and nothing more, such as "Yo wants to use computer control on this device" or 你的助手 想控制您的电脑以执行请求的操作. The sentences have to fit a closed list that follows the wordings of real cards.
+- **Not clear means unfamiliar.** If such a card names a task, shows any other text or is worded differently, it is treated like any unfamiliar card: it waits, or gets the ordinary Allow if 措辞未识别 is relaxed. It never gets Always allow. While the setting is on, a few cards that got the ordinary Allow before can therefore wait.
+- **Without an Always allow button,** a clear card gets the ordinary Allow while the setting is on, also when it says "to complete the requested task", which waits otherwise.
+- **Everything else is unchanged.** Cards of other connectors do not notice the setting. A card that mentions a send, payment, unsubscribe or production change is never pressed, on or off. Your own words and connector limits, and the switch that turns Always allow off, come first.
+
+**What it cannot protect you from.** Always allow is a standing grant. After one press Muse may stop asking before it uses the screen. Whatever it does there from then on, sending and paying included, shows no card, and **the red line only works on cards that are shown**. Turning the setting off does not take the grant back; only Muse can. Leave it off unless you accept that.
+
+**It may do nothing for you.** None of the real Computer control cards recorded so far had an Always allow button. The setting only matters if Muse shows one.
+
 ## 0.7.2 (build 24)
 
 Build 24 is build 23 plus the changes below. Every push is compiled and checked on a Mac by GitHub, but the app itself has not been run yet, and nothing has been tried with the real Muse; [REVIEW.md](REVIEW.md) lists each one with its commit, and what could not be tested.
@@ -74,7 +88,7 @@ Version 0.7.2 lets AutoApprove press a direct **Always allow** button on read-on
 - **Fallback.** If the Always `AXPress` does not return success, or the audit write fails, that card is downgraded for the rest of the process and later rounds plan the ordinary Allow. After a press with an unconfirmed result the existing 600-second quarantine still applies before the card is touched again. AutoApprove never presses twice within one attempt.
 - **Dry run.** Dry run presses nothing, writes no audit lines and logs `会点：始终允许`.
 - **Read-only requests only.** Always allow is a standing grant, so AutoApprove presses it only when the card is positively recognised as a read request (for example searching or viewing mail) and mentions no writing, sending, deleting, managing or sensitive-site wording. Anything else gets the ordinary Allow, with the reason logged once. Unknown wording counts as not eligible.
-- **Computer control never gets Always allow (build 22).** Builds 18 to 21 also allowed Always allow on Computer control cards. Those cards carry generic wording, so a standing grant would cover anything the assistant does on screen later, including sending. From build 22 a Computer control card gets the ordinary per-task Allow only, even when its task text sounds read-only. If such a card offers Always allow but no ordinary Allow, AutoApprove does not press it.
+- **Computer control never gets Always allow (build 22; 0.7.3 adds a setting, off by default).** Builds 18 to 21 also allowed Always allow on Computer control cards. Those cards carry generic wording, so a standing grant would cover anything the assistant does on screen later, including sending. From build 22 a Computer control card gets the ordinary per-task Allow only, even when its task text sounds read-only. If such a card offers Always allow but no ordinary Allow, AutoApprove does not press it.
 - **Red line additions.** The hard block now also covers the wording Muse itself uses, such as 发邮件, 退订, "send mail" and "unsubscribe". A red-lined card is never pressed at all.
 - **Any send wording is a red line (build 21).** Up to build 20 the red line knew fixed phrases such as 发送邮件 and "send email". A card worded differently, for example 发送草稿 or "Send the draft", was treated as an ordinary write request and got the ordinary Allow. On December 21, 2026 a drafted email was sent after an automatic Allow press. This gap is the likely cause, but the wording of that card has not been confirmed. From build 21 a send, reply or forward verb anywhere on the card (question, task description or API method such as `users.drafts.send`) blocks the whole card, in Chinese and English. This is covered by offline checks only. It cannot help when the card itself shows no send wording, for example a generic Computer control card for a task that clicks Send in a browser.
 - **One request, one candidate.** Muse can show the same request twice: inline in the main chat with three buttons, and in the approvals sidebar with 此任务内允许, a 更多允许选项 dropdown and 拒绝. Both copies share one identity, so earlier builds alternated between them and never reached two stable observations. AutoApprove now keeps one copy per request: the one with a usable direct Always allow button if there is one, otherwise the first with an ordinary Allow. A red line on either copy blocks both.
